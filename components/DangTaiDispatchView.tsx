@@ -487,7 +487,7 @@ export default function DangTaiDispatchView({
             </div>
           </div>
           <div className="rounded-2xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5">
-            <div className="text-[11px] font-bold text-teal-800 uppercase">🚢 Tăng Bo Qua Ghe (TM / CS1)</div>
+            <div className="text-[11px] font-bold text-teal-800 uppercase">🚢 Tăng Bo Qua Ghe (TM / CS1 / CS2)</div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="text-xl font-black text-teal-900">{stats.tangBo.count} xe</span>
               <span className="text-xs font-semibold text-teal-700">
@@ -626,6 +626,7 @@ export default function DangTaiDispatchView({
                 const isOver = totalTons > boat.capacityTons;
                 const countNsxTm = assigned.filter((t) => (t.dieuPhoiHuongTangBo || 'nsx_tm') === 'nsx_tm').length;
                 const countCs1 = assigned.filter((t) => t.dieuPhoiHuongTangBo === 'cs1').length;
+                const countCs2 = assigned.filter((t) => t.dieuPhoiHuongTangBo === 'cs2').length;
                 const isDropHover = dragOverTarget === `boat_${boat.id}`;
 
                 return (
@@ -711,6 +712,11 @@ export default function DangTaiDispatchView({
                           {countCs1 > 0 && (
                             <span className="rounded bg-indigo-100 text-indigo-900 px-1.5 py-0.5 border border-indigo-200">
                               Nhập sấy CS1: {countCs1} xe
+                            </span>
+                          )}
+                          {countCs2 > 0 && (
+                            <span className="rounded bg-purple-100 text-purple-900 px-1.5 py-0.5 border border-purple-200">
+                              Nhập sấy CS2: {countCs2} xe
                             </span>
                           )}
                         </div>
@@ -974,10 +980,15 @@ export default function DangTaiDispatchView({
                                 >
                                   <option value="nsx_tm">Tăng bo NSX TM</option>
                                   <option value="cs1">Nhập sấy Cơ sở 1</option>
+                                  <option value="cs2">Nhập sấy Cơ sở 2</option>
                                 </select>
                               ) : (
                                 <span className="rounded-xl bg-teal-100 px-2.5 py-1 text-xs font-bold text-teal-900">
-                                  {dir === 'cs1' ? 'Nhập sấy Cơ sở 1' : 'Tăng bo NSX TM'}
+                                  {dir === 'cs2'
+                                    ? 'Nhập sấy Cơ sở 2'
+                                    : dir === 'cs1'
+                                    ? 'Nhập sấy Cơ sở 1'
+                                    : 'Tăng bo NSX TM'}
                                 </span>
                               )}
 
@@ -1038,7 +1049,7 @@ export default function DangTaiDispatchView({
               </button>
             </div>
 
-            <div className="p-4 border-b border-slate-100 bg-slate-50 flex items-center gap-3 text-xs">
+            <div className="p-4 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center gap-3 text-xs">
               <span className="font-bold text-slate-700">Hướng tăng bo mặc định:</span>
               <label className="flex items-center gap-1.5 cursor-pointer font-bold text-teal-900">
                 <input
@@ -1057,6 +1068,15 @@ export default function DangTaiDispatchView({
                   onChange={() => setAddBoatDirection('cs1')}
                 />
                 <span>Nhập sấy Cơ sở 1</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer font-bold text-purple-900">
+                <input
+                  type="radio"
+                  name="addBoatDir"
+                  checked={addBoatDirection === 'cs2'}
+                  onChange={() => setAddBoatDirection('cs2')}
+                />
+                <span>Nhập sấy Cơ sở 2</span>
               </label>
             </div>
 
@@ -1221,6 +1241,7 @@ export default function DangTaiDispatchView({
                       >
                         <option value="nsx_tm">Tăng bo NSX Tân Mỹ</option>
                         <option value="cs1">Nhập sấy Cơ sở 1</option>
+                        <option value="cs2">Nhập sấy Cơ sở 2</option>
                       </select>
                     </div>
                   </>

@@ -1,7 +1,7 @@
 export type TrangThaiDangTai = 'cho_can' | 'da_can' | 'sai_stt';
 
 export type DieuphoiLoai = 'cho_dieu_phoi' | 'nhap_say_tm' | 'tang_bo_ghe' | 'lo_ngoai';
-export type DieuphoiHuongTangBo = 'nsx_tm' | 'cs1';
+export type DieuphoiHuongTangBo = 'nsx_tm' | 'cs1' | 'cs2';
 
 export interface XeDangTai {
   id: string; // Unique ID (uuid/timestamp-random)
