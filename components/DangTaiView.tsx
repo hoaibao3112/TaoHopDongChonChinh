@@ -13,6 +13,7 @@ import {
 import DriverCombobox from '@/components/DriverCombobox';
 import CustomerCombobox from '@/components/CustomerCombobox';
 import DangTaiDateNavigator from '@/components/DangTaiDateNavigator';
+import DangTaiDispatchView from '@/components/DangTaiDispatchView';
 import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang-tai/customers';
 import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
 
@@ -51,6 +52,7 @@ interface ScanResultItem {
 
 export default function DangTaiView() {
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString);
+  const [activeSubTab, setActiveSubTab] = useState<'list' | 'dispatch'>('list');
   const [allowHistoryEdit, setAllowHistoryEdit] = useState<boolean>(false);
   const isHistoricalDate = selectedDate !== getTodayString();
   const isReadOnly = isHistoricalDate && !allowHistoryEdit;
@@ -348,6 +350,30 @@ export default function DangTaiView() {
       );
     } catch {
       showToast('Lỗi cập nhật máy chủ', 'error');
+    }
+  };
+
+  // Lưu thay đổi điều phối xe & ghe tăng bo từ sub-tab Điều Phối
+  const handleSaveDispatchItems = async (nextItems: XeDangTai[], successMessage?: string) => {
+    const prevItems = items;
+    setItems(nextItems);
+    try {
+      const res = await fetch('/api/dang-tai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_all',
+          date: selectedDate,
+          items: nextItems,
+        }),
+      });
+      if (!res.ok) throw new Error('Lỗi lưu điều phối');
+      if (successMessage) {
+        showToast(successMessage);
+      }
+    } catch {
+      setItems(prevItems);
+      showToast('Lỗi lưu thông tin điều phối lên máy chủ', 'error');
     }
   };
 
@@ -1460,6 +1486,66 @@ ${varietyStr}
         </div>
       )}
 
+      {/* SUB-TABS CHUYỂN ĐỔI: DANH SÁCH ĐĂNG TÀI <-> ĐIỀU PHỐI XE & GHE TĂNG BO */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('list')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              activeSubTab === 'list'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <span>📋</span>
+            <span>Danh Sách &amp; Quét Phiếu</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                activeSubTab === 'list' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {items.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('dispatch')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              activeSubTab === 'dispatch'
+                ? 'bg-teal-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-teal-50 hover:text-teal-900'
+            }`}
+          >
+            <span>🔀</span>
+            <span>Điều Phối Xe &amp; Ghe Tăng Bo</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                activeSubTab === 'dispatch' ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
+              }`}
+            >
+              {items.filter((x) => x.dieuPhoiLoai && x.dieuPhoiLoai !== 'cho_dieu_phoi').length}/{items.length}
+            </span>
+          </button>
+        </div>
+
+        <span className="text-[11px] font-medium text-slate-400 px-2 hidden sm:inline">
+          {activeSubTab === 'dispatch'
+            ? 'Đồng bộ trực tiếp ghe từ cột PT TĂNG BO bên Điều Phối PT'
+            : 'Quản lý STT, quét phiếu cân AI & xuất báo cáo'}
+        </span>
+      </div>
+
+      {activeSubTab === 'dispatch' ? (
+        <DangTaiDispatchView
+          selectedDate={selectedDate}
+          items={items}
+          isReadOnly={isReadOnly}
+          onUpdateItems={handleSaveDispatchItems}
+        />
+      ) : (
+        <>
       {/* BÁO CÁO THỐNG KÊ NHANH (CARDS) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">
         {/* Card 1: Tổng xe */}
@@ -2205,6 +2291,8 @@ ${varietyStr}
           </table>
         </div>
       </div>
+        </>
+      )}
 
       {/* MODAL THÊM / CHỈNH SỬA XE ĐĂNG TÀI */}
       {showAddModal && (

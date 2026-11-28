@@ -1,5 +1,8 @@
 export type TrangThaiDangTai = 'cho_can' | 'da_can' | 'sai_stt';
 
+export type DieuphoiLoai = 'cho_dieu_phoi' | 'nhap_say_tm' | 'tang_bo_ghe' | 'lo_ngoai';
+export type DieuphoiHuongTangBo = 'nsx_tm' | 'cs1';
+
 export interface XeDangTai {
   id: string; // Unique ID (uuid/timestamp-random)
   stt: number; // Số thứ tự tài xe (1, 2, 3...)
@@ -32,6 +35,13 @@ export interface XeDangTai {
   canhBaoSTT?: string; // Lời cảnh báo nếu cân sai thứ tự
   daChapNhanHopLe?: boolean; // Được người điều phối xác nhận chấp nhận hợp lệ (bỏ cảnh báo đỏ lệch STT)
   daCanLuc?: string; // ISO timestamp thời điểm cập nhật cân
+
+  // Điều phối phương tiện / hướng nhập sấy
+  dieuPhoiLoai?: DieuphoiLoai;
+  dieuPhoiGheId?: string;
+  dieuPhoiGheName?: string;
+  dieuPhoiHuongTangBo?: DieuphoiHuongTangBo;
+  dieuPhoiLoNgoai?: string;
 
   createdAt: string;
   updatedAt: string;
