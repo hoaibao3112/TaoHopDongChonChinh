@@ -15,6 +15,14 @@ export interface VehicleColumnMeta {
   description: string;
 }
 
+// Thông tin công việc hiện tại của phương tiện (gắn theo cột)
+export interface VehicleJobInfo {
+  khachHangs?: string[];        // Danh sách khách hàng (hỗ trợ nhiều KH: tăng bo, nhận gạo)
+  loaiLua?: 'tuoi' | 'kho';    // Chỉ dùng cho cột nhận lúa
+  khoiLuongTan?: number;        // Khối lượng (tấn)
+  ghiChu?: string;              // Ghi chú thêm
+}
+
 export interface VehicleItem {
   id: string;
   name: string;
@@ -25,6 +33,7 @@ export interface VehicleItem {
   regNumber?: string;   // Số đăng ký (vd: ĐT-21714)
   codeNumber?: string;  // Số hiệu (vd: 52)
   note?: string;
+  jobInfo?: VehicleJobInfo; // Thông tin công việc hiện tại (chờ ai, nhận của ai, tăng bo ai...)
 }
 
 export interface VehicleBoardState {

@@ -5,6 +5,7 @@ import {
   VehicleColumnId,
   VehicleColumnMeta,
   VehicleItem,
+  VehicleJobInfo,
 } from './types';
 
 export const VEHICLE_COLUMNS: VehicleColumnMeta[] = [
@@ -219,6 +220,28 @@ export function sanitizeBoardState(raw: Partial<VehicleBoardState> | null | unde
     const note = typeof item.note === 'string' && item.note.trim() ? item.note.trim() : undefined;
     const meta = inferCapacityAndMeta(item, cleanName, group);
 
+    let sanitizedJobInfo: VehicleJobInfo | undefined;
+    if (colId !== 'pt_trong' && item.jobInfo && typeof item.jobInfo === 'object') {
+      const rawJi = item.jobInfo;
+      const khs = Array.isArray(rawJi.khachHangs)
+        ? rawJi.khachHangs.filter((k): k is string => typeof k === 'string' && k.trim().length > 0).map((k) => k.trim())
+        : [];
+      const loaiLua = rawJi.loaiLua === 'tuoi' || rawJi.loaiLua === 'kho' ? rawJi.loaiLua : undefined;
+      const khoiLuongTan =
+        typeof rawJi.khoiLuongTan === 'number' && Number.isFinite(rawJi.khoiLuongTan) && rawJi.khoiLuongTan > 0
+          ? rawJi.khoiLuongTan
+          : undefined;
+      const ghiChu = typeof rawJi.ghiChu === 'string' && rawJi.ghiChu.trim() ? rawJi.ghiChu.trim() : undefined;
+      if (khs.length > 0 || loaiLua || khoiLuongTan !== undefined || ghiChu) {
+        sanitizedJobInfo = {
+          ...(khs.length > 0 ? { khachHangs: khs } : {}),
+          ...(loaiLua && (colId === 'pt_nhan_lua_tuoi' || colId === 'pt_nhan_lua_kho') ? { loaiLua } : {}),
+          ...(khoiLuongTan !== undefined ? { khoiLuongTan } : {}),
+          ...(ghiChu ? { ghiChu } : {}),
+        };
+      }
+    }
+
     unique.push({
       id: cleanId,
       name: cleanName,
@@ -229,6 +252,7 @@ export function sanitizeBoardState(raw: Partial<VehicleBoardState> | null | unde
       ...(meta.regNumber ? { regNumber: meta.regNumber } : {}),
       ...(meta.codeNumber ? { codeNumber: meta.codeNumber } : {}),
       ...(note ? { note } : {}),
+      ...(sanitizedJobInfo ? { jobInfo: sanitizedJobInfo } : {}),
     });
   }
 
