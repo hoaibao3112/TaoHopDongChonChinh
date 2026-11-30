@@ -45,6 +45,7 @@ export default function DangTaiDispatchView({
   // Modal thêm nhiều xe vào 1 ghe cụ thể
   const [addingToBoat, setAddingToBoat] = useState<VehicleItem | null>(null);
   const [addBoatDirection, setAddBoatDirection] = useState<DieuphoiHuongTangBo>('nsx_tm');
+  const [addBoatWarning, setAddBoatWarning] = useState<string | null>(null);
 
   // Modal điều phối 1 xe (hỗ trợ mobile & chọn nhanh)
   const [assigningTruck, setAssigningTruck] = useState<XeDangTai | null>(null);
@@ -81,7 +82,10 @@ export default function DangTaiDispatchView({
   }, [selectedDate]);
 
   useEffect(() => {
-    void loadTangBoBoats();
+    const timer = window.setTimeout(() => {
+      void loadTangBoBoats();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadTangBoBoats]);
 
   // Lọc xe theo từ khóa tìm kiếm
@@ -243,6 +247,17 @@ export default function DangTaiDispatchView({
     setDragOverTarget(null);
     if (!truck) return;
 
+    if (
+      truck.dieuPhoiLoai === 'tang_bo_ghe' &&
+      truck.dieuPhoiGheId &&
+      truck.dieuPhoiGheId !== boat.id
+    ) {
+      window.alert(
+        `Xe ${truck.bienSoXe} đã tăng bo ở ghe ${truck.dieuPhoiGheName || 'khác'} rồi!\nNếu muốn đổi sang ghe ${boat.name}, bạn phải qua ghe ${truck.dieuPhoiGheName || 'đó'} xóa xe này ra trước mới thêm vào đây được.`
+      );
+      return;
+    }
+
     await updateTruckDispatch(
       truck.id,
       {
@@ -270,6 +285,16 @@ export default function DangTaiDispatchView({
     if (assignType === 'tang_bo_ghe') {
       const boat = tangBoBoats.find((b) => b.id === assignBoatId);
       if (!boat) return;
+      if (
+        assigningTruck.dieuPhoiLoai === 'tang_bo_ghe' &&
+        assigningTruck.dieuPhoiGheId &&
+        assigningTruck.dieuPhoiGheId !== boat.id
+      ) {
+        window.alert(
+          `Xe ${assigningTruck.bienSoXe} đã tăng bo ở ghe ${assigningTruck.dieuPhoiGheName || 'khác'} rồi!\nNếu muốn đổi sang ghe ${boat.name}, bạn phải qua ghe ${assigningTruck.dieuPhoiGheName || 'đó'} xóa xe này ra trước mới thêm vào đây được.`
+        );
+        return;
+      }
       await updateTruckDispatch(
         assigningTruck.id,
         {
@@ -752,6 +777,7 @@ export default function DangTaiDispatchView({
                           type="button"
                           onClick={() => {
                             setAddBoatDirection('nsx_tm');
+                            setAddBoatWarning(null);
                             setAddingToBoat(boat);
                           }}
                           className="rounded-lg bg-teal-700 hover:bg-teal-800 text-white px-2.5 py-1 text-[10px] font-bold transition-colors cursor-pointer"
@@ -901,6 +927,7 @@ export default function DangTaiDispatchView({
                         type="button"
                         onClick={() => {
                           setAddBoatDirection('nsx_tm');
+                          setAddBoatWarning(null);
                           setAddingToBoat(selectedBoat);
                         }}
                         className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs cursor-pointer"
@@ -1080,21 +1107,48 @@ export default function DangTaiDispatchView({
               </label>
             </div>
 
+            {addBoatWarning && (
+              <div className="mx-4 mt-3 rounded-2xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 flex items-start justify-between gap-2">
+                <span>⚠️ {addBoatWarning}</span>
+                <button
+                  type="button"
+                  onClick={() => setAddBoatWarning(null)}
+                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-rose-600 hover:bg-rose-100 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
             <div className="p-4 max-h-[55vh] overflow-y-auto space-y-2">
-              {items.filter((x) => x.dieuPhoiGheId !== addingToBoat.id).length === 0 ? (
+              {items.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-400">
-                  Không còn xe nào khác để thêm vào ghe này.
+                  Chưa có xe nào đăng tài trong ngày.
                 </div>
               ) : (
-                items
-                  .filter((x) => x.dieuPhoiGheId !== addingToBoat.id)
-                  .map((t) => (
+                items.map((t) => {
+                  const isInThisBoat =
+                    t.dieuPhoiLoai === 'tang_bo_ghe' && t.dieuPhoiGheId === addingToBoat.id;
+                  const isInOtherBoat =
+                    t.dieuPhoiLoai === 'tang_bo_ghe' &&
+                    !!t.dieuPhoiGheId &&
+                    t.dieuPhoiGheId !== addingToBoat.id;
+                  const isDirectTm = t.dieuPhoiLoai === 'nhap_say_tm';
+                  const isLoNgoai = t.dieuPhoiLoai === 'lo_ngoai';
+
+                  return (
                     <div
                       key={t.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-2.5 hover:bg-slate-50"
+                      className={`flex items-center justify-between gap-3 rounded-xl border p-2.5 transition-colors ${
+                        isInThisBoat
+                          ? 'border-teal-400 bg-teal-50/90'
+                          : isInOtherBoat
+                          ? 'border-amber-400 bg-amber-50/90'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-black text-slate-900">
                           <span className="rounded bg-slate-900 text-white px-1.5 py-0.5 text-[10px] font-mono">
                             STT {t.stt}
                           </span>
@@ -1102,31 +1156,80 @@ export default function DangTaiDispatchView({
                           <span className="text-slate-500 font-semibold">
                             • {getTruckWeightKg(t).toLocaleString('vi-VN')} kg
                           </span>
+                          {isInThisBoat && (
+                            <span className="rounded-full bg-teal-700 text-white px-2 py-0.5 text-[10px] font-bold">
+                              🚢 Đang tăng bo ở ghe này
+                            </span>
+                          )}
+                          {isInOtherBoat && (
+                            <span className="rounded-full bg-amber-600 text-white px-2 py-0.5 text-[10px] font-bold">
+                              🚢 Tăng bo: {t.dieuPhoiGheName || 'Ghe khác'}
+                            </span>
+                          )}
+                          {isDirectTm && (
+                            <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold">
+                              🌾 Đang ở NSX TM
+                            </span>
+                          )}
+                          {isLoNgoai && (
+                            <span className="rounded-full bg-orange-100 text-orange-800 border border-orange-300 px-2 py-0.5 text-[10px] font-bold">
+                              🔥 Lò: {t.dieuPhoiLoNgoai || 'Lò ngoài'}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate mt-0.5">
                           {t.nhaCungCap || t.khachHangCan || 'Chưa ghi NCC'} • Lúa {t.loaiLua}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void updateTruckDispatch(
-                            t.id,
-                            {
-                              dieuPhoiLoai: 'tang_bo_ghe',
-                              dieuPhoiGheId: addingToBoat.id,
-                              dieuPhoiGheName: addingToBoat.name,
-                              dieuPhoiHuongTangBo: addBoatDirection,
-                            },
-                            `Đã thêm xe ${t.bienSoXe} vào ghe ${addingToBoat.name}`
-                          )
-                        }
-                        className="shrink-0 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
-                      >
-                        + Thêm
-                      </button>
+
+                      {isInThisBoat ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAddBoatWarning(
+                              `Xe ${t.bienSoXe} đã tăng bo ở ghe ${addingToBoat.name} rồi!`
+                            )
+                          }
+                          className="shrink-0 rounded-xl bg-teal-100 text-teal-900 border border-teal-300 px-3 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          ✓ Đã ở ghe này
+                        </button>
+                      ) : isInOtherBoat ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAddBoatWarning(
+                              `Xe ${t.bienSoXe} đã tăng bo ở ghe ${t.dieuPhoiGheName || 'khác'} rồi! Muốn đổi sang ${addingToBoat.name}, bạn phải qua ghe ${t.dieuPhoiGheName || 'đó'} xóa xe này ra trước mới thêm vào đây được.`
+                            )
+                          }
+                          className="shrink-0 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          🔒 Đã tăng bo {t.dieuPhoiGheName || 'ghe khác'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddBoatWarning(null);
+                            void updateTruckDispatch(
+                              t.id,
+                              {
+                                dieuPhoiLoai: 'tang_bo_ghe',
+                                dieuPhoiGheId: addingToBoat.id,
+                                dieuPhoiGheName: addingToBoat.name,
+                                dieuPhoiHuongTangBo: addBoatDirection,
+                              },
+                              `Đã thêm xe ${t.bienSoXe} vào ghe ${addingToBoat.name}`
+                            );
+                          }}
+                          className="shrink-0 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          + Thêm
+                        </button>
+                      )}
                     </div>
-                  ))
+                  );
+                })
               )}
             </div>
           </div>
