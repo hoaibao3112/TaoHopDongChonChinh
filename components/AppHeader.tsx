@@ -81,10 +81,14 @@ export default function AppHeader() {
       {/* ── TẦNG 1: LOGO & TÊN CÔNG TY TRẢI DÀI NGANG MÀN HÌNH + THÔNG TIN USER ── */}
       <div className="w-full px-4 sm:px-6 lg:px-8 py-2.5">
         <div className="flex items-center justify-between gap-4">
-          {/* Logo + Tên công ty trải dài ngang */}
-          <div className="flex items-center gap-3.5 min-w-0">
+          {/* Logo + Tên công ty trải dài ngang — bấm để quay về Trang Chủ */}
+          <Link
+            href="/"
+            title="Quay về Trang Chủ"
+            className="group flex items-center gap-3.5 min-w-0 cursor-pointer transition-opacity hover:opacity-90"
+          >
             {/* Logo */}
-            <div className="flex h-12 w-12 sm:h-13 sm:w-13 shrink-0 items-center justify-center rounded-2xl bg-white shadow-xs ring-1 ring-slate-200 p-1.5 overflow-hidden">
+            <div className="flex h-12 w-12 sm:h-13 sm:w-13 shrink-0 items-center justify-center rounded-2xl bg-white shadow-xs ring-1 ring-slate-200 p-1.5 overflow-hidden transition-transform group-hover:scale-105">
               <Image
                 src="/logo.png"
                 alt="Logo XNK Chơn Chính"
@@ -113,7 +117,7 @@ export default function AppHeader() {
                 Hệ thống quản lý &amp; điều hành nội bộ
               </p>
             </div>
-          </div>
+          </Link>
 
           {/* User Role Badge & Đăng Xuất */}
           <div className="flex items-center gap-2.5 shrink-0">
