@@ -7,6 +7,7 @@ import {
   XeDangTai,
 } from '@/lib/dang-tai/types';
 import { getEffectiveCapacityRange } from '@/lib/vehicle-board/defaults';
+import { matchUnaccent } from '@/lib/dang-tai/unaccent';
 import { VehicleBoardState, VehicleItem } from '@/lib/vehicle-board/types';
 
 interface DangTaiDispatchViewProps {
@@ -46,6 +47,7 @@ export default function DangTaiDispatchView({
   const [addingToBoat, setAddingToBoat] = useState<VehicleItem | null>(null);
   const [addBoatDirection, setAddBoatDirection] = useState<DieuphoiHuongTangBo>('nsx_tm');
   const [addBoatWarning, setAddBoatWarning] = useState<string | null>(null);
+  const [addBoatSearch, setAddBoatSearch] = useState<string>('');
 
   // Modal điều phối 1 xe (hỗ trợ mobile & chọn nhanh)
   const [assigningTruck, setAssigningTruck] = useState<XeDangTai | null>(null);
@@ -778,6 +780,7 @@ export default function DangTaiDispatchView({
                           onClick={() => {
                             setAddBoatDirection('nsx_tm');
                             setAddBoatWarning(null);
+                            setAddBoatSearch('');
                             setAddingToBoat(boat);
                           }}
                           className="rounded-lg bg-teal-700 hover:bg-teal-800 text-white px-2.5 py-1 text-[10px] font-bold transition-colors cursor-pointer"
@@ -928,6 +931,7 @@ export default function DangTaiDispatchView({
                         onClick={() => {
                           setAddBoatDirection('nsx_tm');
                           setAddBoatWarning(null);
+                          setAddBoatSearch('');
                           setAddingToBoat(selectedBoat);
                         }}
                         className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs cursor-pointer"
@@ -1107,6 +1111,32 @@ export default function DangTaiDispatchView({
               </label>
             </div>
 
+            {/* 1 ô tìm kiếm biển số xe hoặc khách hàng */}
+            <div className="px-4 pt-3 pb-1 bg-white">
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400 text-xs">
+                  🔍
+                </span>
+                <input
+                  type="text"
+                  value={addBoatSearch}
+                  onChange={(e) => setAddBoatSearch(e.target.value)}
+                  placeholder="Tìm biển số xe hoặc khách hàng (vd: 62H, Lâm Tây Ninh)..."
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-8 pr-8 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                />
+                {addBoatSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setAddBoatSearch('')}
+                    aria-label="Xóa tìm kiếm"
+                    className="absolute inset-y-0 right-2 flex items-center px-1.5 text-slate-400 hover:text-slate-700 cursor-pointer text-xs font-bold"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </div>
+
             {addBoatWarning && (
               <div className="mx-4 mt-3 rounded-2xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 flex items-start justify-between gap-2">
                 <span>⚠️ {addBoatWarning}</span>
@@ -1121,12 +1151,28 @@ export default function DangTaiDispatchView({
             )}
 
             <div className="p-4 max-h-[55vh] overflow-y-auto space-y-2">
-              {items.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-400">
-                  Chưa có xe nào đăng tài trong ngày.
-                </div>
-              ) : (
-                items.map((t) => {
+              {(() => {
+                const q = addBoatSearch.trim();
+                const filteredModalItems = q
+                  ? items.filter((t) =>
+                      matchUnaccent(
+                        `${t.bienSoXe} ${t.nhaCungCap || ''} ${t.khachHangCan || ''}`,
+                        q
+                      )
+                    )
+                  : items;
+
+                if (filteredModalItems.length === 0) {
+                  return (
+                    <div className="py-8 text-center text-xs text-slate-400">
+                      {q
+                        ? `Không tìm thấy xe hoặc khách hàng nào khớp "${q}".`
+                        : 'Chưa có xe nào đăng tài trong ngày.'}
+                    </div>
+                  );
+                }
+
+                return filteredModalItems.map((t) => {
                   const isInThisBoat =
                     t.dieuPhoiLoai === 'tang_bo_ghe' && t.dieuPhoiGheId === addingToBoat.id;
                   const isInOtherBoat =
@@ -1229,8 +1275,8 @@ export default function DangTaiDispatchView({
                       )}
                     </div>
                   );
-                })
-              )}
+                });
+              })()}
             </div>
           </div>
         </div>
