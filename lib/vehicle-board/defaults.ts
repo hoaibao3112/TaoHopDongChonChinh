@@ -53,6 +53,29 @@ export function normalizeVehicleName(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toUpperCase();
 }
 
+const LEAVE_NOTE_REGEX = /nghỉ|nghi\s*phep|bảo\s*trì|bao\s*tri|sửa|sua\s*chua|hư|ngưng|tạm\s*ngưng/i;
+
+/**
+ * Nhận diện phương tiện đang xin nghỉ phép / bảo trì / sửa chữa dựa trên ghi chú.
+ */
+export function isVehicleOnLeave(item: Pick<VehicleItem, 'note'>): boolean {
+  const note = (item.note || '').trim();
+  if (!note) return false;
+  return LEAVE_NOTE_REGEX.test(note);
+}
+
+/**
+ * Đẩy phương tiện sẵn sàng lên trên, phương tiện đang nghỉ/bảo trì xuống cuối nhóm.
+ */
+export function sortVehiclesWithLeaveLast(items: VehicleItem[]): VehicleItem[] {
+  return [...items].sort((a, b) => {
+    const aLeave = isVehicleOnLeave(a) ? 1 : 0;
+    const bLeave = isVehicleOnLeave(b) ? 1 : 0;
+    if (aLeave !== bLeave) return aLeave - bLeave;
+    return a.order - b.order;
+  });
+}
+
 /**
  * Sức chở thực tế của tàu: 80% đến 85% khối lượng tàu
  */

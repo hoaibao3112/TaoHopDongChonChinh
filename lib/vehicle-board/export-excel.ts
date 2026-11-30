@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { VEHICLE_COLUMNS } from './defaults';
+import { isVehicleOnLeave, sortVehiclesWithLeaveLast, VEHICLE_COLUMNS } from './defaults';
 import { VehicleBoardState, VehicleColumnId } from './types';
 
 const NAVY_BG = 'FF1B365D';
@@ -99,58 +99,91 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
     cell.border = thinBorder;
   });
 
-  // Dữ liệu các cột (cỡ chữ nội dung 10pt nhỏ hơn tiêu đề) — xếp Nguyên Nguyên lên trên, PT Ngoài ở dưới
+  // Dữ liệu các cột (cỡ chữ nội dung 10pt nhỏ hơn tiêu đề) — xếp Nguyên Nguyên lên trên, PT Ngoài ở dưới; ghe nghỉ xuống cuối nhóm
   const colListsRaw = VEHICLE_COLUMNS.map((col) => {
-    const items = state.vehicles
-      .filter((v) => v.columnId === col.id)
-      .sort((a, b) => a.order - b.order);
-    const nn = items.filter((v) => v.group === 'nguyen_nguyen');
-    const ext = items.filter((v) => v.group === 'external');
-    return { nn, ext, all: [...nn, ...ext] };
+    const items = state.vehicles.filter((v) => v.columnId === col.id);
+    const nn = sortVehiclesWithLeaveLast(items.filter((v) => v.group === 'nguyen_nguyen'));
+    const ext = sortVehiclesWithLeaveLast(items.filter((v) => v.group === 'external'));
+    const nnLeave = nn.filter(isVehicleOnLeave).length;
+    const extLeave = ext.filter(isVehicleOnLeave).length;
+    return {
+      nn,
+      ext,
+      all: [...nn, ...ext],
+      nnReady: nn.length - nnLeave,
+      nnLeave,
+      extReady: ext.length - extLeave,
+      extLeave,
+    };
   });
+
+  // Dòng 3: Dòng đếm nhanh (sẵn sàng vs nghỉ phép) ngay dưới tiêu đề để sếp nhìn 1 giây là chốt được
+  const summaryRow = ws.getRow(3);
+  summaryRow.height = 22;
+  colListsRaw.forEach((colData, idx) => {
+    const cell = summaryRow.getCell(idx + 1);
+    const nnPart =
+      colData.nnLeave > 0
+        ? `NN: ${colData.nnReady} chạy (+${colData.nnLeave} nghỉ)`
+        : `NN: ${colData.nn.length}`;
+    const extPart =
+      colData.extLeave > 0
+        ? `Ngoài: ${colData.extReady} chạy (+${colData.extLeave} nghỉ)`
+        : `Ngoài: ${colData.ext.length}`;
+    cell.value = `${nnPart} · ${extPart}`;
+    cell.font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF1E293B' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = thinBorder;
+  });
+
   const maxRows = Math.max(1, ...colListsRaw.map((l) => l.all.length));
 
   for (let r = 0; r < maxRows; r++) {
-    const excelRow = ws.getRow(3 + r);
+    const excelRow = ws.getRow(4 + r);
     let rowHasNote = false;
 
     colListsRaw.forEach((colData, cIdx) => {
       const item = colData.all[r];
       const cell = excelRow.getCell(cIdx + 1);
+      const onLeave = item ? isVehicleOnLeave(item) : false;
 
       if (item) {
         const isNN = item.group === 'nguyen_nguyen';
         const displayIdx = isNN ? r + 1 : r - colData.nn.length + 1;
-        const nameColor = isNN ? 'FFC00000' : 'FF000000';
+        const nameColor = onLeave ? 'FF6B7280' : isNN ? 'FFC00000' : 'FF000000';
+        const noteColor = onLeave ? 'FF6B7280' : 'FFC00000';
         if (item.note) {
           rowHasNote = true;
           cell.value = {
             richText: [
               {
                 text: `${displayIdx}. ${item.name}\n`,
-                font: { name: 'Arial', size: 10, bold: isNN, color: { argb: nameColor } },
+                font: { name: 'Arial', size: 10, bold: isNN && !onLeave, italic: onLeave, color: { argb: nameColor } },
               },
               {
                 text: `(${item.note.toUpperCase()})`,
                 font: {
                   name: 'Arial',
                   size: 9,
-                  bold: true,
+                  bold: !onLeave,
                   italic: true,
-                  color: { argb: 'FFC00000' },
+                  color: { argb: noteColor },
                 },
               },
             ],
           };
         } else {
           cell.value = `${displayIdx}. ${item.name}`;
-          cell.font = { name: 'Arial', size: 10, bold: isNN, color: { argb: nameColor } };
+          cell.font = { name: 'Arial', size: 10, bold: isNN && !onLeave, italic: onLeave, color: { argb: nameColor } };
         }
       } else {
         cell.value = '';
       }
 
-      if (r % 2 === 1) {
+      if (onLeave) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } };
+      } else if (r % 2 === 1) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
       }
       cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
@@ -161,12 +194,16 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
   }
 
   // Dòng TỔNG: X PT (Y NN · Z NGOÀI) (nền xanh navy đậm, chữ trắng)
-  const totalRowIdx = 3 + maxRows;
+  const totalRowIdx = 4 + maxRows;
   const totalRow = ws.getRow(totalRowIdx);
   totalRow.height = 25;
   colListsRaw.forEach((colData, idx) => {
     const cell = totalRow.getCell(idx + 1);
-    cell.value = `TỔNG: ${colData.all.length} PT (${colData.nn.length} NN · ${colData.ext.length} NGOÀI)`;
+    const nnLabel =
+      colData.nnLeave > 0 ? `${colData.nnReady}+${colData.nnLeave} nghỉ NN` : `${colData.nn.length} NN`;
+    const extLabel =
+      colData.extLeave > 0 ? `${colData.extReady}+${colData.extLeave} nghỉ NGOÀI` : `${colData.ext.length} NGOÀI`;
+    cell.value = `TỔNG: ${colData.all.length} PT (${nnLabel} · ${extLabel})`;
     cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY_BG } };
     cell.alignment = { horizontal: 'center', vertical: 'middle' };

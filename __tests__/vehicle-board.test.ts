@@ -3,7 +3,9 @@ import { checkPassword } from '../lib/auth';
 import {
   createDefaultVehicleBoardState,
   getEffectiveCapacityRange,
+  isVehicleOnLeave,
   sanitizeBoardState,
+  sortVehiclesWithLeaveLast,
   VEHICLE_COLUMNS,
 } from '../lib/vehicle-board/defaults';
 import { buildVehicleBoardExcelBuffer } from '../lib/vehicle-board/export-excel';
@@ -188,5 +190,34 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
         if (fs.existsSync(f)) fs.unlinkSync(f);
       });
     }
+  });
+
+  it('detects on-leave vehicles, sorts them last in group, and exports Excel summary row', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const base = createDefaultVehicleBoardState();
+    const vehicles = base.vehicles.map((v) => {
+      if (v.id === 'nn-07') {
+        return { ...v, columnId: 'pt_trong' as const, order: 0, note: 'XIN NGHỈ PHÉP ĐẾN HẾT 30/11/2026' };
+      }
+      if (v.id === 'nn-19') {
+        return { ...v, columnId: 'pt_trong' as const, order: 1, note: '' };
+      }
+      return v;
+    });
+
+    const nnTrong = sortVehiclesWithLeaveLast(
+      vehicles.filter((v) => v.columnId === 'pt_trong' && v.group === 'nguyen_nguyen')
+    );
+    expect(isVehicleOnLeave(nnTrong[nnTrong.length - 1])).toBe(true);
+    expect(nnTrong[nnTrong.length - 1].id).toBe('nn-07');
+    expect(isVehicleOnLeave(nnTrong[0])).toBe(false);
+
+    const buf = await buildVehicleBoardExcelBuffer({ ...base, vehicles });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(buf) as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet('DanhSachPhuongTien');
+    expect(ws).toBeDefined();
+    const summaryCell = String(ws!.getRow(3).getCell(1).value || '');
+    expect(summaryCell).toContain('chạy (+1 nghỉ)');
   });
 });

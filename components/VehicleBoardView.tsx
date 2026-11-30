@@ -5,8 +5,10 @@ import {
   VEHICLE_COLUMNS,
   createDefaultVehicleBoardState,
   getEffectiveCapacityRange,
+  isVehicleOnLeave,
   normalizeVehicleName,
   sanitizeBoardState,
+  sortVehiclesWithLeaveLast,
 } from '@/lib/vehicle-board/defaults';
 import { buildVehicleBoardExcelBuffer } from '@/lib/vehicle-board/export-excel';
 import {
@@ -413,53 +415,61 @@ export default function VehicleBoardView() {
     return map;
   }, [board.vehicles, searchTerm, groupFilter]);
 
-  const renderVehicleCard = (item: VehicleItem, idx: number, colId: VehicleColumnId) => (
-    <div
-      key={item.id}
-      draggable
-      onDragStart={(e) => {
-        setDraggedId(item.id);
-        e.dataTransfer.setData('text/plain', item.id);
-        e.dataTransfer.effectAllowed = 'move';
-      }}
-      onDragEnd={() => {
-        setDraggedId(null);
-        setDragOverCol(null);
-      }}
-      onDragOver={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setDragOverCol(null);
-        const id = e.dataTransfer.getData('text/plain') || draggedId;
-        if (id && id !== item.id) moveVehicle(id, colId, item.id);
-        setDraggedId(null);
-      }}
-      className={`group rounded-xl border p-2 transition-all cursor-grab active:cursor-grabbing ${
-        draggedId === item.id
-          ? 'opacity-40 border-amber-500 bg-amber-100'
-          : item.group === 'nguyen_nguyen'
-          ? 'border-amber-300 border-l-4 border-l-red-600 bg-amber-50/85 hover:border-amber-500 hover:bg-amber-50 shadow-2xs'
-          : 'border-sky-300 border-l-4 border-l-sky-600 bg-sky-50/85 hover:border-sky-500 hover:bg-sky-50 shadow-2xs'
-      }`}
-    >
-      <div className="flex items-start justify-between gap-1">
-        <div
-          className="min-w-0 flex-1 cursor-pointer"
-          onClick={() => openEditModal(item)}
-          title="Nhấn để xem / cập nhật thông tin phương tiện"
-        >
+  const renderVehicleCard = (item: VehicleItem, idx: number, colId: VehicleColumnId) => {
+    const onLeave = isVehicleOnLeave(item);
+    return (
+      <div
+        key={item.id}
+        draggable
+        onDragStart={(e) => {
+          setDraggedId(item.id);
+          e.dataTransfer.setData('text/plain', item.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => {
+          setDraggedId(null);
+          setDragOverCol(null);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setDragOverCol(null);
+          const id = e.dataTransfer.getData('text/plain') || draggedId;
+          if (id && id !== item.id) moveVehicle(id, colId, item.id);
+          setDraggedId(null);
+        }}
+        className={`group rounded-xl border p-2 transition-all cursor-grab active:cursor-grabbing ${
+          draggedId === item.id
+            ? 'opacity-40 border-amber-500 bg-amber-100'
+            : onLeave
+            ? 'border-slate-300 border-l-4 border-l-slate-400 bg-slate-100/90 opacity-85 hover:border-slate-400 shadow-2xs'
+            : item.group === 'nguyen_nguyen'
+            ? 'border-amber-300 border-l-4 border-l-red-600 bg-amber-50/85 hover:border-amber-500 hover:bg-amber-50 shadow-2xs'
+            : 'border-sky-300 border-l-4 border-l-sky-600 bg-sky-50/85 hover:border-sky-500 hover:bg-sky-50 shadow-2xs'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-1">
           <div
-            className={`text-xs font-black leading-snug break-words ${
-              item.group === 'nguyen_nguyen' ? 'text-red-700' : 'text-sky-900'
-            }`}
+            className="min-w-0 flex-1 cursor-pointer"
+            onClick={() => openEditModal(item)}
+            title="Nhấn để xem / cập nhật thông tin phương tiện"
           >
-            <span className="text-slate-500 font-bold mr-1">{idx + 1}.</span>
-            {item.name}
-          </div>
+            <div
+              className={`text-xs font-black leading-snug break-words ${
+                onLeave
+                  ? 'text-slate-600 italic'
+                  : item.group === 'nguyen_nguyen'
+                  ? 'text-red-700'
+                  : 'text-sky-900'
+              }`}
+            >
+              <span className="text-slate-500 font-bold mr-1 not-italic">{idx + 1}.</span>
+              {item.name}
+            </div>
           <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
             <span
               className={`inline-block rounded px-1.5 py-0.5 font-bold ${
@@ -537,13 +547,20 @@ export default function VehicleBoardView() {
       </div>
 
       <div className="mt-2 flex items-center justify-between gap-1.5">
-        <span
-          className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${
-            item.group === 'nguyen_nguyen' ? 'bg-red-600 text-white' : 'bg-sky-600 text-white'
-          }`}
-        >
-          {item.group === 'nguyen_nguyen' ? 'Nguyên Nguyên' : 'PT Ngoài'}
-        </span>
+        <div className="flex items-center gap-1">
+          <span
+            className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${
+              item.group === 'nguyen_nguyen' ? 'bg-red-600 text-white' : 'bg-sky-600 text-white'
+            }`}
+          >
+            {item.group === 'nguyen_nguyen' ? 'Nguyên Nguyên' : 'PT Ngoài'}
+          </span>
+          {onLeave && (
+            <span className="rounded bg-slate-600 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-white">
+              ⏸️ Nghỉ
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setMovingItem(item)}
@@ -565,7 +582,8 @@ export default function VehicleBoardView() {
         </select>
       </div>
     </div>
-  );
+    );
+  };
 
   if (isLoading) {
     return (
@@ -784,8 +802,12 @@ export default function VehicleBoardView() {
         <div className="grid grid-cols-2 gap-2">
           {VEHICLE_COLUMNS.map((col) => {
             const list = vehiclesByColumn[col.id];
-            const nnCount = list.filter((v) => v.group === 'nguyen_nguyen').length;
-            const extCount = list.filter((v) => v.group === 'external').length;
+            const nnList = list.filter((v) => v.group === 'nguyen_nguyen');
+            const extList = list.filter((v) => v.group === 'external');
+            const nnLeave = nnList.filter(isVehicleOnLeave).length;
+            const extLeave = extList.filter(isVehicleOnLeave).length;
+            const nnReady = nnList.length - nnLeave;
+            const extReady = extList.length - extLeave;
             const isActive = !mobileShowAllCols && mobileActiveCol === col.id;
             return (
               <button
@@ -801,7 +823,8 @@ export default function VehicleBoardView() {
               >
                 <div className="text-[11px] font-black uppercase leading-tight">{col.shortLabel}</div>
                 <div className="mt-0.5 text-xs font-black">
-                  {list.length} PT ({nnCount} NN · {extCount} Ngoài)
+                  {nnLeave > 0 ? `${nnReady}+${nnLeave} nghỉ NN` : `${nnList.length} NN`} ·{' '}
+                  {extLeave > 0 ? `${extReady}+${extLeave} nghỉ Ngoài` : `${extList.length} Ngoài`}
                 </div>
               </button>
             );
@@ -848,8 +871,16 @@ export default function VehicleBoardView() {
             >
               {/* Header đúng 6 màu chuẩn như Excel */}
               {(() => {
-                const nnList = list.filter((v) => v.group === 'nguyen_nguyen');
-                const extList = list.filter((v) => v.group === 'external');
+                const nnList = sortVehiclesWithLeaveLast(
+                  list.filter((v) => v.group === 'nguyen_nguyen')
+                );
+                const extList = sortVehiclesWithLeaveLast(
+                  list.filter((v) => v.group === 'external')
+                );
+                const nnLeave = nnList.filter(isVehicleOnLeave).length;
+                const extLeave = extList.filter(isVehicleOnLeave).length;
+                const nnReady = nnList.length - nnLeave;
+                const extReady = extList.length - extLeave;
                 return (
                   <>
                     <div className={`border-b px-2.5 py-2.5 text-center ${COLUMN_HEADER_CLASSES[col.id]}`}>
@@ -857,7 +888,8 @@ export default function VehicleBoardView() {
                         {col.label}
                       </div>
                       <div className="mt-0.5 text-[11px] font-black">
-                        {nnList.length} NN · {extList.length} Ngoài ({list.length} PT)
+                        {nnLeave > 0 ? `${nnReady} chạy (+${nnLeave} nghỉ) NN` : `${nnList.length} NN`} ·{' '}
+                        {extLeave > 0 ? `${extReady} chạy (+${extLeave} nghỉ) Ngoài` : `${extList.length} Ngoài`}
                       </div>
                     </div>
 
@@ -874,7 +906,7 @@ export default function VehicleBoardView() {
                               <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-black uppercase text-red-800">
                                 <span>🚢 PT (Nguyên Nguyên)</span>
                                 <span className="rounded-full bg-red-600 px-1.5 py-0.2 text-white">
-                                  {nnList.length}
+                                  {nnLeave > 0 ? `${nnReady}+${nnLeave} nghỉ` : nnList.length}
                                 </span>
                               </div>
                               {nnList.map((item, idx) => renderVehicleCard(item, idx, col.id))}
@@ -886,7 +918,7 @@ export default function VehicleBoardView() {
                               <div className="flex items-center justify-between rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[10px] font-black uppercase text-sky-900">
                                 <span>⚓ PT (Ngoài)</span>
                                 <span className="rounded-full bg-sky-600 px-1.5 py-0.2 text-white">
-                                  {extList.length}
+                                  {extLeave > 0 ? `${extReady}+${extLeave} nghỉ` : extList.length}
                                 </span>
                               </div>
                               {extList.map((item, idx) => renderVehicleCard(item, idx, col.id))}
