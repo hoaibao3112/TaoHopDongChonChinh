@@ -583,7 +583,7 @@ export async function POST(req: NextRequest) {
       waterDaysNghi = 13,
       waterDaysNguyen = 13,
       preparerName = 'Võ Hoàng Cẩm Tiên',
-      approverName = 'Huỳnh Hải Long Hồ',
+      approverName = 'Nguyễn Khắc Duy',
     } = body;
 
     const mm = String(month).padStart(2, '0');

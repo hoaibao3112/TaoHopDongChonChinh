@@ -170,7 +170,7 @@ describe('Rice Nhập Sấy CS2: Đội Dương - Cơ Sở II', () => {
     expect(ws1['C9'].v).toBe('Người lập bảng');
     expect(ws1['K9'].v).toBe('Xác nhận');
     expect(ws1['C15'].v).toBe('Võ Hoàng Cẩm Tiên');
-    expect(ws1['K15'].v).toBe('Huỳnh Hải Long Hồ');
+    expect(ws1['K15'].v).toBe('Nguyễn Khắc Duy');
 
     // ─── 2. SHEET Nhập Trấu ─────────────────────────────────────────────────
     const ws2 = wb.Sheets['Nhập Trấu'];

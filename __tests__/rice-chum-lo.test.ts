@@ -160,7 +160,7 @@ describe('Rice Chụm Lò CS1: Đội Nguyên - Cơ Sở I', () => {
     expect(ws1['D7'].v).toBe('Người lập bảng');
     expect(ws1['I7'].v).toBe('Xác nhận');
     expect(ws1['D11'].v).toBe('Võ Hoàng Cẩm Tiên');
-    expect(ws1['I11'].v).toBe('Huỳnh Hải Long Hồ');
+    expect(ws1['I11'].v).toBe('Nguyễn Khắc Duy');
 
     // ─── Sheet 2: ỨL ĐỘI NGUYÊN ─────────────────────────────────────────
     const ws2 = wb.Sheets['ỨL ĐỘI NGUYÊN T010.2026'];

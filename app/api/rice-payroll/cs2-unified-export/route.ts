@@ -306,7 +306,7 @@ export async function POST(req: NextRequest) {
     setCell(ws1, `B${signRowNhap1}`, 's', 'Người lập bảng', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
     setCell(ws1, `K${signRowNhap1}`, 's', 'Xác nhận', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
     setCell(ws1, `B${signRowNhap2}`, 's', 'Võ Hoàng Cẩm Tiên', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
-    setCell(ws1, `K${signRowNhap2}`, 's', 'Huỳnh Hải Long Hồ', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
+    setCell(ws1, `K${signRowNhap2}`, 's', 'Nguyễn Khắc Duy', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
 
     ws1['!merges'] = [
       { s: { r: 0, c: 0 }, e: { r: 0, c: 12 } },
@@ -421,7 +421,7 @@ export async function POST(req: NextRequest) {
     setCell(ws2, `C${signRowXuat1}`, 's', 'Người lập bảng', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
     setCell(ws2, `M${signRowXuat1}`, 's', 'Xác nhận', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
     setCell(ws2, `C${signRowXuat2}`, 's', 'Võ Hoàng Cẩm Tiên', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
-    setCell(ws2, `M${signRowXuat2}`, 's', 'Huỳnh Hải Long Hồ', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
+    setCell(ws2, `M${signRowXuat2}`, 's', 'Nguyễn Khắc Duy', { font: { name: FONT_NAME, bold: true, sz: 11 }, alignment: { horizontal: 'center' } });
 
     ws2['!merges'] = [
       { s: { r: 0, c: 0 }, e: { r: 0, c: 19 } },
@@ -539,7 +539,7 @@ export async function POST(req: NextRequest) {
     setCell(ws4, `B${ulSumRow + 2}`, 's', 'Người lập bảng', clSignStyle);
     setCell(ws4, `E${ulSumRow + 2}`, 's', 'Xác nhận', clSignStyle);
     setCell(ws4, `B${ulSumRow + 5}`, 's', 'Võ Hoàng Cẩm Tiên', clSignStyle);
-    setCell(ws4, `E${ulSumRow + 5}`, 's', 'Huỳnh Hải Long Hồ', clSignStyle);
+    setCell(ws4, `E${ulSumRow + 5}`, 's', 'Nguyễn Khắc Duy', clSignStyle);
 
     ws4['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];
     ws4['!ref'] = `A1:F${ulSumRow + 7}`;
@@ -622,7 +622,7 @@ export async function POST(req: NextRequest) {
     setCell(ws5, `B${clSumRow + 2}`, 's', 'Người lập bảng', clSignStyle);
     setCell(ws5, `F${clSumRow + 2}`, 's', 'Xác nhận', clSignStyle);
     setCell(ws5, `B${clSumRow + 5}`, 's', 'Võ Hoàng Cẩm Tiên', clSignStyle);
-    setCell(ws5, `F${clSumRow + 5}`, 's', 'Huỳnh Hải Long Hồ', clSignStyle);
+    setCell(ws5, `F${clSumRow + 5}`, 's', 'Nguyễn Khắc Duy', clSignStyle);
 
     // ── BẢNG KÊ QUYẾT TOÁN NHẬP + XUẤT (Hàng 30-49 chuẩn 100% theo mẫu) ───────
     // Row 30: Tiêu đề

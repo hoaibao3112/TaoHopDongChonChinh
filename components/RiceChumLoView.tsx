@@ -299,7 +299,7 @@ export default function RiceChumLoView() {
         workers,
         unitPrice,
         preparerName: 'Võ Hoàng Cẩm Tiên',
-        approverName: 'Huỳnh Hải Long Hồ',
+        approverName: 'Nguyễn Khắc Duy',
       };
 
       const res = await fetch('/api/rice-payroll/chum-lo-export', {

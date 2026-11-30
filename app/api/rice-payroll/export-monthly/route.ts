@@ -620,7 +620,7 @@ export async function POST(req: NextRequest) {
 
     wsBK[`J${sigNameRow}`] = {
       t: 's',
-      v: 'Huỳnh Hải Long Hồ',
+      v: 'Nguyễn Khắc Duy',
       s: {
         font: { name: FONT_NAME, sz: 11, bold: true },
         alignment: { horizontal: 'center', vertical: 'center' },
@@ -835,7 +835,7 @@ export async function POST(req: NextRequest) {
     wsUL[`B${ulSig1}`] = { t: 's', v: 'Người lập bảng', s: styleSign };
     wsUL[`E${ulSig1}`] = { t: 's', v: 'Xác nhận',       s: styleSign };
     wsUL[`B${ulSig2}`] = { t: 's', v: 'Võ Hoàng Cẩm Tiên', s: styleSign };
-    wsUL[`E${ulSig2}`] = { t: 's', v: 'Huỳnh Hải Long Hồ', s: styleSign };
+    wsUL[`E${ulSig2}`] = { t: 's', v: 'Nguyễn Khắc Duy', s: styleSign };
 
     wsUL['!ref'] = `A1:F${ulSig2 + 3}`;
     wsUL['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }]; // A1:F1
@@ -1044,7 +1044,7 @@ export async function POST(req: NextRequest) {
     wsCL[`B${clSig1}`] = { t: 's', v: 'Người lập bảng', s: clSignStyle };
     wsCL[`F${clSig1}`] = { t: 's', v: 'Xác nhận',       s: clSignStyle };
     wsCL[`B${clSig2}`] = { t: 's', v: 'Võ Hoàng Cẩm Tiên', s: clSignStyle };
-    wsCL[`F${clSig2}`] = { t: 's', v: 'Huỳnh Hải Long Hồ', s: clSignStyle };
+    wsCL[`F${clSig2}`] = { t: 's', v: 'Nguyễn Khắc Duy', s: clSignStyle };
 
     // ══════════════════════════════════════════════════════════════════════════
     // 6. BẢNG KÊ QUYẾT TOÁN THANH TOÁN (HÀNG 24-31 CS1, HÀNG 30-37 CS2)

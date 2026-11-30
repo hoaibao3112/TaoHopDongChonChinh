@@ -950,7 +950,7 @@ export default function RiceNhapCS1View() {
       waterDaysNghi,
       waterDaysNguyen,
       preparerName: 'Võ Hoàng Cẩm Tiên',
-      approverName: 'Huỳnh Hải Long Hồ',
+      approverName: 'Nguyễn Khắc Duy',
     };
 
     const res = await fetch('/api/rice-payroll/cs1-export', {

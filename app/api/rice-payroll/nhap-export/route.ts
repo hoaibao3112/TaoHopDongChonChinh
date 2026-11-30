@@ -295,7 +295,7 @@ export async function POST(req: NextRequest) {
     setCell(ws1, `K${sig1Row1}`, 's', 'Xác nhận', signHeaderStyle);
 
     setCell(ws1, `C${sig1Row2}`, 's', 'Võ Hoàng Cẩm Tiên', signNameStyle);
-    setCell(ws1, `K${sig1Row2}`, 's', 'Huỳnh Hải Long Hồ', signNameStyle);
+    setCell(ws1, `K${sig1Row2}`, 's', 'Nguyễn Khắc Duy', signNameStyle);
 
     ws1['!merges'] = [
       { s: { r: 0, c: 0 }, e: { r: 0, c: 12 } },
@@ -370,7 +370,7 @@ export async function POST(req: NextRequest) {
     setCell(ws2, `A${sigRow1}`, 's', 'Người lập bảng', clSignStyle);
     setCell(ws2, `D${sigRow1}`, 's', 'Xác nhận', clSignStyle);
     setCell(ws2, `A${sigRow2}`, 's', 'Võ Hoàng Cẩm Tiên', clSignStyle);
-    setCell(ws2, `D${sigRow2}`, 's', 'Huỳnh Hải Long Hồ', clSignStyle);
+    setCell(ws2, `D${sigRow2}`, 's', 'Nguyễn Khắc Duy', clSignStyle);
 
     ws2['!merges'] = [
       { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
@@ -442,7 +442,7 @@ export async function POST(req: NextRequest) {
     setCell(ws3, 'B26', 's', 'Người lập bảng', clSignStyle);
     setCell(ws3, 'E26', 's', 'Xác nhận', clSignStyle);
     setCell(ws3, 'B30', 's', 'Võ Hoàng Cẩm Tiên', clSignStyle);
-    setCell(ws3, 'E30', 's', 'Huỳnh Hải Long Hồ', clSignStyle);
+    setCell(ws3, 'E30', 's', 'Nguyễn Khắc Duy', clSignStyle);
 
     ws3['!merges'] = [
       { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } },
@@ -525,7 +525,7 @@ export async function POST(req: NextRequest) {
     setCell(ws4, 'B25', 's', 'Người lập bảng', clSignStyle);
     setCell(ws4, 'F25', 's', 'Xác nhận', clSignStyle);
     setCell(ws4, 'B28', 's', 'Võ Hoàng Cẩm Tiên', clSignStyle);
-    setCell(ws4, 'F28', 's', 'Huỳnh Hải Long Hồ', clSignStyle);
+    setCell(ws4, 'F28', 's', 'Nguyễn Khắc Duy', clSignStyle);
 
     // ── BẢNG KÊ QUYẾT TOÁN NHẬP (từ hàng 30) ──────────────────────────────────
     // Row 30: Tiêu đề quyết toán

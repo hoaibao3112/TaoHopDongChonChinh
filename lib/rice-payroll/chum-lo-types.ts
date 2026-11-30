@@ -35,6 +35,6 @@ export interface ChumLoExportPayload {
   workers: ChumLoWorker[];
   unitPrice: number;
   preparerName?: string; // Người lập bảng (mặc định Võ Hoàng Cẩm Tiên)
-  approverName?: string; // Người xác nhận (mặc định Huỳnh Hải Long Hồ)
+  approverName?: string; // Người xác nhận (mặc định Nguyễn Khắc Duy)
 }
 
