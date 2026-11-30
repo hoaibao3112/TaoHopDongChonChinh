@@ -322,3 +322,80 @@ describe('3. Logic Kiểm Tra Thứ Tự STT & Tự Động Điền', () => {
     expect(noteAfter).not.toContain('ngoại lệ STT');
   });
 });
+
+describe('6. Xuất Excel 2 Sheet (Tổng Quan Điều Phối & Chi Tiết Đăng Tài)', () => {
+  it('tạo đủ 2 sheet Tong_Quan_Dieu_Phoi và Chi_Tiet_Xe_Dang_Tai kèm thông tin ghe tăng bo', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const { buildDangTaiExcelBuffer } = await import('../lib/dang-tai/export-excel');
+
+    const sampleItems: XeDangTai[] = [
+      {
+        id: 'xe-1',
+        stt: 1,
+        ngayDangTai: '2026-11-30',
+        gioDangTai: '07:00',
+        bienSoXe: '70H-03268',
+        nhaCungCap: 'A LÂM TÂY NINH',
+        loaiLua: '5451',
+        soLuongUocTinh: 30000,
+        trangThai: 'da_can',
+        tlHangKg: 32500,
+        chenhLechKg: 2500,
+        dieuPhoiLoai: 'tang_bo_ghe',
+        dieuPhoiGheId: 'nn-01',
+        dieuPhoiGheName: 'NGUYÊN NGUYÊN 01',
+        dieuPhoiHuongTangBo: 'nsx_tm',
+        createdAt: '2026-11-30T07:00:00Z',
+        updatedAt: '2026-11-30T07:00:00Z',
+      },
+      {
+        id: 'xe-2',
+        stt: 2,
+        ngayDangTai: '2026-11-30',
+        gioDangTai: '08:00',
+        bienSoXe: '66C-12345',
+        nhaCungCap: 'CHÚ BẢY',
+        loaiLua: 'OM18',
+        soLuongUocTinh: 28000,
+        trangThai: 'cho_can',
+        dieuPhoiLoai: 'nhap_say_tm',
+        createdAt: '2026-11-30T08:00:00Z',
+        updatedAt: '2026-11-30T08:00:00Z',
+      },
+    ];
+
+    const buf = await buildDangTaiExcelBuffer({
+      date: '2026-11-30',
+      items: sampleItems,
+      tangBoBoats: [
+        {
+          id: 'nn-01',
+          name: 'NGUYÊN NGUYÊN 01',
+          group: 'nguyen_nguyen',
+          columnId: 'pt_tang_bo',
+          order: 1,
+          capacityTons: 105,
+        },
+      ],
+    });
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(buf) as unknown as ArrayBuffer);
+
+    const overview = wb.getWorksheet('Tong_Quan_Dieu_Phoi');
+    const detail = wb.getWorksheet('Chi_Tiet_Xe_Dang_Tai');
+    expect(overview).toBeDefined();
+    expect(detail).toBeDefined();
+
+    // Kiểm tra thẻ KPI trên Sheet 1
+    expect(String(overview!.getCell('C6').value)).toContain('1 xe');
+    expect(String(overview!.getCell('E6').value)).toContain('1 xe');
+    // Kiểm tra dòng ghe NGUYÊN NGUYÊN 01 trên Sheet 1
+    expect(String(overview!.getRow(10).getCell(2).value)).toBe('NGUYÊN NGUYÊN 01');
+    expect(Number(overview!.getRow(10).getCell(4).value)).toBe(32.5);
+
+    // Kiểm tra Sheet 2 có cột Hướng Điều Phối / Ghe & TL Hàng (Tấn)
+    expect(String(detail!.getRow(8).getCell(15).value)).toBe('32.5');
+    expect(String(detail!.getRow(8).getCell(17).value)).toContain('NGUYÊN NGUYÊN 01');
+  });
+});
