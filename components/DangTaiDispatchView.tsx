@@ -90,15 +90,15 @@ export default function DangTaiDispatchView({
     return () => window.clearTimeout(timer);
   }, [loadTangBoBoats]);
 
-  // Lọc xe theo từ khóa tìm kiếm
+  // Lọc xe theo từ khóa tìm kiếm (hỗ trợ không dấu cho ghe, biển số, khách hàng, loại lúa, lò...)
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return items;
     return items.filter((x) => {
       const hay = `${x.bienSoXe} ${x.nhaCungCap || ''} ${x.khachHangCan || ''} ${x.loaiLua} ${
-        x.tenTaiXe || ''
-      } ${x.dieuPhoiGheName || ''} ${x.dieuPhoiLoNgoai || ''}`.toLowerCase();
-      return hay.includes(q);
+        x.loaiHangCan || ''
+      } ${x.tenTaiXe || ''} ${x.dieuPhoiGheName || ''} ${x.dieuPhoiLoNgoai || ''} ${x.ghiChu || ''}`;
+      return matchUnaccent(hay, q);
     });
   }, [items, searchQuery]);
 
@@ -159,6 +159,21 @@ export default function DangTaiDispatchView({
     });
     return map;
   }, [tangBoTrucks]);
+
+  // Lọc danh sách ghe theo từ khóa tìm kiếm (khớp tên ghe hoặc có xe khớp bên trong)
+  const filteredTangBoBoats = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) return tangBoBoats;
+    return tangBoBoats.filter((boat) => {
+      const boatMatches = matchUnaccent(
+        `${boat.name} ${boat.regNumber || ''} ${boat.codeNumber || ''}`,
+        q
+      );
+      if (boatMatches) return true;
+      const assigned = trucksByBoatId.get(boat.id) || [];
+      return assigned.length > 0;
+    });
+  }, [tangBoBoats, trucksByBoatId, searchQuery]);
 
   // Các xe được gán vào ghe không còn nằm ở cột PT TĂNG BO bên Điều Phối PT
   const orphanTangBoGroups = useMemo(() => {
@@ -467,7 +482,7 @@ export default function DangTaiDispatchView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-56 sm:w-64">
+            <div className="relative w-64 sm:w-80">
               <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 text-xs pointer-events-none">
                 🔍
               </span>
@@ -475,9 +490,19 @@ export default function DangTaiDispatchView({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm biển số, NCC, ghe, lò..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                placeholder="Tìm ghe, biển số xe, khách hàng, loại lúa, lò..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-7 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa tìm kiếm"
+                  className="absolute inset-y-0 right-1.5 flex items-center px-1 text-slate-400 hover:text-slate-700 cursor-pointer text-xs font-bold"
+                >
+                  ✕
+                </button>
+              )}
             </div>
 
             <button
@@ -643,8 +668,12 @@ export default function DangTaiDispatchView({
                   Vui lòng qua tab <strong>Điều Phối PT</strong> kéo ghe cần dùng vào cột <strong>PT TĂNG BO</strong> trước, sau đó bấm nút cập nhật ở trên để bỏ xe vào ghe.
                 </p>
               </div>
+            ) : filteredTangBoBoats.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                Không tìm thấy ghe hoặc xe nào khớp &quot;{searchQuery.trim()}&quot;.
+              </div>
             ) : (
-              tangBoBoats.map((boat) => {
+              filteredTangBoBoats.map((boat) => {
                 const assigned = trucksByBoatId.get(boat.id) || [];
                 const totalKg = assigned.reduce((sum, t) => sum + getTruckWeightKg(t), 0);
                 const totalTons = totalKg / 1000;
