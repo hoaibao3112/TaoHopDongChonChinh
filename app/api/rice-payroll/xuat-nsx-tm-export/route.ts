@@ -73,18 +73,13 @@ function styleColHeaderBlue(): XLSX.CellStyle {
   return {
     font: { name: FONT_NAME, bold: true, sz: 9, color: { rgb: 'FFFFFF' } },
     alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
-    fill: { fgColor: { rgb: '203764' }, patternType: 'solid' },
+    fill: { fgColor: { rgb: '1F4E78' }, patternType: 'solid' },
     border: BORDER_THIN,
   };
 }
 
 function styleColHeaderGreen(): XLSX.CellStyle {
-  return {
-    font: { name: FONT_NAME, bold: true, sz: 9, color: { rgb: 'FFFFFF' } },
-    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
-    fill: { fgColor: { rgb: '385723' }, patternType: 'solid' },
-    border: BORDER_THIN,
-  };
+  return styleColHeaderBlue();
 }
 
 function styleData(align: 'left' | 'center' | 'right' = 'center', bold = false): XLSX.CellStyle {
@@ -140,7 +135,7 @@ export async function POST(req: NextRequest) {
     const [month, year] = monthKey.includes('/') ? monthKey.split('/') : ['10', '2026'];
     const safeMonth = month.padStart(2, '0');
 
-    const parseDateSortKey = (dateVal?: any): number => {
+    const parseDateSortKey = (dateVal?: unknown): number => {
       if (!dateVal) return 0;
       const str = String(dateVal).trim();
       if (str.includes('/')) {
@@ -278,10 +273,26 @@ export async function POST(req: NextRequest) {
       numRows > 0 ? `SUBTOTAL(109,R${startDataRow}:R${endDataRow})` : undefined
     );
 
-    // S2: trống
-    setCell(ws1, 'S2', 's', '', styleHeaderTotal());
+    // S2: TỔNG CỘNG LƯƠNG
+    const totalAllSalary =
+      (summary?.thanhTienCoTro ?? 0) +
+      (summary?.thanhTienKhongTro ?? 0) +
+      totalTienChum +
+      (summary?.thanhTienVoBon ?? 0);
+    setCell(
+      ws1,
+      'S2',
+      'n',
+      totalAllSalary,
+      styleTotalNumber(),
+      FMT_MONEY,
+      numRows > 0 ? `SUBTOTAL(109,S${startDataRow}:S${endDataRow})` : undefined
+    );
 
-    // Hàng 3: Tiêu đề 19 cột chuẩn theo đúng ảnh người dùng
+    // T2: trống (GHI CHÚ)
+    setCell(ws1, 'T2', 's', '', styleHeaderTotal());
+
+    // Hàng 3: Tiêu đề 20 cột chuẩn (đồng bộ màu xanh dương #1F4E78)
     const colHeaders = [
       { text: 'NGÀY\r\nCÂN', isBlue: true },                                                         // A (0)
       { text: 'KHÁCH HÀNG', isBlue: true },                                                          // B (1)
@@ -292,16 +303,17 @@ export async function POST(req: NextRequest) {
       { text: 'NGÀY XUỐNG LÚA KHÔ\r\n(NHẬN XUẤT TRẢ)', isBlue: true },                               // G (6)
       { text: 'PHƯƠNG TIỆN CHỞ LÚA KHÔ\r\n(TĂNG BO SAU SẤY)', isBlue: true },                        // H (7)
       { text: 'SỐ LƯỢNG LÚA TƯƠI\r\n(TẤN)', isBlue: true },                                          // I (8)
-      { text: `ĐƠN GIÁ\r\nXUẤT CÓ TRỞ\r\n(${pCoTro.toLocaleString('vi-VN')}Đ/Tấn)`, isBlue: false }, // J (9)
-      { text: 'THÀNH TIỀN\r\nGIÁ XUẤT\r\nCÓ TRỞ', isBlue: false },                                   // K (10)
-      { text: `ĐƠN GIÁ\r\nXUẤT KHÔNG TRỞ\r\n(${pKhongTro.toLocaleString('vi-VN')}Đ/Tấn)`, isBlue: false }, // L (11)
-      { text: 'THÀNH TIỀN\r\nXUẤT KHÔNG TRỞ', isBlue: false },                                       // M (12)
-      { text: `ĐƠN GIÁ CHỤM LÒ\r\n${pChumLua.toLocaleString('vi-VN')}Đ/Tấn\r\n(Áp dụng cho Lúa Trong Tháng ${safeMonth}/${year})`, isBlue: false }, // N (13)
-      { text: `ĐƠN GIÁ CHỤM LÒ\r\n${pChumNep.toLocaleString('vi-VN')}Đ/Tấn\r\n(Áp dụng cho Nếp Trong Tháng ${safeMonth}/${year})`, isBlue: false }, // O (14)
-      { text: 'THÀNH TIỀN\r\nCHỤM LÒ', isBlue: false },                                              // P (15)
-      { text: `ĐƠN GIÁ\r\nVÔ BỒN\r\n(${pVoBon.toLocaleString('vi-VN')}Đ/Tấn)`, isBlue: false },      // Q (16)
-      { text: 'THÀNH TIỀN\r\nVÔ BỒN', isBlue: false },                                               // R (17)
-      { text: 'GHI CHÚ', isBlue: false },                                                            // S (18)
+      { text: `ĐƠN GIÁ\r\nXUẤT CÓ TRỞ\r\n(${pCoTro.toLocaleString('vi-VN')}Đ/Tấn)`, isBlue: true },  // J (9)
+      { text: 'THÀNH TIỀN\r\nGIÁ XUẤT\r\nCÓ TRỞ', isBlue: true },                                    // K (10)
+      { text: `ĐƠN GIÁ\r\nXUẤT KHÔNG TRỞ\r\n(${pKhongTro.toLocaleString('vi-VN')}Đ/Tấn)`, isBlue: true }, // L (11)
+      { text: 'THÀNH TIỀN\r\nXUẤT KHÔNG TRỞ', isBlue: true },                                        // M (12)
+      { text: `ĐƠN GIÁ CHỤM LÒ\r\n${pChumLua.toLocaleString('vi-VN')}Đ/Tấn\r\n(Áp dụng cho Lúa Trong Tháng ${safeMonth}/${year})`, isBlue: true }, // N (13)
+      { text: `ĐƠN GIÁ CHỤM LÒ\r\n${pChumNep.toLocaleString('vi-VN')}Đ/Tấn\r\n(Áp dụng cho Nếp Trong Tháng ${safeMonth}/${year})`, isBlue: true }, // O (14)
+      { text: 'THÀNH TIỀN\r\nCHỤM LÒ', isBlue: true },                                               // P (15)
+      { text: `ĐƠN GIÁ\r\nVÔ BỒN\r\n(${pVoBon.toLocaleString('vi-VN')}Đ/Tấn)`, isBlue: true },       // Q (16)
+      { text: 'THÀNH TIỀN\r\nVÔ BỒN', isBlue: true },                                                // R (17)
+      { text: 'TỔNG CỘNG\r\nLƯƠNG', isBlue: true },                                                  // S (18)
+      { text: 'GHI CHÚ', isBlue: true },                                                             // T (19)
     ];
 
     colHeaders.forEach((hdr, idx) => {
@@ -408,8 +420,24 @@ export async function POST(req: NextRequest) {
         `IF(ISNUMBER(Q${r}),I${r}*Q${r},0)`
       );
 
-      // Col S: GHI CHÚ
-      setCell(ws1, `S${r}`, 's', row.ghiChu || '', styleData('left'));
+      // Col S: TỔNG CỘNG LƯƠNG = K + M + P + R
+      const rowTotalSalary =
+        (row.thanhTienCoTro || 0) +
+        (row.thanhTienKhongTro || 0) +
+        (row.thanhTienChum || 0) +
+        (row.thanhTienVoBon || 0);
+      setCell(
+        ws1,
+        `S${r}`,
+        'n',
+        rowTotalSalary,
+        styleMoney(true),
+        FMT_MONEY,
+        `K${r}+M${r}+P${r}+R${r}`
+      );
+
+      // Col T: GHI CHÚ
+      setCell(ws1, `T${r}`, 's', row.ghiChu || '', styleData('left'));
     });
 
     // Phần Chữ ký ở cuối Sheet 1
@@ -436,7 +464,7 @@ export async function POST(req: NextRequest) {
 
     // Merges cho Sheet 1
     ws1['!merges'] = [
-      { s: { c: 0, r: 0 }, e: { c: 18, r: 0 } }, // A1:S1 (Tiêu đề lớn)
+      { s: { c: 0, r: 0 }, e: { c: 19, r: 0 } }, // A1:T1 (Tiêu đề lớn)
       { s: { c: 0, r: 1 }, e: { c: 4, r: 1 } },  // A2:E2 (TỔNG CỘNG:)
       { s: { c: 1, r: sigRowTitle - 1 }, e: { c: 3, r: sigRowTitle - 1 } }, // B:D Người lập bảng
       { s: { c: 11, r: sigRowTitle - 1 }, e: { c: 14, r: sigRowTitle - 1 } }, // L:O Xác nhận
@@ -444,7 +472,7 @@ export async function POST(req: NextRequest) {
       { s: { c: 11, r: sigRowName - 1 }, e: { c: 14, r: sigRowName - 1 } }, // L:O Tên người duyệt
     ];
 
-    // Độ rộng cột Sheet 1 (19 cột: A -> S)
+    // Độ rộng cột Sheet 1 (20 cột: A -> T)
     ws1['!cols'] = [
       { wch: 13 }, // A: NGÀY CÂN
       { wch: 24 }, // B: KHÁCH HÀNG
@@ -464,10 +492,11 @@ export async function POST(req: NextRequest) {
       { wch: 16 }, // P: THÀNH TIỀN CHỤM LÒ
       { wch: 14 }, // Q: ĐƠN GIÁ VÔ BỒN
       { wch: 16 }, // R: THÀNH TIỀN VÔ BỒN
-      { wch: 16 }, // S: GHI CHÚ
+      { wch: 18 }, // S: TỔNG CỘNG LƯƠNG
+      { wch: 16 }, // T: GHI CHÚ
     ];
 
-    ws1['!ref'] = `A1:S${sigRowName + 1}`;
+    ws1['!ref'] = `A1:T${sigRowName + 1}`;
     XLSX.utils.book_append_sheet(wb, ws1, sheet1Name);
 
     // ─────────────────────────────────────────────────────────────────────────
