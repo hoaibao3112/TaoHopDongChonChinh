@@ -387,12 +387,12 @@ describe('6. Xuất Excel 2 Sheet (Tổng Quan Điều Phối & Chi Tiết Đăn
     expect(overview).toBeDefined();
     expect(detail).toBeDefined();
 
-    // Kiểm tra thẻ KPI trên Sheet 1
-    expect(String(overview!.getCell('C6').value)).toContain('1 xe');
-    expect(String(overview!.getCell('E6').value)).toContain('1 xe');
-    // Kiểm tra dòng ghe NGUYÊN NGUYÊN 01 trên Sheet 1
-    expect(String(overview!.getRow(10).getCell(2).value)).toBe('NGUYÊN NGUYÊN 01');
-    expect(Number(overview!.getRow(10).getCell(4).value)).toBe(32.5);
+    // Kiểm tra Bảng Tóm Tắt trên Sheet 1 (dòng 7 = NSX TM, dòng 8 = Tăng Bo)
+    expect(Number(overview!.getRow(7).getCell(4).value)).toBe(1);
+    expect(Number(overview!.getRow(7).getCell(5).value)).toBe(28);
+    expect(Number(overview!.getRow(8).getCell(4).value)).toBe(1);
+    expect(Number(overview!.getRow(8).getCell(5).value)).toBe(32.5);
+    expect(String(overview!.getRow(8).getCell(6).value)).toContain('NGUYÊN NGUYÊN 01');
 
     // Kiểm tra Sheet 2 có cột Hướng Điều Phối / Ghe & TL Hàng (Tấn)
     expect(String(detail!.getRow(8).getCell(15).value)).toBe('32.5');

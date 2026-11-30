@@ -24,6 +24,10 @@ function getTruckEffectiveKg(truck: XeDangTai): number {
   return truck.tlHangKg && truck.tlHangKg > 0 ? truck.tlHangKg : truck.soLuongUocTinh || 0;
 }
 
+function toTons(kg: number): number {
+  return Number((kg / 1000).toFixed(2));
+}
+
 function formatDirectionShort(dir?: DieuphoiHuongTangBo): string {
   if (dir === 'cs1') return 'CS1';
   if (dir === 'cs2') return 'CS2';
@@ -89,40 +93,130 @@ function styleRangeBox(
   }
 }
 
-function applyTableHeaderRow(row: ExcelJS.Row, headers: string[], bgArgb = 'FF1E3A8A'): void {
+function applyTableHeaderRow(
+  row: ExcelJS.Row,
+  headers: string[],
+  bgArgb = 'FF1E3A8A',
+  textArgb = 'FFFFFFFF'
+): void {
   headers.forEach((h, idx) => {
     const cell = row.getCell(idx + 1);
     cell.value = h;
-    cell.font = { name: FONT_FAMILY, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.font = { name: FONT_FAMILY, size: 10, bold: true, color: { argb: textArgb } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgArgb } };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     cell.border = {
-      top: { style: 'medium', color: { argb: 'FF0F172A' } },
-      left: { style: 'thin', color: { argb: 'FF94A3B8' } },
-      bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
-      right: { style: 'thin', color: { argb: 'FF94A3B8' } },
+      top: { style: 'thin', color: { argb: 'FF94A3B8' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      bottom: { style: 'medium', color: { argb: 'FF475569' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
     };
   });
-  row.height = 28;
+  row.height = 26;
 }
 
-function applySectionBanner(
+function renderTruckGroupRows(
   sheet: ExcelJS.Worksheet,
-  rowIdx: number,
-  colSpan: number,
-  title: string,
-  bgArgb = 'FFF1F5F9',
-  textArgb = 'FF0F172A'
-): void {
-  sheet.mergeCells(rowIdx, 1, rowIdx, colSpan);
-  const cell = sheet.getCell(rowIdx, 1);
-  cell.value = title;
-  cell.font = { name: FONT_FAMILY, size: 11, bold: true, color: { argb: textArgb } };
-  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgArgb } };
-  cell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
-  sheet.getRow(rowIdx).height = 24;
+  startRowIdx: number,
+  trucks: XeDangTai[],
+  extraNoteFn?: (truck: XeDangTai) => string
+): number {
+  let rowIdx = startRowIdx;
+  if (trucks.length === 0) {
+    sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+    const cell = sheet.getCell(rowIdx, 1);
+    cell.value = 'Chưa có xe nào trong nhóm này';
+    cell.font = { name: FONT_FAMILY, size: 10, italic: true, color: { argb: 'FF64748B' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    };
+    sheet.getRow(rowIdx).height = 22;
+    return rowIdx + 1;
+  }
+
+  trucks.forEach((item, idx) => {
+    const row = sheet.getRow(rowIdx);
+    const isApproved = !!item.daChapNhanHopLe;
+    const isSaiStt = (item.trangThai === 'sai_stt' || item.canHopLeSTT === false) && !isApproved;
+    const isDaCan = item.trangThai === 'da_can' || isApproved;
+    const weightKg = getTruckEffectiveKg(item);
+    const weightTons = toTons(weightKg);
+    const isEstimatedOnly = !(item.tlHangKg && item.tlHangKg > 0);
+    const statusText = isSaiStt
+      ? 'Sai STT ⚠️'
+      : isDaCan
+        ? 'Đã cân ✓'
+        : 'Chờ cân (Ước tính)';
+    const noteParts = [
+      extraNoteFn ? extraNoteFn(item) : '',
+      item.ghiChu || '',
+    ].filter(Boolean);
+
+    row.getCell(1).value = idx + 1;
+    row.getCell(2).value = item.bienSoXe;
+    row.getCell(3).value = item.nhaCungCap || item.khachHangCan || '—';
+    row.getCell(4).value = item.loaiLua || '—';
+    row.getCell(5).value = weightTons;
+    row.getCell(6).value = statusText;
+    row.getCell(7).value = noteParts.join(' | ');
+
+    row.getCell(5).numFmt = '#,##0.00';
+
+    row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(3).alignment = { horizontal: 'left', vertical: 'middle' };
+    row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+    row.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(7).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+
+    const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+    for (let c = 1; c <= 7; c++) {
+      const cell = row.getCell(c);
+      cell.font = { name: FONT_FAMILY, size: 10, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      };
+    }
+
+    row.getCell(2).font = { name: FONT_FAMILY, size: 10, bold: true, color: { argb: 'FF0F172A' } };
+    row.getCell(4).font = { name: FONT_FAMILY, size: 10, bold: true, color: { argb: 'FF1E40AF' } };
+    row.getCell(5).font = {
+      name: FONT_FAMILY,
+      size: 10.5,
+      bold: true,
+      italic: isEstimatedOnly,
+      color: { argb: isEstimatedOnly ? 'FF475569' : 'FF047857' },
+    };
+
+    if (isSaiStt) {
+      row.getCell(6).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FFDC2626' } };
+    } else if (isDaCan) {
+      row.getCell(6).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF16A34A' } };
+    } else {
+      row.getCell(6).font = { name: FONT_FAMILY, size: 9.5, bold: false, color: { argb: 'FFD97706' } };
+    }
+
+    row.height = 24;
+    rowIdx++;
+  });
+
+  return rowIdx;
 }
 
+/**
+ * Sheet 1: Báo Cáo Tổng Quan Điều Phối dành riêng cho Sếp (7 cột gọn vừa 1 trang ngang A4).
+ * Nhìn 5 giây thấy ngay: Bao nhiêu xe Sấy Trực Tiếp NSX TM, bao nhiêu xe Tăng Bo (vào ghe nào),
+ * bao nhiêu xe Lò Ngoài, bao nhiêu xe Chờ — kèm danh sách xe chi tiết từng nhóm bên dưới.
+ */
 function buildOverviewSheet(
   workbook: ExcelJS.Workbook,
   date: string,
@@ -143,137 +237,52 @@ function buildOverviewSheet(
 
   const summary = calculateDangTaiSummary(items, date);
 
-  // Banner
-  sheet.mergeCells('A1:H1');
+  // Banner tiêu đề (7 cột A:G)
+  sheet.mergeCells('A1:G1');
   const c1 = sheet.getCell('A1');
   c1.value = 'CÔNG TY TNHH XUẤT NHẬP KHẨU CHƠN CHÍNH';
   c1.font = { name: FONT_FAMILY, size: 11, bold: true, color: { argb: 'FF1E3A8A' } };
   c1.alignment = { horizontal: 'center', vertical: 'middle' };
   sheet.getRow(1).height = 20;
 
-  sheet.mergeCells('A2:H2');
+  sheet.mergeCells('A2:G2');
   const c2 = sheet.getCell('A2');
-  c2.value = 'BÁO CÁO TỔNG QUAN ĐIỀU PHỐI XE & GHE TĂNG BO';
-  c2.font = { name: FONT_FAMILY, size: 15, bold: true, color: { argb: 'FF0F172A' } };
+  c2.value = `BÁO CÁO ĐIỀU PHỐI XE LÚA NGÀY ${formatDateVi(date)}`;
+  c2.font = { name: FONT_FAMILY, size: 16, bold: true, color: { argb: 'FF0F172A' } };
   c2.alignment = { horizontal: 'center', vertical: 'middle' };
-  sheet.getRow(2).height = 26;
+  sheet.getRow(2).height = 28;
 
-  sheet.mergeCells('A3:H3');
+  sheet.mergeCells('A3:G3');
   const c3 = sheet.getCell('A3');
   const exportTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-  c3.value = `Ngày theo dõi: ${formatDateVi(date)}  •  Tổng xe: ${summary.tongXe} (Đã cân: ${summary.daCan} | Chờ cân: ${summary.choCan})  •  Xuất lúc: ${exportTime}`;
-  c3.font = { name: FONT_FAMILY, size: 9.5, italic: true, color: { argb: 'FF64748B' } };
+  c3.value = `Tổng xe trong ngày: ${summary.tongXe} xe (Đã cân: ${summary.daCan} · Chờ cân: ${summary.choCan})  •  Xuất lúc: ${exportTime}`;
+  c3.font = { name: FONT_FAMILY, size: 10, italic: true, color: { argb: 'FF475569' } };
   c3.alignment = { horizontal: 'center', vertical: 'middle' };
-  sheet.getRow(3).height = 18;
+  sheet.getRow(3).height = 20;
   sheet.getRow(4).height = 8;
 
-  // 4 Thẻ KPI Hướng Điều Phối (Row 5-6)
-  const groups = {
-    waiting: items.filter((x) => !x.dieuPhoiLoai || x.dieuPhoiLoai === 'cho_dieu_phoi'),
-    tm: items.filter((x) => x.dieuPhoiLoai === 'nhap_say_tm'),
-    tangBo: items.filter((x) => x.dieuPhoiLoai === 'tang_bo_ghe'),
-    loNgoai: items.filter((x) => x.dieuPhoiLoai === 'lo_ngoai'),
-  };
+  // Phân nhóm xe theo 4 hướng điều phối
+  const directTmTrucks = items.filter((x) => x.dieuPhoiLoai === 'nhap_say_tm');
+  const tangBoTrucks = items.filter((x) => x.dieuPhoiLoai === 'tang_bo_ghe');
+  const loNgoaiTrucks = items.filter((x) => x.dieuPhoiLoai === 'lo_ngoai');
+  const waitingTrucks = items.filter((x) => !x.dieuPhoiLoai || x.dieuPhoiLoai === 'cho_dieu_phoi');
 
-  const kpiCards = [
-    {
-      cols: [1, 2] as const,
-      title: '⏳ CHỜ ĐIỀU PHỐI',
-      list: groups.waiting,
-      bg: 'FFFEF9C3',
-      border: 'FFFDE047',
-      titleColor: 'FF854D0E',
-      subColor: 'FFA16207',
-    },
-    {
-      cols: [3, 4] as const,
-      title: '🌾 SẤY TRỰC TIẾP NSX TM',
-      list: groups.tm,
-      bg: 'FFDCFCE7',
-      border: 'FF86EFAC',
-      titleColor: 'FF166534',
-      subColor: 'FF15803D',
-    },
-    {
-      cols: [5, 6] as const,
-      title: '🚢 TĂNG BO QUA GHE',
-      list: groups.tangBo,
-      bg: 'FFCCFBF1',
-      border: 'FF5EEAD4',
-      titleColor: 'FF115E59',
-      subColor: 'FF0F766E',
-    },
-    {
-      cols: [7, 8] as const,
-      title: '🔥 SẤY LÒ NGOÀI',
-      list: groups.loNgoai,
-      bg: 'FFFFEDD5',
-      border: 'FFFDBA74',
-      titleColor: 'FF9A3412',
-      subColor: 'FFC2410C',
-    },
-  ];
-
-  kpiCards.forEach((card) => {
-    sheet.mergeCells(5, card.cols[0], 5, card.cols[1]);
-    sheet.mergeCells(6, card.cols[0], 6, card.cols[1]);
-    const totalTons = card.list.reduce((s, x) => s + getTruckEffectiveKg(x), 0) / 1000;
-    const tCell = sheet.getCell(5, card.cols[0]);
-    tCell.value = card.title;
-    tCell.font = { name: FONT_FAMILY, size: 10, bold: true, color: { argb: card.titleColor } };
-    tCell.alignment = { horizontal: 'center', vertical: 'middle' };
-
-    const sCell = sheet.getCell(6, card.cols[0]);
-    sCell.value = `${card.list.length} xe  •  ${totalTons.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tấn`;
-    sCell.font = { name: FONT_FAMILY, size: 10.5, bold: true, color: { argb: card.subColor } };
-    sCell.alignment = { horizontal: 'center', vertical: 'middle' };
-
-    styleRangeBox(sheet, 5, 6, card.cols[0], card.cols[1], card.bg, card.border);
-  });
-  sheet.getRow(5).height = 20;
-  sheet.getRow(6).height = 22;
-  sheet.getRow(7).height = 10;
-
-  // ==========================================
-  // BẢNG 1: THEO DÕI GHE TĂNG BO
-  // ==========================================
-  let rowIdx = 8;
-  applySectionBanner(
-    sheet,
-    rowIdx++,
-    8,
-    '1. THEO DÕI TẢI TRỌNG GHE TĂNG BO (ĐỒNG BỘ TỪ ĐIỀU PHỐI PT)',
-    'FFCCFBF1',
-    'FF0F766E'
-  );
-  applyTableHeaderRow(
-    sheet.getRow(rowIdx++),
-    [
-      'STT',
-      'Tên Ghe Tăng Bo',
-      'Sức Chở (80–85%)',
-      'Đã Xếp (Tấn)',
-      'Còn Nhận (Tấn)',
-      '% Đầy Tải',
-      'Hướng Tăng Bo',
-      'Danh Sách Xe Đổ Vào Ghe',
-    ],
-    'FF0F766E'
-  );
-
+  // Gom xe tăng bo theo từng ghe
   const trucksByBoatId = new Map<string, XeDangTai[]>();
-  groups.tangBo.forEach((t) => {
+  tangBoTrucks.forEach((t) => {
     const key = t.dieuPhoiGheId || '__unassigned__';
     const arr = trucksByBoatId.get(key) || [];
     arr.push(t);
     trucksByBoatId.set(key, arr);
   });
 
-  const boatRows: {
+  const boatBlocks: {
+    id: string;
     name: string;
     capacityTons: number;
     trucks: XeDangTai[];
   }[] = tangBoBoats.map((b) => ({
+    id: b.id,
     name: b.name,
     capacityTons: b.capacityTons,
     trucks: trucksByBoatId.get(b.id) || [],
@@ -282,7 +291,8 @@ function buildOverviewSheet(
   const activeBoatIds = new Set(tangBoBoats.map((b) => b.id));
   trucksByBoatId.forEach((trucks, key) => {
     if (!activeBoatIds.has(key)) {
-      boatRows.push({
+      boatBlocks.push({
+        id: key,
         name: trucks[0]?.dieuPhoiGheName || 'Ghe chưa xác định',
         capacityTons: 0,
         trucks,
@@ -290,251 +300,283 @@ function buildOverviewSheet(
     }
   });
 
-  if (boatRows.length === 0) {
-    sheet.mergeCells(rowIdx, 1, rowIdx, 8);
-    const emptyCell = sheet.getCell(rowIdx, 1);
-    emptyCell.value = 'Chưa có ghe nào ở cột PT TĂNG BO trong ngày.';
-    emptyCell.font = { name: FONT_FAMILY, size: 9.5, italic: true, color: { argb: 'FF64748B' } };
-    emptyCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    sheet.getRow(rowIdx).height = 22;
+  // ==========================================
+  // PHẦN 1: BẢNG TÓM TẮT 4 HƯỚNG ĐIỀU PHỐI (ĐỌC 5 GIÂY LÀ HIỂU)
+  // ==========================================
+  let rowIdx = 5;
+  sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+  const sumBanner = sheet.getCell(rowIdx, 1);
+  sumBanner.value = 'TỔNG HỢP NHANH TRONG NGÀY (THEO HƯỚNG ĐIỀU PHỐI)';
+  sumBanner.font = { name: FONT_FAMILY, size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  sumBanner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+  sumBanner.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  sheet.getRow(rowIdx).height = 26;
+  rowIdx++;
+
+  // Header bảng tóm tắt
+  const sumHeader = sheet.getRow(rowIdx);
+  sheet.mergeCells(rowIdx, 1, rowIdx, 3);
+  sheet.mergeCells(rowIdx, 6, rowIdx, 7);
+  sumHeader.getCell(1).value = 'Hướng Điều Phối';
+  sumHeader.getCell(4).value = 'Số Xe';
+  sumHeader.getCell(5).value = 'Tổng Tấn';
+  sumHeader.getCell(6).value = 'Chi Tiết Phương Tiện / Nơi Nhận';
+  [1, 4, 5, 6].forEach((c) => {
+    const cell = sumHeader.getCell(c);
+    cell.font = { name: FONT_FAMILY, size: 10, bold: true, color: { argb: 'FF1E293B' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    cell.alignment = { horizontal: c === 1 || c === 6 ? 'left' : 'center', vertical: 'middle', indent: c === 1 ? 1 : 0 };
+  });
+  for (let c = 1; c <= 7; c++) {
+    sumHeader.getCell(c).border = {
+      top: { style: 'thin', color: { argb: 'FF94A3B8' } },
+      bottom: { style: 'medium', color: { argb: 'FF475569' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+  }
+  sumHeader.height = 24;
+  rowIdx++;
+
+  const boatNamesWithTrucks = boatBlocks
+    .filter((b) => b.trucks.length > 0)
+    .map((b) => `${b.name} (${b.trucks.length} xe)`)
+    .join(', ');
+  const allActiveBoatNames =
+    boatNamesWithTrucks ||
+    (boatBlocks.length > 0 ? `Sẵn sàng ${boatBlocks.length} ghe: ${boatBlocks.map((b) => b.name).join(', ')}` : 'Chưa có ghe tăng bo');
+
+  const kilnNames = Array.from(
+    new Set(loNgoaiTrucks.map((t) => t.dieuPhoiLoNgoai?.trim()).filter(Boolean))
+  ).join(', ');
+
+  const summaryLines = [
+    {
+      label: '🌾  1. Nhập Sấy Trực Tiếp Nông Sản Xanh (NSX TM)',
+      trucks: directTmTrucks,
+      detail: directTmTrucks.length > 0 ? 'Chạy thẳng vào lò sấy Nông Sản Xanh TM (không tăng bo)' : 'Chưa có xe',
+      bg: 'FFDCFCE7',
+      textColor: 'FF166534',
+    },
+    {
+      label: '🚢  2. Tăng Bo Qua Ghe',
+      trucks: tangBoTrucks,
+      detail: allActiveBoatNames,
+      bg: 'FFCCFBF1',
+      textColor: 'FF115E59',
+    },
+    {
+      label: '🔥  3. Sấy Lò Ngoài',
+      trucks: loNgoaiTrucks,
+      detail: kilnNames || (loNgoaiTrucks.length > 0 ? 'Lò ngoài' : 'Chưa có xe'),
+      bg: 'FFFFEDD5',
+      textColor: 'FF9A3412',
+    },
+    {
+      label: '⏳  4. Xe Chờ Điều Phối',
+      trucks: waitingTrucks,
+      detail: waitingTrucks.length > 0 ? 'Xe mới về chưa phân bổ hướng xử lý' : 'Không còn xe chờ',
+      bg: 'FFFEF9C3',
+      textColor: 'FF854D0E',
+    },
+  ];
+
+  summaryLines.forEach((line) => {
+    const r = sheet.getRow(rowIdx);
+    const totalKg = line.trucks.reduce((s, x) => s + getTruckEffectiveKg(x), 0);
+    sheet.mergeCells(rowIdx, 1, rowIdx, 3);
+    sheet.mergeCells(rowIdx, 6, rowIdx, 7);
+
+    r.getCell(1).value = line.label;
+    r.getCell(4).value = line.trucks.length;
+    r.getCell(5).value = toTons(totalKg);
+    r.getCell(6).value = line.detail;
+
+    r.getCell(5).numFmt = '#,##0.00';
+
+    r.getCell(1).alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    r.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+    r.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+    r.getCell(6).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+
+    for (let c = 1; c <= 7; c++) {
+      const cell = r.getCell(c);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: line.bg } };
+      cell.font = { name: FONT_FAMILY, size: 10.5, bold: c <= 5, color: { argb: line.textColor } };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+    }
+    r.height = line.detail.length > 50 ? 34 : 26;
     rowIdx++;
+  });
+
+  // Dòng TỔNG CỘNG trong bảng tóm tắt
+  const sumTotalRow = sheet.getRow(rowIdx);
+  const grandTotalKg = items.reduce((s, x) => s + getTruckEffectiveKg(x), 0);
+  sheet.mergeCells(rowIdx, 1, rowIdx, 3);
+  sheet.mergeCells(rowIdx, 6, rowIdx, 7);
+  sumTotalRow.getCell(1).value = 'TỔNG CỘNG TOÀN BỘ XE TRONG NGÀY';
+  sumTotalRow.getCell(4).value = items.length;
+  sumTotalRow.getCell(5).value = toTons(grandTotalKg);
+  sumTotalRow.getCell(6).value = `Đã cân: ${summary.daCan} xe · Chờ cân: ${summary.choCan} xe`;
+  sumTotalRow.getCell(5).numFmt = '#,##0.00';
+  sumTotalRow.getCell(1).alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  sumTotalRow.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+  sumTotalRow.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+  sumTotalRow.getCell(6).alignment = { horizontal: 'left', vertical: 'middle' };
+  for (let c = 1; c <= 7; c++) {
+    const cell = sumTotalRow.getCell(c);
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+    cell.font = { name: FONT_FAMILY, size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
+    cell.border = {
+      top: { style: 'medium', color: { argb: 'FF0F172A' } },
+      bottom: { style: 'double', color: { argb: 'FF0F172A' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+  }
+  sumTotalRow.height = 28;
+  rowIdx++;
+
+  sheet.getRow(rowIdx++).height = 14;
+
+  const DETAIL_HEADERS = [
+    'STT',
+    'Biển Số Xe',
+    'Nhà Cung Cấp',
+    'Loại Lúa',
+    'Sản Lượng (Tấn)',
+    'Trạng Thái Cân',
+    'Ghi Chú / Chi Tiết',
+  ];
+
+  // ==========================================
+  // KHỐI A: NHẬP SẤY TRỰC TIẾP NÔNG SẢN XANH (NSX TM)
+  // ==========================================
+  const tmTons = toTons(directTmTrucks.reduce((s, x) => s + getTruckEffectiveKg(x), 0));
+  sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+  const tmBanner = sheet.getCell(rowIdx, 1);
+  tmBanner.value = `A. NHẬP SẤY TRỰC TIẾP NÔNG SẢN XANH (NSX TM) — ${directTmTrucks.length} XE · ${tmTons.toLocaleString('vi-VN')} TẤN`;
+  tmBanner.font = { name: FONT_FAMILY, size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  tmBanner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF15803D' } };
+  tmBanner.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  sheet.getRow(rowIdx++).height = 26;
+
+  applyTableHeaderRow(sheet.getRow(rowIdx++), DETAIL_HEADERS, 'FFDCFCE7', 'FF166534');
+  rowIdx = renderTruckGroupRows(sheet, rowIdx, directTmTrucks);
+  sheet.getRow(rowIdx++).height = 12;
+
+  // ==========================================
+  // KHỐI B: TĂNG BO QUA GHE (TÁCH RÕ TỪNG GHE ĐỂ SẾP BIẾT GHE NÀO ĐANG NHẬN XE NÀO)
+  // ==========================================
+  const tangBoTons = toTons(tangBoTrucks.reduce((s, x) => s + getTruckEffectiveKg(x), 0));
+  sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+  const tbBanner = sheet.getCell(rowIdx, 1);
+  tbBanner.value = `B. TĂNG BO QUA GHE — ${tangBoTrucks.length} XE · ${tangBoTons.toLocaleString('vi-VN')} TẤN (${boatBlocks.length} GHE)`;
+  tbBanner.font = { name: FONT_FAMILY, size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  tbBanner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+  tbBanner.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  sheet.getRow(rowIdx++).height = 26;
+
+  if (boatBlocks.length === 0) {
+    sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+    const noBoat = sheet.getCell(rowIdx, 1);
+    noBoat.value = 'Chưa có ghe nào ở cột PT TĂNG BO trong ngày.';
+    noBoat.font = { name: FONT_FAMILY, size: 10, italic: true, color: { argb: 'FF64748B' } };
+    noBoat.alignment = { horizontal: 'center', vertical: 'middle' };
+    sheet.getRow(rowIdx++).height = 22;
   } else {
-    boatRows.forEach((b, idx) => {
-      const row = sheet.getRow(rowIdx);
-      const loadedTons = b.trucks.reduce((s, x) => s + getTruckEffectiveKg(x), 0) / 1000;
+    boatBlocks.forEach((b) => {
+      const loadedTons = toTons(b.trucks.reduce((s, x) => s + getTruckEffectiveKg(x), 0));
       const range = b.capacityTons > 0 ? getEffectiveCapacityRange(b.capacityTons) : null;
       const maxTarget = range ? range.maxTons : b.capacityTons;
-      const remainingTons = maxTarget > 0 ? Math.max(0, maxTarget - loadedTons) : 0;
       const pct = maxTarget > 0 ? Math.round((loadedTons / maxTarget) * 100) : 0;
-
       const dirs = Array.from(
         new Set(b.trucks.map((t) => formatDirectionShort(t.dieuPhoiHuongTangBo)))
       ).join(', ');
-      const truckText =
-        b.trucks.length > 0
-          ? b.trucks
-              .map((t) => `${t.bienSoXe} (${(getTruckEffectiveKg(t) / 1000).toFixed(1)}T - ${t.loaiLua})`)
-              .join(' | ')
-          : 'Chưa xếp xe';
 
-      row.getCell(1).value = idx + 1;
-      row.getCell(2).value = b.name;
-      row.getCell(3).value = range ? `${b.capacityTons}T (${range.minTons}–${range.maxTons}T)` : '—';
-      row.getCell(4).value = Number(loadedTons.toFixed(2));
-      row.getCell(5).value = maxTarget > 0 ? Number(remainingTons.toFixed(2)) : '—';
-      row.getCell(6).value = maxTarget > 0 ? `${pct}%` : '—';
-      row.getCell(7).value = dirs || '—';
-      row.getCell(8).value = truckText;
-
-      row.getCell(4).numFmt = '#,##0.00';
-      if (maxTarget > 0) row.getCell(5).numFmt = '#,##0.00';
-
-      row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
-      row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
-      row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-      row.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(8).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-
-      for (let c = 1; c <= 8; c++) {
-        row.getCell(c).font = { name: FONT_FAMILY, size: 9.5 };
-        row.getCell(c).border = {
-          top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+      const boatHeader = sheet.getCell(rowIdx, 1);
+      const capText = range ? `Sức chở ${range.minTons}–${range.maxTons}T · Đầy ${pct}%` : 'Ghe tăng bo';
+      const dirText = dirs ? ` · Tăng bo về: ${dirs}` : '';
+      boatHeader.value = `► GHE: ${b.name}   |   ${b.trucks.length} xe · Đã xếp ${loadedTons.toLocaleString('vi-VN')} tấn   |   ${capText}${dirText}`;
+      boatHeader.font = { name: FONT_FAMILY, size: 10.5, bold: true, color: { argb: 'FF991B1B' } };
+      boatHeader.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFCCFBF1' } };
+      boatHeader.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+      for (let c = 1; c <= 7; c++) {
+        sheet.getRow(rowIdx).getCell(c).border = {
+          top: { style: 'thin', color: { argb: 'FF5EEAD4' } },
+          bottom: { style: 'thin', color: { argb: 'FF5EEAD4' } },
+          left: { style: 'thin', color: { argb: 'FF5EEAD4' } },
+          right: { style: 'thin', color: { argb: 'FF5EEAD4' } },
         };
       }
-      row.getCell(2).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
-      row.getCell(4).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF0F766E' } };
+      sheet.getRow(rowIdx++).height = 25;
 
-      if (maxTarget > 0) {
-        const pctCell = row.getCell(6);
-        if (pct > 100) {
-          pctCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
-          pctCell.font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FFDC2626' } };
-        } else if (pct >= 80) {
-          pctCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-          pctCell.font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FFD97706' } };
-        } else {
-          pctCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
-          pctCell.font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF15803D' } };
-        }
+      if (b.trucks.length > 0) {
+        applyTableHeaderRow(sheet.getRow(rowIdx++), DETAIL_HEADERS, 'FFF0FDFA', 'FF0F766E');
+        rowIdx = renderTruckGroupRows(
+          sheet,
+          rowIdx,
+          b.trucks,
+          (t) => `Tăng bo về ${formatDirectionShort(t.dieuPhoiHuongTangBo)}`
+        );
+      } else {
+        sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+        const emptyBoat = sheet.getCell(rowIdx, 1);
+        emptyBoat.value = '   (Ghe đang trống, chưa xếp xe vào ghe này)';
+        emptyBoat.font = { name: FONT_FAMILY, size: 9.5, italic: true, color: { argb: 'FF64748B' } };
+        emptyBoat.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+        sheet.getRow(rowIdx++).height = 20;
       }
-
-      row.height = truckText.length > 55 ? 34 : 22;
-      rowIdx++;
     });
   }
-
-  sheet.getRow(rowIdx++).height = 10;
+  sheet.getRow(rowIdx++).height = 12;
 
   // ==========================================
-  // BẢNG 2: TỔNG HỢP THEO LOẠI LÚA
+  // KHỐI C: SẤY LÒ NGOÀI
   // ==========================================
-  applySectionBanner(
+  const loTons = toTons(loNgoaiTrucks.reduce((s, x) => s + getTruckEffectiveKg(x), 0));
+  sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+  const loBanner = sheet.getCell(rowIdx, 1);
+  loBanner.value = `C. SẤY LÒ NGOÀI — ${loNgoaiTrucks.length} XE · ${loTons.toLocaleString('vi-VN')} TẤN`;
+  loBanner.font = { name: FONT_FAMILY, size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  loBanner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC2410C' } };
+  loBanner.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  sheet.getRow(rowIdx++).height = 26;
+
+  applyTableHeaderRow(sheet.getRow(rowIdx++), DETAIL_HEADERS, 'FFFFEDD5', 'FF9A3412');
+  rowIdx = renderTruckGroupRows(
     sheet,
-    rowIdx++,
-    8,
-    '2. TỔNG HỢP SẢN LƯỢNG THEO LOẠI LÚA',
-    'FFEFF6FF',
-    'FF1E3A8A'
+    rowIdx,
+    loNgoaiTrucks,
+    (t) => `Lò: ${t.dieuPhoiLoNgoai?.trim() || 'Lò ngoài'}`
   );
-  applyTableHeaderRow(
-    sheet.getRow(rowIdx++),
-    ['STT', 'Loại Lúa', 'Tổng Xe', 'Đã Cân', 'Ước Tính (Tấn)', 'Thực Cân (Tấn)', 'Chênh Lệch (Tấn)', 'Ghi Chú'],
-    'FF1E3A8A'
-  );
-
-  const byRice = new Map<
-    string,
-    { count: number; weighed: number; estKg: number; actualKg: number; diffKg: number }
-  >();
-  items.forEach((x) => {
-    const key = (x.loaiLua || 'Khác').trim().toUpperCase();
-    const cur = byRice.get(key) || { count: 0, weighed: 0, estKg: 0, actualKg: 0, diffKg: 0 };
-    cur.count += 1;
-    if (x.trangThai === 'da_can' || x.daChapNhanHopLe || x.trangThai === 'sai_stt') cur.weighed += 1;
-    cur.estKg += x.soLuongUocTinh || 0;
-    if (typeof x.tlHangKg === 'number') cur.actualKg += x.tlHangKg;
-    if (typeof x.chenhLechKg === 'number') cur.diffKg += x.chenhLechKg;
-    byRice.set(key, cur);
-  });
-
-  if (byRice.size === 0) {
-    sheet.mergeCells(rowIdx, 1, rowIdx, 8);
-    const emptyCell = sheet.getCell(rowIdx, 1);
-    emptyCell.value = 'Chưa có dữ liệu xe đăng tài trong ngày.';
-    emptyCell.font = { name: FONT_FAMILY, size: 9.5, italic: true, color: { argb: 'FF64748B' } };
-    emptyCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    sheet.getRow(rowIdx).height = 22;
-    rowIdx++;
-  } else {
-    let idx = 1;
-    byRice.forEach((val, riceName) => {
-      const row = sheet.getRow(rowIdx++);
-      row.getCell(1).value = idx++;
-      row.getCell(2).value = riceName;
-      row.getCell(3).value = val.count;
-      row.getCell(4).value = `${val.weighed}/${val.count}`;
-      row.getCell(5).value = Number((val.estKg / 1000).toFixed(2));
-      row.getCell(6).value = Number((val.actualKg / 1000).toFixed(2));
-      row.getCell(7).value = Number((val.diffKg / 1000).toFixed(2));
-      row.getCell(8).value = '';
-
-      row.getCell(5).numFmt = '#,##0.00';
-      row.getCell(6).numFmt = '#,##0.00';
-      row.getCell(7).numFmt = '+#,##0.00;-#,##0.00;0.00';
-
-      row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
-      row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
-
-      for (let c = 1; c <= 8; c++) {
-        row.getCell(c).font = { name: FONT_FAMILY, size: 9.5 };
-        row.getCell(c).border = {
-          top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        };
-      }
-      row.getCell(2).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF1E3A8A' } };
-      row.getCell(6).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF047857' } };
-      row.height = 22;
-    });
-  }
-
-  sheet.getRow(rowIdx++).height = 10;
+  sheet.getRow(rowIdx++).height = 12;
 
   // ==========================================
-  // BẢNG 3: TỔNG HỢP THEO NHÀ CUNG CẤP
+  // KHỐI D: XE CHỜ ĐIỀU PHỐI (CHỈ HIỆN NẾU CÓ XE CHỜ)
   // ==========================================
-  applySectionBanner(
-    sheet,
-    rowIdx++,
-    8,
-    '3. TỔNG HỢP THEO NHÀ CUNG CẤP',
-    'FFFEFCE8',
-    'FF854D0E'
-  );
-  applyTableHeaderRow(
-    sheet.getRow(rowIdx++),
-    ['STT', 'Nhà Cung Cấp', 'Tổng Xe', 'Loại Lúa', 'Ước Tính (Tấn)', 'Thực Cân (Tấn)', 'Chênh Lệch (Tấn)', 'Hướng Điều Phối'],
-    'FF334155'
-  );
+  if (waitingTrucks.length > 0) {
+    const waitTons = toTons(waitingTrucks.reduce((s, x) => s + getTruckEffectiveKg(x), 0));
+    sheet.mergeCells(rowIdx, 1, rowIdx, 7);
+    const waitBanner = sheet.getCell(rowIdx, 1);
+    waitBanner.value = `D. XE CHỜ ĐIỀU PHỐI — ${waitingTrucks.length} XE · ${waitTons.toLocaleString('vi-VN')} TẤN`;
+    waitBanner.font = { name: FONT_FAMILY, size: 11, bold: true, color: { argb: 'FF854D0E' } };
+    waitBanner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDE047' } };
+    waitBanner.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    sheet.getRow(rowIdx++).height = 26;
 
-  const bySupplier = new Map<
-    string,
-    { count: number; rices: Set<string>; dirs: Set<string>; estKg: number; actualKg: number; diffKg: number }
-  >();
-  items.forEach((x) => {
-    const key = (x.nhaCungCap || x.khachHangCan || 'Chưa ghi NCC').trim();
-    const cur = bySupplier.get(key) || {
-      count: 0,
-      rices: new Set<string>(),
-      dirs: new Set<string>(),
-      estKg: 0,
-      actualKg: 0,
-      diffKg: 0,
-    };
-    cur.count += 1;
-    if (x.loaiLua) cur.rices.add(x.loaiLua);
-    cur.dirs.add(formatDispatchLabel(x).text);
-    cur.estKg += x.soLuongUocTinh || 0;
-    if (typeof x.tlHangKg === 'number') cur.actualKg += x.tlHangKg;
-    if (typeof x.chenhLechKg === 'number') cur.diffKg += x.chenhLechKg;
-    bySupplier.set(key, cur);
-  });
-
-  if (bySupplier.size > 0) {
-    let idx = 1;
-    bySupplier.forEach((val, supplierName) => {
-      const row = sheet.getRow(rowIdx++);
-      row.getCell(1).value = idx++;
-      row.getCell(2).value = supplierName;
-      row.getCell(3).value = val.count;
-      row.getCell(4).value = Array.from(val.rices).join(', ');
-      row.getCell(5).value = Number((val.estKg / 1000).toFixed(2));
-      row.getCell(6).value = Number((val.actualKg / 1000).toFixed(2));
-      row.getCell(7).value = Number((val.diffKg / 1000).toFixed(2));
-      row.getCell(8).value = Array.from(val.dirs).join(' | ');
-
-      row.getCell(5).numFmt = '#,##0.00';
-      row.getCell(6).numFmt = '#,##0.00';
-      row.getCell(7).numFmt = '+#,##0.00;-#,##0.00;0.00';
-
-      row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
-      row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
-      row.getCell(8).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-
-      for (let c = 1; c <= 8; c++) {
-        row.getCell(c).font = { name: FONT_FAMILY, size: 9.5 };
-        row.getCell(c).border = {
-          top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-          right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        };
-      }
-      row.getCell(2).font = { name: FONT_FAMILY, size: 9.5, bold: true };
-      row.getCell(6).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF047857' } };
-      row.height = 24;
-    });
+    applyTableHeaderRow(sheet.getRow(rowIdx++), DETAIL_HEADERS, 'FFFEF9C3', 'FF854D0E');
+    renderTruckGroupRows(sheet, rowIdx, waitingTrucks);
   }
 
-  const widths = [7, 26, 18, 16, 16, 14, 18, 46];
+  // Độ rộng 7 cột thoáng đều, vừa khít 1 trang ngang
+  const widths = [7, 17, 26, 14, 18, 20, 38];
   widths.forEach((w, i) => {
     sheet.getColumn(i + 1).width = w;
   });
@@ -565,7 +607,7 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
 
   sheet.mergeCells('A2:S2');
   const headerTitle = sheet.getCell('A2');
-  headerTitle.value = 'BẢNG THEO DÕI ĐĂNG TÀI & CÂN XE LÚA VỀ NHẬP';
+  headerTitle.value = 'BẢNG KÊ CHI TIẾT ĐĂNG TÀI & CÂN XE LÚA VỀ NHẬP';
   headerTitle.font = { name: FONT_FAMILY, size: 16, bold: true, color: { argb: 'FF0F172A' } };
   headerTitle.alignment = { horizontal: 'center', vertical: 'middle' };
   sheet.getRow(2).height = 26;
@@ -720,7 +762,7 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
     row.getCell(12).value = tlXeHangNum !== null ? tlXeHangNum : '';
     row.getCell(13).value = tlXeNum !== null ? tlXeNum : '';
     row.getCell(14).value = tlHangNum !== null ? tlHangNum : '';
-    row.getCell(15).value = tlHangNum !== null ? Number((tlHangNum / 1000).toFixed(2)) : '';
+    row.getCell(15).value = tlHangNum !== null ? toTons(tlHangNum) : '';
     row.getCell(16).value = chenhLechNum !== null ? chenhLechNum : '';
     row.getCell(17).value = dispatchInfo.text;
     row.getCell(18).value = trangThaiText;
@@ -793,7 +835,6 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
       };
     }
 
-    // Tô màu riêng ô Hướng Điều Phối / Ghe
     row.getCell(17).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: dispatchInfo.bgArgb } };
     row.getCell(17).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: dispatchInfo.textArgb } };
 
@@ -840,7 +881,7 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
   totalRow.getCell(14).numFmt = '#,##0';
   totalRow.getCell(14).alignment = { horizontal: 'right', vertical: 'middle' };
 
-  totalRow.getCell(15).value = Number((sumHang / 1000).toFixed(2));
+  totalRow.getCell(15).value = toTons(sumHang);
   totalRow.getCell(15).font = { name: FONT_FAMILY, size: 10.5, bold: true, color: { argb: 'FF047857' } };
   totalRow.getCell(15).numFmt = '#,##0.00';
   totalRow.getCell(15).alignment = { horizontal: 'right', vertical: 'middle' };
