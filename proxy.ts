@@ -80,10 +80,11 @@ export function proxy(request: NextRequest): NextResponse {
     }
   }
 
-  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay và /thong-ke-lua
+  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay, /bao-cao-luc-xay và /thong-ke-lua
   if (role === 'baocao') {
     if (
       !pathname.startsWith('/bao-cao-chua-xay') &&
+      !pathname.startsWith('/bao-cao-luc-xay') &&
       !pathname.startsWith('/thong-ke-lua') &&
       !pathname.startsWith('/api/')
     ) {

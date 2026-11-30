@@ -126,6 +126,12 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         icon: '📅',
         description: 'Báo cáo lúa tươi & lúa khô nhập theo ngày, phân loại HĐ & PT',
       },
+      {
+        label: 'Báo Cáo Lức Xay',
+        href: '/bao-cao-luc-xay',
+        icon: '⚙️',
+        description: 'Tổng hợp Lức 1, Lức 2 & Lức NSX theo ngày xay & tháng',
+      },
     ],
   },
   {
