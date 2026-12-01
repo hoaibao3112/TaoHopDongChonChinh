@@ -250,11 +250,14 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     if (!file) return;
     try {
       const buf = await file.arrayBuffer();
-      const { sheetName, items: parsed } = parseContractExcelBuffer(buf, vehicles);
+      const { sheetName, items: parsed, skippedClosedCount } = parseContractExcelBuffer(
+        buf,
+        vehicles
+      );
       if (parsed.length === 0) {
         setBanner({
           type: 'error',
-          text: `Không đọc được dòng hợp đồng hợp lệ từ sheet "${sheetName}". Kiểm tra lại cột NHÀ CUNG CẤP / NGÀY NHẬN.`,
+          text: `Không có hợp đồng MỚI / ĐANG NHẬN nào trong sheet "${sheetName}" (đã bỏ qua ${skippedClosedCount} dòng HẾT HĐ / HỦY HĐ).`,
         });
         return;
       }
@@ -263,7 +266,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       persistItems(next, true);
       setBanner({
         type: 'success',
-        text: `Đã nhập ${parsed.length} dòng từ sheet "${sheetName}" (${file.name}).`,
+        text: `Đã nhập ${parsed.length} dòng hợp đồng (MỚI / ĐANG NHẬN) từ "${sheetName}", tự động bỏ qua ${skippedClosedCount} dòng HẾT HĐ / HỦY HĐ.`,
       });
     } catch (err) {
       setBanner({

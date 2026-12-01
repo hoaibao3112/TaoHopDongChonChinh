@@ -49,12 +49,17 @@ describe('Contract Schedule & Boss Rules', () => {
     expect(items[0].vehicleIds.length).toBe(1);
   });
 
-  it('parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế', () => {
+  it('parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế và chỉ giữ MỚI / ĐANG NHẬN', () => {
     const filePath = path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
     const buf = fs.readFileSync(filePath);
     const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-    const { sheetName, items } = parseContractExcelBuffer(ab, defaultVehicles);
+    const { sheetName, items, skippedClosedCount } = parseContractExcelBuffer(ab, defaultVehicles);
     expect(sheetName).toBe('CHI TIẾT HĐ 2026');
-    expect(items.length).toBeGreaterThan(2000);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.length).toBeLessThanOrEqual(55);
+    expect(
+      items.every((it) => ['MỚI', 'ĐANG NHẬN'].includes(it.contractStatus.toUpperCase()))
+    ).toBe(true);
+    expect(skippedClosedCount).toBeGreaterThan(2000);
   });
 });

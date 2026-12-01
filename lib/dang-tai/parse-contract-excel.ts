@@ -96,60 +96,95 @@ function findColumnIndices(headers: string[]) {
   };
 }
 
+/**
+ * Chỉ giữ lại các hợp đồng còn hiệu lực (MỚI, ĐANG NHẬN, hoặc chưa có trạng thái nhưng còn SL).
+ * Bỏ qua hoàn toàn các dòng HẾT HĐ, HỦY HĐ, BỎ CỌC, HOÀN CỌC, ĐỀN CỌC...
+ */
+export function isClosedOrCancelledStatus(status: string): boolean {
+  const s = (status || '').trim().toUpperCase();
+  if (!s) return false;
+  return (
+    s.includes('HẾT') ||
+    s.includes('HỦY') ||
+    s.includes('HUỶ') ||
+    s.includes('BỎ CỌC') ||
+    s.includes('HOÀN CỌC') ||
+    s.includes('ĐỀN CỌC') ||
+    s.includes('HOÀN TẤT') ||
+    s.includes('XONG')
+  );
+}
+
 function buildItemFromRow(
   row: unknown[],
   cols: ReturnType<typeof findColumnIndices>,
   vehicles: VehicleItem[],
   seed: number
-): ContractScheduleItem | null {
+): { item: ContractScheduleItem | null; skippedClosed: boolean } {
   const supplier = cols.supplier >= 0 ? String(row[cols.supplier] ?? '').trim() : '';
   const contractNo = cols.contractNo >= 0 ? String(row[cols.contractNo] ?? '').trim() : '';
   const quantityKg = cols.quantityKg >= 0 ? parseNumber(row[cols.quantityKg]) : 0;
   const expectedDate = cols.expectedDate >= 0 ? parseExcelDate(row[cols.expectedDate]) : '';
 
   // Bỏ qua dòng trống / dòng tổng cộng
-  if (!supplier || supplier.toUpperCase() === 'TỔNG CỘNG') return null;
-  if (!expectedDate && quantityKg <= 0 && !contractNo) return null;
+  if (!supplier || supplier.toUpperCase() === 'TỔNG CỘNG') {
+    return { item: null, skippedClosed: false };
+  }
+  if (!expectedDate && quantityKg <= 0 && !contractNo) {
+    return { item: null, skippedClosed: false };
+  }
 
+  const contractStatus =
+    cols.contractStatus >= 0 ? String(row[cols.contractStatus] ?? '').trim() : '';
   const actualReceivedKg =
     cols.actualReceivedKg >= 0 ? parseNumber(row[cols.actualReceivedKg]) : 0;
   const remainingKgRaw = cols.remainingKg >= 0 ? parseNumber(row[cols.remainingKg]) : 0;
   const remainingKg =
     cols.remainingKg >= 0 ? remainingKgRaw : Math.max(0, quantityKg - actualReceivedKg);
 
+  // Lọc bỏ các hợp đồng đã HẾT HĐ / HỦY HĐ / BỎ CỌC / HOÀN CỌC / đã nhận đủ
+  if (isClosedOrCancelledStatus(contractStatus)) {
+    return { item: null, skippedClosed: true };
+  }
+  if (quantityKg > 0 && cols.remainingKg >= 0 && remainingKg <= 0 && actualReceivedKg >= quantityKg) {
+    return { item: null, skippedClosed: true };
+  }
+
   const vehicleText = cols.vehicleText >= 0 ? String(row[cols.vehicleText] ?? '').trim() : '';
   const vehicleIds = matchVehicleIdsFromText(vehicleText, vehicles);
 
   return {
-    id: `hd-${Date.now()}-${seed}`,
-    kcs: cols.kcs >= 0 ? String(row[cols.kcs] ?? '').trim() : '',
-    signDate: cols.signDate >= 0 ? parseExcelDate(row[cols.signDate]) : '',
-    contractNo,
-    priceType: cols.priceType >= 0 ? String(row[cols.priceType] ?? '').trim() : '',
-    supplier,
-    paddyCategory: cols.paddyCategory >= 0 ? String(row[cols.paddyCategory] ?? '').trim() : '',
-    riceType: cols.riceType >= 0 ? String(row[cols.riceType] ?? '').trim() : '',
-    expectedDate,
-    quantityKg,
-    pricePerKg: cols.pricePerKg >= 0 ? parseNumber(row[cols.pricePerKg]) : 0,
-    location: cols.location >= 0 ? String(row[cols.location] ?? '').trim() : '',
-    remainingDeposit:
-      cols.remainingDeposit >= 0 ? parseNumber(row[cols.remainingDeposit]) : 0,
-    actualReceivedKg,
-    remainingKg,
-    contractStatus:
-      cols.contractStatus >= 0 ? String(row[cols.contractStatus] ?? '').trim() : '',
-    vehicleIds,
-    vehicleText,
-    isTangBo: /tăng\s*bo/i.test(vehicleText),
-    note: cols.note >= 0 ? String(row[cols.note] ?? '').trim() : '',
+    skippedClosed: false,
+    item: {
+      id: `hd-${Date.now()}-${seed}`,
+      kcs: cols.kcs >= 0 ? String(row[cols.kcs] ?? '').trim() : '',
+      signDate: cols.signDate >= 0 ? parseExcelDate(row[cols.signDate]) : '',
+      contractNo,
+      priceType: cols.priceType >= 0 ? String(row[cols.priceType] ?? '').trim() : '',
+      supplier,
+      paddyCategory: cols.paddyCategory >= 0 ? String(row[cols.paddyCategory] ?? '').trim() : '',
+      riceType: cols.riceType >= 0 ? String(row[cols.riceType] ?? '').trim() : '',
+      expectedDate,
+      quantityKg,
+      pricePerKg: cols.pricePerKg >= 0 ? parseNumber(row[cols.pricePerKg]) : 0,
+      location: cols.location >= 0 ? String(row[cols.location] ?? '').trim() : '',
+      remainingDeposit:
+        cols.remainingDeposit >= 0 ? parseNumber(row[cols.remainingDeposit]) : 0,
+      actualReceivedKg,
+      remainingKg,
+      contractStatus: contractStatus || 'MỚI',
+      vehicleIds,
+      vehicleText,
+      isTangBo: /tăng\s*bo/i.test(vehicleText),
+      note: cols.note >= 0 ? String(row[cols.note] ?? '').trim() : '',
+    },
   };
 }
 
 export function parseContractExcelBuffer(
   buffer: ArrayBuffer,
   vehicles: VehicleItem[] = []
-): { sheetName: string; items: ContractScheduleItem[] } {
+): { sheetName: string; items: ContractScheduleItem[]; skippedClosedCount: number } {
   const wb = XLSX.read(buffer, { type: 'array' });
   const preferredSheet =
     wb.SheetNames.find((n) => n.toUpperCase().includes('CHI TIẾT HĐ 2026')) ||
@@ -157,7 +192,7 @@ export function parseContractExcelBuffer(
     wb.SheetNames[0];
 
   if (!preferredSheet) {
-    return { sheetName: '', items: [] };
+    return { sheetName: '', items: [], skippedClosedCount: 0 };
   }
 
   const ws = wb.Sheets[preferredSheet];
@@ -174,21 +209,23 @@ export function parseContractExcelBuffer(
   }
 
   if (headerRowIdx === -1) {
-    return { sheetName: preferredSheet, items: [] };
+    return { sheetName: preferredSheet, items: [], skippedClosedCount: 0 };
   }
 
   const headers = (rows[headerRowIdx] || []).map(normalizeHeader);
   const cols = findColumnIndices(headers);
   const items: ContractScheduleItem[] = [];
+  let skippedClosedCount = 0;
 
   for (let i = headerRowIdx + 1; i < rows.length; i++) {
     const row = rows[i];
     if (!row || row.every((c) => c === null || c === '')) continue;
-    const item = buildItemFromRow(row, cols, vehicles, i);
+    const { item, skippedClosed } = buildItemFromRow(row, cols, vehicles, i);
+    if (skippedClosed) skippedClosedCount++;
     if (item) items.push(item);
   }
 
-  return { sheetName: preferredSheet, items };
+  return { sheetName: preferredSheet, items, skippedClosedCount };
 }
 
 export function parseContractScheduleFromTsv(
@@ -211,7 +248,7 @@ export function parseContractScheduleFromTsv(
     const cols = findColumnIndices(firstNormalized);
     const items: ContractScheduleItem[] = [];
     for (let i = 1; i < lines.length; i++) {
-      const item = buildItemFromRow(lines[i], cols, vehicles, i);
+      const { item } = buildItemFromRow(lines[i], cols, vehicles, i);
       if (item) items.push(item);
     }
     return items;
@@ -242,7 +279,7 @@ export function parseContractScheduleFromTsv(
         contractStatus: 22,
         note: -1,
       };
-      const item = buildItemFromRow(c, cols, vehicles, i);
+      const { item } = buildItemFromRow(c, cols, vehicles, i);
       if (item) items.push(item);
     } else {
       const cols = {
@@ -264,7 +301,7 @@ export function parseContractScheduleFromTsv(
         contractStatus: -1,
         note: 9,
       };
-      const item = buildItemFromRow(c, cols, vehicles, i);
+      const { item } = buildItemFromRow(c, cols, vehicles, i);
       if (item) items.push(item);
     }
   }
