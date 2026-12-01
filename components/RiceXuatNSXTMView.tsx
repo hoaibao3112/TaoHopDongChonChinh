@@ -567,9 +567,148 @@ export default function RiceXuatNSXTMView() {
     };
   }, [rows, fullMonthEntries, selectedMonthKey, unitPrices, tamUng]);
 
+  // ─── 8B. ĐỒNG BỘ MẺ XUẤT EXCEL THEO SỔ TAY NGÀY (rows) ──────────────────
+  const exportEntries: XuatNSXTMEntry[] = useMemo(() => {
+    const recalc = (
+      base: XuatNSXTMEntry,
+      tons: number,
+      isCoTro: boolean,
+      suffix = ''
+    ): XuatNSXTMEntry => {
+      const donGiaCoTro = isCoTro ? unitPrices.priceCoTro : 0;
+      const donGiaKhongTro = isCoTro ? 0 : unitPrices.priceKhongTro;
+      const isNepRow = base.donGiaChumNep > 0 || isNep(base.loaiLua);
+      const donGiaChumLua = isNepRow ? 0 : unitPrices.priceChumLua;
+      const donGiaChumNep = isNepRow ? unitPrices.priceChumNep : 0;
+      const donGiaVoBon = unitPrices.priceVoBon;
+
+      const thanhTienCoTro = tons * donGiaCoTro;
+      const thanhTienKhongTro = tons * donGiaKhongTro;
+      const thanhTienChum = tons * (donGiaChumLua || donGiaChumNep);
+      const thanhTienVoBon = tons * donGiaVoBon;
+
+      return {
+        ...base,
+        id: suffix ? `${base.id}-${suffix}` : base.id,
+        soLuongTan: tons,
+        donGiaCoTro,
+        thanhTienCoTro,
+        donGiaKhongTro,
+        thanhTienKhongTro,
+        donGiaChumLua,
+        donGiaChumNep,
+        thanhTienChum,
+        donGiaVoBon,
+        thanhTienVoBon,
+        tongThanhTien: thanhTienCoTro + thanhTienKhongTro + thanhTienChum + thanhTienVoBon,
+      };
+    };
+
+    const entriesByDate = new Map<string, XuatNSXTMEntry[]>();
+    fullMonthEntries.forEach((e) => {
+      const d = (e.ngayXuongLuaKho || e.ngayNhapSay || e.ngayCan || '').trim();
+      const list = entriesByDate.get(d) || [];
+      list.push(e);
+      entriesByDate.set(d, list);
+    });
+
+    const result: XuatNSXTMEntry[] = [];
+
+    rows.forEach((r) => {
+      const dateKey = (r.date || '').trim();
+      const targetCo = Math.max(0, r.tonsCoTro || 0);
+      const targetKhong = Math.max(0, r.tonsKhongTro || 0);
+      const targetTotal = targetCo + targetKhong;
+      const dayList = entriesByDate.get(dateKey) || [];
+
+      if (dayList.length === 0) {
+        const makeSynthetic = (tons: number, isCoTro: boolean, suffix: string): XuatNSXTMEntry =>
+          recalc(
+            {
+              id: `manual-${r.id}`,
+              soHD: '',
+              ngayCan: dateKey,
+              nhanVienThuMua: '',
+              khachHang: 'Nhập tay theo ngày',
+              loaiLua: 'Lúa',
+              ngayNhapSay: dateKey,
+              diaDiemSay: 'NSX TM',
+              canNhapSayKg: tons * 1000,
+              ngayXuongLuaKho: dateKey,
+              phuongTienChoLuaKho: 'VÔ BỒN',
+              soLuongTan: tons,
+              donGiaCoTro: 0,
+              thanhTienCoTro: 0,
+              donGiaKhongTro: 0,
+              thanhTienKhongTro: 0,
+              donGiaChumLua: unitPrices.priceChumLua,
+              donGiaChumNep: 0,
+              thanhTienChum: 0,
+              donGiaVoBon: unitPrices.priceVoBon,
+              thanhTienVoBon: 0,
+              tongThanhTien: 0,
+            },
+            tons,
+            isCoTro,
+            suffix
+          );
+        if (targetCo > 0) result.push(makeSynthetic(targetCo, true, 'co'));
+        if (targetKhong > 0) result.push(makeSynthetic(targetKhong, false, 'khong'));
+        return;
+      }
+
+      // Điều chỉnh số tấn các mẻ trong ngày cho khớp đúng targetTotal của Sổ tay ngày
+      const currentTotal = dayList.reduce((s, e) => s + (e.soLuongTan || 0), 0);
+      let adjustedTons: number[];
+      if (currentTotal === targetTotal) {
+        adjustedTons = dayList.map((e) => e.soLuongTan || 0);
+      } else if (targetTotal === 0) {
+        adjustedTons = dayList.map(() => 0);
+      } else if (currentTotal === 0) {
+        adjustedTons = dayList.map((_, idx) => (idx === 0 ? targetTotal : 0));
+      } else {
+        adjustedTons = dayList.map((e) =>
+          Math.max(0, Math.round(((e.soLuongTan || 0) * targetTotal) / currentTotal))
+        );
+        const scaledSum = adjustedTons.reduce((s, t) => s + t, 0);
+        const diff = targetTotal - scaledSum;
+        if (diff !== 0) {
+          const lastIdx = adjustedTons.length - 1;
+          adjustedTons[lastIdx] = Math.max(0, adjustedTons[lastIdx] + diff);
+        }
+      }
+
+      // Phân bổ Có trở / Không trở theo đúng targetCo & targetKhong của ngày
+      if (targetKhong === 0) {
+        dayList.forEach((e, idx) => result.push(recalc(e, adjustedTons[idx], true)));
+      } else if (targetCo === 0) {
+        dayList.forEach((e, idx) => result.push(recalc(e, adjustedTons[idx], false)));
+      } else {
+        let remCo = targetCo;
+        dayList.forEach((e, idx) => {
+          const t = adjustedTons[idx];
+          if (t <= 0) {
+            result.push(recalc(e, 0, false));
+          } else if (remCo >= t) {
+            result.push(recalc(e, t, true));
+            remCo -= t;
+          } else if (remCo > 0) {
+            result.push(recalc(e, remCo, true, 'co'));
+            result.push(recalc(e, t - remCo, false, 'khong'));
+            remCo = 0;
+          } else {
+            result.push(recalc(e, t, false));
+          }
+        });
+      }
+    });
+
+    return result;
+  }, [fullMonthEntries, rows, unitPrices]);
+
   // ─── 9. XUẤT FILE EXCEL CHUẨN 2 SHEET ĐÚNG 19 CỘT THEO ẢNH ────────────────
   const handleExportExcel = async () => {
-    if (fullMonthEntries.length === 0) {
+    if (exportEntries.length === 0) {
       alert(`Không có mẻ lúa NSX TM nào trong tháng ${selectedMonthKey} để xuất file`);
       return;
     }
@@ -579,7 +718,7 @@ export default function RiceXuatNSXTMView() {
 
     const payload: XuatNSXTMExportPayload = {
       monthKey: selectedMonthKey,
-      entries: fullMonthEntries,
+      entries: exportEntries,
       summary,
       nguoiLapBang,
       nguoiXacNhan,

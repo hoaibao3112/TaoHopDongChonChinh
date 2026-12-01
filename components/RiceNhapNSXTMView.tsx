@@ -38,6 +38,18 @@ function formatMoney(num: number): string {
   return Math.round(num).toLocaleString('vi-VN');
 }
 
+const TRAU_GHE_PRICE_STORAGE_KEY = 'nsx_tm_trau_ghe_unit_price';
+
+function isTrauGheEntry(e: NSXTMEntry): boolean {
+  const isTrau =
+    Boolean(e.unitPriceXuatTrau && e.unitPriceXuatTrau > 0) ||
+    e.riceType === 'Trấu' ||
+    /trấu/i.test(e.jobDescription || '');
+  if (!isTrau) return false;
+  if (e.vehicleType === 'XE' && !/ghe/i.test(e.jobDescription || '')) return false;
+  return e.vehicleType === 'GHE' || /ghe/i.test(e.jobDescription || '');
+}
+
 export default function RiceNhapNSXTMView() {
   const [allEntries, setAllEntries] = useState<NSXTMEntry[]>([]);
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>(getCurrentMonthKey());
@@ -64,6 +76,46 @@ export default function RiceNhapNSXTMView() {
   const [manualDesc, setManualDesc] = useState('');
   const [manualKg, setManualKg] = useState('');
   const [manualType, setManualType] = useState<'TRAU' | 'GAO' | 'VO_BON' | 'SAY'>('TRAU');
+
+  // Đơn giá Trấu Ghe toàn bảng (mặc định 11.000 đ/tấn, chỉnh 1 chỗ áp dụng cho toàn bộ Trấu Ghe)
+  const [trauGheUnitPrice, setTrauGheUnitPrice] = useState<number>(() => {
+    if (typeof window === 'undefined') return 11000;
+    try {
+      const saved = localStorage.getItem(TRAU_GHE_PRICE_STORAGE_KEY);
+      const parsed = saved !== null ? Number(saved) : NaN;
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 11000;
+    } catch {
+      return 11000;
+    }
+  });
+  const trauGheUnitPriceRef = useRef<number>(trauGheUnitPrice);
+  useEffect(() => {
+    trauGheUnitPriceRef.current = trauGheUnitPrice;
+  }, [trauGheUnitPrice]);
+
+  const handleUpdateTrauGhePrice = (rawValue: string) => {
+    const parsed = Number(rawValue);
+    const nextPrice = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
+    setTrauGheUnitPrice(nextPrice);
+    trauGheUnitPriceRef.current = nextPrice;
+    try {
+      localStorage.setItem(TRAU_GHE_PRICE_STORAGE_KEY, String(nextPrice));
+    } catch {
+      // ignore storage errors
+    }
+    setAllEntries((prev) =>
+      prev.map((e) => {
+        if (!isTrauGheEntry(e)) return e;
+        const amount = Math.round((e.roundedTons || 0) * nextPrice);
+        return {
+          ...e,
+          unitPriceXuatTrau: nextPrice,
+          thanhTienXuatTrau: amount,
+          tongThanhTien: amount,
+        };
+      })
+    );
+  };
 
   // ── State: Modal Tách Mẻ / Thêm Thông Tin Mẻ Sấy (NSX TM) ───────────────
   const [splitModal, setSplitModal] = useState<{
@@ -204,7 +256,17 @@ export default function RiceNhapNSXTMView() {
       if (!res.ok) return;
       const data = await res.json();
       if (data.nsxEntries && Array.isArray(data.nsxEntries) && data.nsxEntries.length > 0) {
-        const huskEntries: NSXTMEntry[] = data.nsxEntries;
+        const ghePrice = trauGheUnitPriceRef.current;
+        const huskEntries: NSXTMEntry[] = (data.nsxEntries as NSXTMEntry[]).map((entry) => {
+          if (!isTrauGheEntry(entry)) return entry;
+          const amount = Math.round((entry.roundedTons || 0) * ghePrice);
+          return {
+            ...entry,
+            unitPriceXuatTrau: ghePrice,
+            thanhTienXuatTrau: amount,
+            tongThanhTien: amount,
+          };
+        });
 
         setAllEntries((prev) => {
           // Xóa các mẻ trấu DB cũ (nếu có) để tránh trùng lặp khi nạp lại
@@ -615,7 +677,7 @@ export default function RiceNhapNSXTMView() {
     let total = 0;
 
     if (manualType === 'TRAU') {
-      trauMoney = tons * 11000;
+      trauMoney = Math.round(tons * trauGheUnitPrice);
       total = trauMoney;
     } else if (manualType === 'GAO') {
       const bao = Math.round(kg / 50) || tons * 20;
@@ -651,7 +713,7 @@ export default function RiceNhapNSXTMView() {
       thanhTienVoBon: voBonMoney,
       unitPriceXuatGao: manualType === 'GAO' ? 1650 : 0,
       thanhTienXuatGao: gaoMoney,
-      unitPriceXuatTrau: manualType === 'TRAU' ? 11000 : 0,
+      unitPriceXuatTrau: manualType === 'TRAU' ? trauGheUnitPrice : 0,
       thanhTienXuatTrau: trauMoney,
       tongThanhTien: total,
     };
@@ -1382,7 +1444,24 @@ export default function RiceNhapNSXTMView() {
               <span>để chuyển đội cho từng mẻ, hoặc gán nhanh cả ngày ở đầu mỗi cụm ngày!</span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50/70 px-2.5 py-1 text-xs"
+                title="Chỉnh đơn giá Trấu Ghe (đ/tấn) — tự động tính lại toàn bộ các dòng Trấu Ghe"
+              >
+                <span className="font-bold text-purple-900 whitespace-nowrap">
+                  Giá Trấu Ghe:
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={trauGheUnitPrice}
+                  onChange={(evt) => handleUpdateTrauGhePrice(evt.target.value)}
+                  className="w-24 rounded border border-purple-300 bg-white px-2 py-0.5 text-right font-mono font-bold text-purple-900 focus:border-purple-500 focus:outline-none"
+                />
+                <span className="text-[11px] font-semibold text-purple-700">đ/tấn</span>
+              </div>
               <button
                 onClick={handleAssignAlternating2Days}
                 className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition-all"
@@ -1663,8 +1742,8 @@ export default function RiceNhapNSXTMView() {
                           ? (e.vehicleType === 'XE' ? '25.000 (Xe)' : '15.000 (Ghe)')
                           : e.source === 'LUA_KHO'
                           ? '20.000 (Khô)'
-                          : e.unitPriceXuatTrau
-                          ? '11.000 (Trấu)'
+                          : e.unitPriceXuatTrau !== undefined && (e.unitPriceXuatTrau > 0 || isTrauGheEntry(e))
+                          ? `${formatMoney(e.unitPriceXuatTrau)} (${isTrauGheEntry(e) ? 'Trấu ghe' : 'Trấu'})`
                           : formatMoney(e.unitPriceVoBon || e.unitPriceXuatGao || 0);
 
                         return (
