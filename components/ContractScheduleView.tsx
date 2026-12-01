@@ -56,7 +56,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
   const [filterDate, setFilterDate] = useState<string>(selectedDate);
   const [searchTerm, setSearchTerm] = useState('');
   const [kcsFilter, setKcsFilter] = useState('all');
-  const [ptFilter, setPtFilter] = useState<'all' | 'unassigned' | 'assigned' | 'tang_bo'>('all');
+  const [ptFilter, setPtFilter] = useState<'all' | 'unassigned' | 'assigned'>('all');
   const [hideCompleted, setHideCompleted] = useState(true);
 
   // Modals
@@ -188,7 +188,6 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
         if (kcsFilter !== 'all' && item.kcs.trim().toUpperCase() !== kcsFilter) return false;
         if (ptFilter === 'unassigned' && item.vehicleIds.length > 0) return false;
         if (ptFilter === 'assigned' && item.vehicleIds.length === 0) return false;
-        if (ptFilter === 'tang_bo' && !item.isTangBo) return false;
         if (q) {
           const hay = `${item.supplier} ${item.contractNo} ${item.kcs} ${item.riceType} ${item.location} ${item.vehicleText}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -438,11 +437,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       ? pickingItem.vehicleIds.filter((id) => id !== vehicleId)
       : [...pickingItem.vehicleIds, vehicleId];
 
-    const v = vehicleMap.get(vehicleId);
-    const autoTangBo =
-      !exists && v && isDefaultTangBoVehicle(v) ? true : pickingItem.isTangBo;
-
-    updateItem(pickingItem.id, { vehicleIds: nextIds, isTangBo: autoTangBo }, true);
+    updateItem(pickingItem.id, { vehicleIds: nextIds }, true);
   };
 
   const countForPushDate = useMemo(
@@ -636,7 +631,6 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
             <option value="all">Tất cả trạng thái PT</option>
             <option value="unassigned">Chưa gán PT</option>
             <option value="assigned">Đã gán PT</option>
-            <option value="tang_bo">Cần Tăng Bo</option>
           </select>
 
           <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer">
@@ -734,16 +728,11 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <div className="font-bold text-slate-900">{item.riceType || '—'}</div>
                         <div className="text-[11px] text-slate-500">{item.paddyCategory}</div>
-                        <label className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-teal-800 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(item.isTangBo)}
-                            onChange={(e) =>
-                              updateItem(item.id, { isTangBo: e.target.checked }, true)
-                            }
-                          />
-                          <span>Tăng bo</span>
-                        </label>
+                        {item.contractStatus && (
+                          <span className="mt-1 inline-block rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                            {item.contractStatus}
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-3 py-2.5 text-right whitespace-nowrap">
@@ -890,7 +879,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     ⭐ Ưu Tiên 1: Đội Tàu Nguyên Nguyên ({filteredPickerVehicles.nnList.length} PT)
                   </span>
                   <span className="text-[11px] font-bold text-teal-700">
-                    Mặc định Tăng Bo: NN 16, 19, 21 (không phải 20)
+                    NN 16, 19, 21: ưu tiên để dành Tăng Bo lúa xe
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -921,7 +910,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                           </span>
                           {isTB && (
                             <span className="rounded bg-teal-100 px-1.5 py-0.5 font-black text-teal-800">
-                              Mặc định Tăng Bo
+                              Để dành Tăng Bo xe
                             </span>
                           )}
                           {leave && (

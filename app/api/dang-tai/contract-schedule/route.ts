@@ -36,9 +36,7 @@ function isSameOrigin(req: NextRequest): boolean {
 }
 
 function buildRiceTypeLabel(item: ContractScheduleItem): string {
-  const parts = [item.riceType?.trim(), item.paddyCategory?.trim()].filter(Boolean);
-  if (item.isTangBo) parts.push('TĂNG BO');
-  return parts.join(' - ');
+  return [item.riceType?.trim(), item.paddyCategory?.trim()].filter(Boolean).join(' - ');
 }
 
 function toDailyPlanRow(item: ContractScheduleItem, idx: number, targetDate: string): DailyPlanRow {
@@ -60,7 +58,7 @@ function toDailyPlanRow(item: ContractScheduleItem, idx: number, targetDate: str
     location: item.location || '',
     note: noteParts.join(' | '),
     vehicleIds: Array.isArray(item.vehicleIds) ? [...item.vehicleIds] : [],
-    receiveNote: item.isTangBo ? 'Ưu tiên tăng bo' : '',
+    receiveNote: '',
   };
 }
 

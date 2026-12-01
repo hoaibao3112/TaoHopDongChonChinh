@@ -150,7 +150,14 @@ function buildItemFromRow(
     return { item: null, skippedClosed: true };
   }
 
-  const vehicleText = cols.vehicleText >= 0 ? String(row[cols.vehicleText] ?? '').trim() : '';
+  const vehicleTextRaw = cols.vehicleText >= 0 ? String(row[cols.vehicleText] ?? '').trim() : '';
+  // Nếu trong cột Phương Tiện ghi chú HỦY HĐ / HẾT HĐ thì cũng bỏ qua dòng này
+  if (isClosedOrCancelledStatus(vehicleTextRaw)) {
+    return { item: null, skippedClosed: true };
+  }
+  // Loại bỏ giá trị "0" hoặc "-" do công thức Excel trả về
+  const vehicleText =
+    vehicleTextRaw === '0' || vehicleTextRaw === '-' ? '' : vehicleTextRaw;
   const vehicleIds = matchVehicleIdsFromText(vehicleText, vehicles);
 
   return {
