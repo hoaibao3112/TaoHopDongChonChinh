@@ -9,6 +9,7 @@ import {
 import {
   parseContractExcelBuffer,
   parseContractScheduleFromTsv,
+  shouldKeepContractRow,
 } from '@/lib/dang-tai/parse-contract-excel';
 import {
   createDefaultVehicleBoardState,
@@ -106,7 +107,10 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       .then(([schedRes, boardRes]) => {
         if (cancelled) return;
         if (schedRes?.success && schedRes.data?.items) {
-          setItems(schedRes.data.items as ContractScheduleItem[]);
+          const loaded = (schedRes.data.items as ContractScheduleItem[]).filter((it) =>
+            shouldKeepContractRow(it, selectedDate)
+          );
+          setItems(loaded);
         }
         if (boardRes?.success && boardRes.data?.vehicles) {
           const board = boardRes.data as VehicleBoardState;
@@ -251,21 +255,22 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       const buf = await file.arrayBuffer();
       const { sheetName, items: parsed, skippedClosedCount } = parseContractExcelBuffer(
         buf,
-        vehicles
+        vehicles,
+        selectedDate
       );
       if (parsed.length === 0) {
         setBanner({
           type: 'error',
-          text: `Không có hợp đồng MỚI / ĐANG NHẬN nào trong sheet "${sheetName}" (đã bỏ qua ${skippedClosedCount} dòng HẾT HĐ / HỦY HĐ).`,
+          text: `Không có hợp đồng MỚI (từ 15 ngày gần đây) hoặc ĐANG NHẬN nào trong sheet "${sheetName}" (đã bỏ qua ${skippedClosedCount} dòng cũ / HẾT HĐ / HỦY HĐ).`,
         });
         return;
       }
 
-      const next = importMode === 'replace' ? parsed : [...items, ...parsed];
-      persistItems(next, true);
+      // Import file Excel tổng -> thay thế danh sách cũ để không bị dính các dòng cũ/HỦY HĐ trước đó
+      persistItems(parsed, true);
       setBanner({
         type: 'success',
-        text: `Đã nhập ${parsed.length} dòng hợp đồng (MỚI / ĐANG NHẬN) từ "${sheetName}", tự động bỏ qua ${skippedClosedCount} dòng HẾT HĐ / HỦY HĐ.`,
+        text: `Đã cập nhật ${parsed.length} dòng hợp đồng (ĐANG NHẬN & MỚI trong 15 ngày/tương lai) từ "${sheetName}", bỏ qua ${skippedClosedCount} dòng cũ / HẾT HĐ / HỦY HĐ.`,
       });
     } catch (err) {
       setBanner({

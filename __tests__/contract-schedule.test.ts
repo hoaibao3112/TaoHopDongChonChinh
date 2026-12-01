@@ -49,17 +49,25 @@ describe('Contract Schedule & Boss Rules', () => {
     expect(items[0].vehicleIds.length).toBe(1);
   });
 
-  it('parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế và chỉ giữ MỚI / ĐANG NHẬN', () => {
+  it('parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế: chỉ giữ ĐANG NHẬN & MỚI trong 15 ngày/tương lai', () => {
     const filePath = path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
     const buf = fs.readFileSync(filePath);
     const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-    const { sheetName, items, skippedClosedCount } = parseContractExcelBuffer(ab, defaultVehicles);
+    const { sheetName, items, skippedClosedCount } = parseContractExcelBuffer(
+      ab,
+      defaultVehicles,
+      '2026-12-01'
+    );
     expect(sheetName).toBe('CHI TIẾT HĐ 2026');
     expect(items.length).toBeGreaterThan(0);
-    expect(items.length).toBeLessThanOrEqual(55);
+    expect(items.length).toBeLessThanOrEqual(45);
     expect(
       items.every((it) => ['MỚI', 'ĐANG NHẬN'].includes(it.contractStatus.toUpperCase()))
     ).toBe(true);
+    // Không còn dòng MỚI quá 15 ngày (trước 2026-11-16)
+    expect(
+      items.some((it) => it.contractStatus.toUpperCase() === 'MỚI' && it.expectedDate < '2026-11-16')
+    ).toBe(false);
     expect(skippedClosedCount).toBeGreaterThan(2000);
   });
 });

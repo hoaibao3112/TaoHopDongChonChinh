@@ -115,11 +115,60 @@ export function isClosedOrCancelledStatus(status: string): boolean {
   );
 }
 
+export function getCutoffDate15DaysAgo(referenceDate?: string): string {
+  const base =
+    referenceDate && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+      ? new Date(`${referenceDate}T00:00:00Z`)
+      : new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const cutoff = new Date(base.getTime() - 15 * 24 * 60 * 60 * 1000);
+  return cutoff.toISOString().slice(0, 10);
+}
+
+/**
+ * Chỉ giữ lại các hợp đồng có trạng thái ĐANG NHẬN hoặc MỚI:
+ * - Nếu ĐANG NHẬN: luôn giữ (miễn còn sản lượng).
+ * - Nếu MỚI: chỉ giữ các ngày gần (trong vòng 15 ngày gần đây) hoặc tương lai; quá 15 ngày thì bỏ.
+ * - Bỏ toàn bộ HẾT HĐ, HỦY HĐ, BỎ CỌC, HOÀN CỌC, ĐỀN CỌC...
+ */
+export function shouldKeepContractRow(
+  item: {
+    contractStatus?: string;
+    expectedDate?: string;
+    quantityKg?: number;
+    remainingKg?: number;
+    actualReceivedKg?: number;
+    vehicleText?: string;
+  },
+  referenceDate?: string
+): boolean {
+  const st = (item.contractStatus || '').trim().toUpperCase();
+  if (st !== 'MỚI' && st !== 'ĐANG NHẬN') return false;
+
+  const vt = (item.vehicleText || '').trim().toUpperCase();
+  if (vt && isClosedOrCancelledStatus(vt)) return false;
+
+  const qty = item.quantityKg || 0;
+  const rem = item.remainingKg || 0;
+  const act = item.actualReceivedKg || 0;
+
+  if (qty <= 0 && rem <= 0) return false;
+  if (qty > 0 && rem <= 0 && act >= qty) return false;
+
+  if (st === 'ĐANG NHẬN') return true;
+
+  // Trạng thái MỚI: chỉ lấy từ (hôm nay - 15 ngày) trở đi
+  const exp = (item.expectedDate || '').trim();
+  if (!exp || !/^\d{4}-\d{2}-\d{2}$/.test(exp)) return false;
+  const cutoff = getCutoffDate15DaysAgo(referenceDate);
+  return exp >= cutoff;
+}
+
 function buildItemFromRow(
   row: unknown[],
   cols: ReturnType<typeof findColumnIndices>,
   vehicles: VehicleItem[],
-  seed: number
+  seed: number,
+  referenceDate?: string
 ): { item: ContractScheduleItem | null; skippedClosed: boolean } {
   const supplier = cols.supplier >= 0 ? String(row[cols.supplier] ?? '').trim() : '';
   const contractNo = cols.contractNo >= 0 ? String(row[cols.contractNo] ?? '').trim() : '';
@@ -142,22 +191,31 @@ function buildItemFromRow(
   const remainingKg =
     cols.remainingKg >= 0 ? remainingKgRaw : Math.max(0, quantityKg - actualReceivedKg);
 
-  // Lọc bỏ các hợp đồng đã HẾT HĐ / HỦY HĐ / BỎ CỌC / HOÀN CỌC / đã nhận đủ
-  if (isClosedOrCancelledStatus(contractStatus)) {
-    return { item: null, skippedClosed: true };
-  }
-  if (quantityKg > 0 && cols.remainingKg >= 0 && remainingKg <= 0 && actualReceivedKg >= quantityKg) {
-    return { item: null, skippedClosed: true };
-  }
-
   const vehicleTextRaw = cols.vehicleText >= 0 ? String(row[cols.vehicleText] ?? '').trim() : '';
-  // Nếu trong cột Phương Tiện ghi chú HỦY HĐ / HẾT HĐ thì cũng bỏ qua dòng này
-  if (isClosedOrCancelledStatus(vehicleTextRaw)) {
-    return { item: null, skippedClosed: true };
-  }
   // Loại bỏ giá trị "0" hoặc "-" do công thức Excel trả về
   const vehicleText =
     vehicleTextRaw === '0' || vehicleTextRaw === '-' ? '' : vehicleTextRaw;
+
+  // Nếu có cột Trạng thái HĐ trong file/bảng, áp dụng lọc chặt ĐANG NHẬN / MỚI + mốc 15 ngày
+  if (cols.contractStatus >= 0) {
+    const keep = shouldKeepContractRow(
+      {
+        contractStatus,
+        expectedDate,
+        quantityKg,
+        remainingKg,
+        actualReceivedKg,
+        vehicleText: vehicleTextRaw,
+      },
+      referenceDate
+    );
+    if (!keep) {
+      return { item: null, skippedClosed: true };
+    }
+  } else if (isClosedOrCancelledStatus(vehicleTextRaw)) {
+    return { item: null, skippedClosed: true };
+  }
+
   const vehicleIds = matchVehicleIdsFromText(vehicleText, vehicles);
 
   return {
@@ -182,7 +240,7 @@ function buildItemFromRow(
       contractStatus: contractStatus || 'MỚI',
       vehicleIds,
       vehicleText,
-      isTangBo: /tăng\s*bo/i.test(vehicleText),
+      isTangBo: false,
       note: cols.note >= 0 ? String(row[cols.note] ?? '').trim() : '',
     },
   };
@@ -190,7 +248,8 @@ function buildItemFromRow(
 
 export function parseContractExcelBuffer(
   buffer: ArrayBuffer,
-  vehicles: VehicleItem[] = []
+  vehicles: VehicleItem[] = [],
+  referenceDate?: string
 ): { sheetName: string; items: ContractScheduleItem[]; skippedClosedCount: number } {
   const wb = XLSX.read(buffer, { type: 'array' });
   const preferredSheet =
@@ -227,7 +286,7 @@ export function parseContractExcelBuffer(
   for (let i = headerRowIdx + 1; i < rows.length; i++) {
     const row = rows[i];
     if (!row || row.every((c) => c === null || c === '')) continue;
-    const { item, skippedClosed } = buildItemFromRow(row, cols, vehicles, i);
+    const { item, skippedClosed } = buildItemFromRow(row, cols, vehicles, i, referenceDate);
     if (skippedClosed) skippedClosedCount++;
     if (item) items.push(item);
   }
