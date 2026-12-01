@@ -17,26 +17,26 @@ const FONT_NAME = 'Times New Roman';
 
 // ─── Border chuẩn theo file mẫu (đen mỏng mọi cạnh) ─────────────────────────
 const BORDER_THIN_BLACK = {
-  top:    { style: 'thin', color: { rgb: '000000' } },
+  top: { style: 'thin', color: { rgb: '000000' } },
   bottom: { style: 'thin', color: { rgb: '000000' } },
-  left:   { style: 'thin', color: { rgb: '000000' } },
-  right:  { style: 'thin', color: { rgb: '000000' } },
+  left: { style: 'thin', color: { rgb: '000000' } },
+  right: { style: 'thin', color: { rgb: '000000' } },
 };
 
 // Header hàng 4 BK: đáy medium
 const BORDER_HEADER = {
-  top:    { style: 'thin',   color: { rgb: '000000' } },
+  top: { style: 'thin', color: { rgb: '000000' } },
   bottom: { style: 'medium', color: { rgb: '000000' } },
-  left:   { style: 'thin',   color: { rgb: '000000' } },
-  right:  { style: 'thin',   color: { rgb: '000000' } },
+  left: { style: 'thin', color: { rgb: '000000' } },
+  right: { style: 'thin', color: { rgb: '000000' } },
 };
 
 // Dữ liệu BK: xám nhạt giữa các ô (giống file gốc dùng fgColor EAF1FA/FFFFFF)
 const BORDER_DATA = {
-  top:    { style: 'thin', color: { rgb: 'D9D9D9' } },
+  top: { style: 'thin', color: { rgb: 'D9D9D9' } },
   bottom: { style: 'thin', color: { rgb: 'D9D9D9' } },
-  left:   { style: 'thin', color: { rgb: 'D9D9D9' } },
-  right:  { style: 'thin', color: { rgb: 'D9D9D9' } },
+  left: { style: 'thin', color: { rgb: 'D9D9D9' } },
+  right: { style: 'thin', color: { rgb: 'D9D9D9' } },
 };
 
 // Format số tiền Việt Nam
@@ -833,7 +833,7 @@ export async function POST(req: NextRequest) {
     const ulSig2 = ulSig1 + 3;   // Hàng 22 (CS1) hoặc Hàng 28 (CS2)
     const styleSign = { font: { name: FONT_NAME, sz: 11, bold: true }, alignment: { horizontal: 'center', vertical: 'center' } };
     wsUL[`B${ulSig1}`] = { t: 's', v: 'Người lập bảng', s: styleSign };
-    wsUL[`E${ulSig1}`] = { t: 's', v: 'Xác nhận',       s: styleSign };
+    wsUL[`E${ulSig1}`] = { t: 's', v: 'Xác nhận', s: styleSign };
     wsUL[`B${ulSig2}`] = { t: 's', v: 'Võ Hoàng Cẩm Tiên', s: styleSign };
     wsUL[`E${ulSig2}`] = { t: 's', v: 'Nguyễn Khắc Duy', s: styleSign };
 
@@ -841,7 +841,7 @@ export async function POST(req: NextRequest) {
     wsUL['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }]; // A1:F1
 
     wsUL['!cols'] = [
-      { wch: 9  },  // A: STT
+      { wch: 9 },  // A: STT
       { wch: 36 },  // B: HỌ & TÊN
       { wch: 26.5 },// C: SỐ TIỀN TẠM ỨNG
       { wch: 25 },  // D: SỐ TÀI KHOẢN
@@ -1042,7 +1042,7 @@ export async function POST(req: NextRequest) {
       alignment: { horizontal: 'center', vertical: 'center' },
     };
     wsCL[`B${clSig1}`] = { t: 's', v: 'Người lập bảng', s: clSignStyle };
-    wsCL[`F${clSig1}`] = { t: 's', v: 'Xác nhận',       s: clSignStyle };
+    wsCL[`F${clSig1}`] = { t: 's', v: 'Xác nhận', s: clSignStyle };
     wsCL[`B${clSig2}`] = { t: 's', v: 'Võ Hoàng Cẩm Tiên', s: clSignStyle };
     wsCL[`F${clSig2}`] = { t: 's', v: 'Nguyễn Khắc Duy', s: clSignStyle };
 
@@ -1051,14 +1051,20 @@ export async function POST(req: NextRequest) {
     // ══════════════════════════════════════════════════════════════════════════
     const tonsCoTroTotal = items.filter((i) => i.isCoTro).reduce((s, i) => s + i.roundedTons, 0);
     const tonsKhongTroTotal = items.filter((i) => !i.isCoTro).reduce((s, i) => s + i.roundedTons, 0);
-    const priceCoTroDefault = items.find((i) => i.isCoTro)?.unitPrice || 20000;
-    const priceKhongTroDefault = items.find((i) => !i.isCoTro)?.unitPrice || 16000;
+    const moneyCoTroTotal = sumCoTroVal;
+    const moneyKhongTroTotal = sumKhongTroVal;
+    const priceCoTroDefault = tonsCoTroTotal > 0
+      ? Math.round(moneyCoTroTotal / tonsCoTroTotal)
+      : (items.find((i) => i.isCoTro)?.unitPrice || 20000);
+    const priceKhongTroDefault = tonsKhongTroTotal > 0
+      ? Math.round(moneyKhongTroTotal / tonsKhongTroTotal)
+      : (items.find((i) => !i.isCoTro)?.unitPrice || 16000);
     const workDaysCount =
       new Set(items.map((i) => i.dischargeDate).filter(Boolean)).size ||
       new Set(dailyLogs.map((l) => l.date).filter(Boolean)).size ||
       (isCS2 ? 15 : 23);
     const iceAmount = workDaysCount * 10000;
-    const totalCalculated = tonsCoTroTotal * priceCoTroDefault + tonsKhongTroTotal * priceKhongTroDefault + iceAmount;
+    const totalCalculated = moneyCoTroTotal + moneyKhongTroTotal + iceAmount;
     const advanceTotalVal = isOct2026 ? (isCS2 ? 29000000 : 32000000) : 0;
     const remainingVal = totalCalculated - advanceTotalVal;
 
@@ -1093,10 +1099,10 @@ export async function POST(req: NextRequest) {
       alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
       border: BORDER_THIN_BLACK,
     };
-    wsCL[`B${rColHeader}`] = { t: 's', v: 'XUẤT',              s: styleH25 };
-    wsCL[`C${rColHeader}`] = { t: 's', v: 'SỐ LƯỢNG (TẤN)',    s: styleH25 };
+    wsCL[`B${rColHeader}`] = { t: 's', v: 'XUẤT', s: styleH25 };
+    wsCL[`C${rColHeader}`] = { t: 's', v: 'SỐ LƯỢNG (TẤN)', s: styleH25 };
     wsCL[`D${rColHeader}`] = { t: 's', v: 'ĐƠN GIÁ\r\n(ĐỒNG/TẤN)', s: styleH25 };
-    wsCL[`E${rColHeader}`] = { t: 's', v: 'THÀNH TIỀN',        s: styleH25 };
+    wsCL[`E${rColHeader}`] = { t: 's', v: 'THÀNH TIỀN', s: styleH25 };
 
     // Style chung cho các hàng dữ liệu
     const styleDataLbl = {
@@ -1110,22 +1116,22 @@ export async function POST(req: NextRequest) {
     };
 
     // Tổng xuất có trở
-    wsCL[`B${rCoTro}`] = { t: 's', v: 'TỔNG XUẤT CÓ TRỞ',   s: { ...styleDataLbl, alignment: { horizontal: 'left', vertical: 'center' } } };
-    wsCL[`C${rCoTro}`] = { t: 'n', v: tonsCoTroTotal,         z: FMT_NUMBER, s: { ...styleDataNum, alignment: { horizontal: 'center', vertical: 'center' } } };
-    wsCL[`D${rCoTro}`] = { t: 'n', v: priceCoTroDefault,      z: FMT_MONEY,  s: { ...styleDataNum, alignment: { horizontal: 'right', vertical: 'center' } } };
-    wsCL[`E${rCoTro}`] = { t: 'n', v: tonsCoTroTotal * priceCoTroDefault,   f: `C${rCoTro}*D${rCoTro}`, z: FMT_MONEY, s: { ...styleDataLbl, alignment: { horizontal: 'right', vertical: 'center' } } };
+    wsCL[`B${rCoTro}`] = { t: 's', v: 'TỔNG XUẤT CÓ TRỞ', s: { ...styleDataLbl, alignment: { horizontal: 'left', vertical: 'center' } } };
+    wsCL[`C${rCoTro}`] = { t: 'n', v: tonsCoTroTotal, z: FMT_NUMBER, s: { ...styleDataNum, alignment: { horizontal: 'center', vertical: 'center' } } };
+    wsCL[`D${rCoTro}`] = { t: 'n', v: priceCoTroDefault, z: FMT_MONEY, s: { ...styleDataNum, alignment: { horizontal: 'right', vertical: 'center' } } };
+    wsCL[`E${rCoTro}`] = { t: 'n', v: moneyCoTroTotal, f: `'${sheetNameBK}'!Q3`, z: FMT_MONEY, s: { ...styleDataLbl, alignment: { horizontal: 'right', vertical: 'center' } } };
 
     // Tổng xuất không trở
     wsCL[`B${rKhongTro}`] = { t: 's', v: 'TỔNG XUẤT KHÔNG TRỞ', s: { ...styleDataLbl, alignment: { horizontal: 'left', vertical: 'center' } } };
-    wsCL[`C${rKhongTro}`] = { t: 'n', v: tonsKhongTroTotal,      z: FMT_NUMBER, s: { ...styleDataNum, alignment: { horizontal: 'center', vertical: 'center' } } };
-    wsCL[`D${rKhongTro}`] = { t: 'n', v: priceKhongTroDefault,   z: FMT_MONEY,  s: { ...styleDataNum, alignment: { horizontal: 'right', vertical: 'center' } } };
-    wsCL[`E${rKhongTro}`] = { t: 'n', v: tonsKhongTroTotal * priceKhongTroDefault, f: `C${rKhongTro}*D${rKhongTro}`, z: FMT_MONEY, s: { ...styleDataLbl, alignment: { horizontal: 'right', vertical: 'center' } } };
+    wsCL[`C${rKhongTro}`] = { t: 'n', v: tonsKhongTroTotal, z: FMT_NUMBER, s: { ...styleDataNum, alignment: { horizontal: 'center', vertical: 'center' } } };
+    wsCL[`D${rKhongTro}`] = { t: 'n', v: priceKhongTroDefault, z: FMT_MONEY, s: { ...styleDataNum, alignment: { horizontal: 'right', vertical: 'center' } } };
+    wsCL[`E${rKhongTro}`] = { t: 'n', v: moneyKhongTroTotal, f: `'${sheetNameBK}'!S3`, z: FMT_MONEY, s: { ...styleDataLbl, alignment: { horizontal: 'right', vertical: 'center' } } };
 
     // Nước đá
     wsCL[`B${rNuocDa}`] = { t: 's', v: 'NƯỚC ĐÁ\r\n(10.000Đ/ngày làm việc)', s: { ...styleDataLbl, alignment: { horizontal: 'center', vertical: 'center', wrapText: true } } };
     wsCL[`C${rNuocDa}`] = { t: 'n', v: workDaysCount, z: FMT_NUMBER, s: { ...styleDataNum, alignment: { horizontal: 'center', vertical: 'center' } } };
-    wsCL[`D${rNuocDa}`] = { t: 'n', v: 10000,         z: FMT_MONEY,  s: { ...styleDataNum, alignment: { horizontal: 'right', vertical: 'center' } } };
-    wsCL[`E${rNuocDa}`] = { t: 'n', v: iceAmount,     f: `C${rNuocDa}*D${rNuocDa}`,  z: FMT_MONEY, s: { ...styleDataLbl, alignment: { horizontal: 'right', vertical: 'center' } } };
+    wsCL[`D${rNuocDa}`] = { t: 'n', v: 10000, z: FMT_MONEY, s: { ...styleDataNum, alignment: { horizontal: 'right', vertical: 'center' } } };
+    wsCL[`E${rNuocDa}`] = { t: 'n', v: iceAmount, f: `C${rNuocDa}*D${rNuocDa}`, z: FMT_MONEY, s: { ...styleDataLbl, alignment: { horizontal: 'right', vertical: 'center' } } };
 
     // TỔNG CỘNG : — chữ đỏ đậm, nền trắng
     const styleH29 = {
@@ -1133,9 +1139,9 @@ export async function POST(req: NextRequest) {
       fill: { fgColor: { rgb: 'FFFFFF' } },
       border: BORDER_THIN_BLACK,
     };
-    wsCL[`B${rTong}`] = { t: 's', v: 'TỔNG CỘNG :',  s: { ...styleH29, alignment: { horizontal: 'center', vertical: 'center' } } };
-    wsCL[`C${rTong}`] = { t: 's', v: '',              s: styleH29 };
-    wsCL[`D${rTong}`] = { t: 's', v: '',              s: styleH29 };
+    wsCL[`B${rTong}`] = { t: 's', v: 'TỔNG CỘNG :', s: { ...styleH29, alignment: { horizontal: 'center', vertical: 'center' } } };
+    wsCL[`C${rTong}`] = { t: 's', v: '', s: styleH29 };
+    wsCL[`D${rTong}`] = { t: 's', v: '', s: styleH29 };
     wsCL[`E${rTong}`] = { t: 'n', v: totalCalculated, f: `SUM(E${rCoTro}:E${rNuocDa})`, z: FMT_MONEY, s: { ...styleH29, alignment: { horizontal: 'right', vertical: 'center' } } };
 
     // TRỪ TẠM ỨNG : — chữ đen đậm
@@ -1145,9 +1151,9 @@ export async function POST(req: NextRequest) {
       border: BORDER_THIN_BLACK,
     };
     wsCL[`B${rTruUng}`] = { t: 's', v: 'TRỪ TẠM ỨNG :', s: { ...styleH30, alignment: { horizontal: 'center', vertical: 'center' } } };
-    wsCL[`C${rTruUng}`] = { t: 's', v: '',               s: styleH30 };
-    wsCL[`D${rTruUng}`] = { t: 's', v: '',               s: styleH30 };
-    wsCL[`E${rTruUng}`] = { t: 'n', v: advanceTotalVal,  z: FMT_MONEY, s: { ...styleH30, alignment: { horizontal: 'right', vertical: 'center' } } };
+    wsCL[`C${rTruUng}`] = { t: 's', v: '', s: styleH30 };
+    wsCL[`D${rTruUng}`] = { t: 's', v: '', s: styleH30 };
+    wsCL[`E${rTruUng}`] = { t: 'n', v: advanceTotalVal, z: FMT_MONEY, s: { ...styleH30, alignment: { horizontal: 'right', vertical: 'center' } } };
 
     // CÒN LẠI : — nền vàng tươi FFFF00, chữ đỏ đậm
     const styleH31 = {
@@ -1156,8 +1162,8 @@ export async function POST(req: NextRequest) {
       border: BORDER_THIN_BLACK,
     };
     wsCL[`B${rConLai}`] = { t: 's', v: 'CÒN LẠI :', s: { ...styleH31, alignment: { horizontal: 'center', vertical: 'center' } } };
-    wsCL[`C${rConLai}`] = { t: 's', v: '',           s: styleH31 };
-    wsCL[`D${rConLai}`] = { t: 's', v: '',           s: styleH31 };
+    wsCL[`C${rConLai}`] = { t: 's', v: '', s: styleH31 };
+    wsCL[`D${rConLai}`] = { t: 's', v: '', s: styleH31 };
     wsCL[`E${rConLai}`] = { t: 'n', v: remainingVal, f: `E${rTong}-E${rTruUng}`, z: FMT_MONEY, s: { ...styleH31, alignment: { horizontal: 'right', vertical: 'center' } } };
 
     wsCL['!ref'] = `A1:H${rConLai + 4}`;
@@ -1169,7 +1175,7 @@ export async function POST(req: NextRequest) {
       { s: { r: rConLai - 1, c: 2 }, e: { r: rConLai - 1, c: 3 } }, // C:D ở CÒN LẠI
     ];
     wsCL['!cols'] = [
-      { wch: 9  },  // A: STT
+      { wch: 9 },  // A: STT
       { wch: 36 },  // B: HỌ & TÊN / XUẤT
       { wch: 22 },  // C: SỐ TIỀN / SỐ LƯỢNG (TẤN)
       { wch: 24 },  // D: TẠM ỨNG / ĐƠN GIÁ (ĐỒNG/TẤN)

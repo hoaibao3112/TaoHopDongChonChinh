@@ -178,19 +178,41 @@ export async function POST(req: NextRequest) {
 
     let tonsCoTro = 0;
     let tonsKhongTro = 0;
+    let moneyCoTro = 0;
+    let moneyKhongTro = 0;
     sortedXuat.forEach((b) => {
-      const isCo = (b as unknown as { customIsCoTro?: boolean }).customIsCoTro !== undefined
-        ? Boolean((b as unknown as { customIsCoTro?: boolean }).customIsCoTro)
+      const ext = b as unknown as {
+        customIsCoTro?: boolean;
+        calculatedTons?: number;
+        customTons?: number;
+        customUnitPrice?: number;
+        unitPrice?: number;
+        thanhTien?: number;
+      };
+      const isCo = ext.customIsCoTro !== undefined
+        ? Boolean(ext.customIsCoTro)
         : getDefaultClassification(b);
-      const t = (b as unknown as { customTons?: number }).customTons !== undefined
-        ? Number((b as unknown as { customTons?: number }).customTons)
+      const t = ext.calculatedTons !== undefined
+        ? Number(ext.calculatedTons)
+        : ext.customTons !== undefined
+        ? Number(ext.customTons)
         : getDefaultTons(b);
-      if (isCo) tonsCoTro += t;
-      else tonsKhongTro += t;
+      const uPrice = ext.customUnitPrice !== undefined
+        ? Number(ext.customUnitPrice)
+        : ext.unitPrice !== undefined
+        ? Number(ext.unitPrice)
+        : (isCo ? priceCoTro : priceKhongTro);
+      const rowMoney = ext.thanhTien !== undefined ? Number(ext.thanhTien) : t * uPrice;
+
+      if (isCo) {
+        tonsCoTro += t;
+        moneyCoTro += rowMoney;
+      } else {
+        tonsKhongTro += t;
+        moneyKhongTro += rowMoney;
+      }
     });
 
-    const moneyCoTro = tonsCoTro * priceCoTro;
-    const moneyKhongTro = tonsKhongTro * priceKhongTro;
     const totalXuatMoney = moneyCoTro + moneyKhongTro;
     const totalXuatTons = tonsCoTro + tonsKhongTro;
     const totalXuatKg = sortedXuat.reduce((s, b) => s + (b.dryWeightKg || 0), 0);
@@ -381,17 +403,29 @@ export async function POST(req: NextRequest) {
     sortedXuat.forEach((batch, idx) => {
       const row = idx + 5;
       ws2['!rows']!.push({ hpt: 20 });
-      const isCo = (batch as unknown as { customIsCoTro?: boolean }).customIsCoTro !== undefined
-        ? Boolean((batch as unknown as { customIsCoTro?: boolean }).customIsCoTro)
+      const ext = batch as unknown as {
+        customIsCoTro?: boolean;
+        calculatedTons?: number;
+        customTons?: number;
+        customUnitPrice?: number;
+        unitPrice?: number;
+        thanhTien?: number;
+      };
+      const isCo = ext.customIsCoTro !== undefined
+        ? Boolean(ext.customIsCoTro)
         : getDefaultClassification(batch);
-      const tons = (batch as unknown as { customTons?: number }).customTons !== undefined
-        ? Number((batch as unknown as { customTons?: number }).customTons)
+      const tons = ext.calculatedTons !== undefined
+        ? Number(ext.calculatedTons)
+        : ext.customTons !== undefined
+        ? Number(ext.customTons)
         : getDefaultTons(batch);
-      const unitPrice = (batch as unknown as { customUnitPrice?: number }).customUnitPrice !== undefined
-        ? Number((batch as unknown as { customUnitPrice?: number }).customUnitPrice)
+      const unitPrice = ext.customUnitPrice !== undefined
+        ? Number(ext.customUnitPrice)
+        : ext.unitPrice !== undefined
+        ? Number(ext.unitPrice)
         : (isCo ? priceCoTro : priceKhongTro);
       const kg = batch.dryWeightKg || 0;
-      const thanhTien = tons * unitPrice;
+      const thanhTien = ext.thanhTien !== undefined ? Number(ext.thanhTien) : tons * unitPrice;
 
       setCell(ws2, `A${row}`, 's', batch.weighDate || '',       styleData('center'));
       setCell(ws2, `B${row}`, 's', batch.purchaser || batch.customerName || '', styleData('left'));
@@ -669,13 +703,13 @@ export async function POST(req: NextRequest) {
     // Row 36: XUẤT CÓ TRỞ
     setCell(ws5, 'B36', 's', 'XUẤT CÓ TRỞ', styleData('left'));
     setCell(ws5, 'C36', 'n', tonsCoTro,         { ...styleData('center'), numFmt: FMT_NUMBER });
-    setCell(ws5, 'D36', 'n', priceCoTro,         { ...styleMoney(), numFmt: FMT_MONEY });
+    setCell(ws5, 'D36', 'n', tonsCoTro > 0 ? Math.round(moneyCoTro / tonsCoTro) : priceCoTro, { ...styleMoney(), numFmt: FMT_MONEY });
     setCell(ws5, 'E36', 'n', moneyCoTro,        { ...styleMoney(), numFmt: FMT_MONEY });
 
     // Row 37: XUẤT KHÔNG TRỞ
     setCell(ws5, 'B37', 's', 'XUẤT KHÔNG TRỞ', styleData('left'));
     setCell(ws5, 'C37', 'n', tonsKhongTro,      { ...styleData('center'), numFmt: FMT_NUMBER });
-    setCell(ws5, 'D37', 'n', priceKhongTro,     { ...styleMoney(), numFmt: FMT_MONEY });
+    setCell(ws5, 'D37', 'n', tonsKhongTro > 0 ? Math.round(moneyKhongTro / tonsKhongTro) : priceKhongTro, { ...styleMoney(), numFmt: FMT_MONEY });
     setCell(ws5, 'E37', 'n', moneyKhongTro,     { ...styleMoney(), numFmt: FMT_MONEY });
 
     // Row 38: TỔNG CỘNG NHẬP+XUẤT
