@@ -14,6 +14,7 @@ import DriverCombobox from '@/components/DriverCombobox';
 import CustomerCombobox from '@/components/CustomerCombobox';
 import DangTaiDateNavigator from '@/components/DangTaiDateNavigator';
 import DangTaiDispatchView from '@/components/DangTaiDispatchView';
+import ContractScheduleView from '@/components/ContractScheduleView';
 import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang-tai/customers';
 import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
 
@@ -52,7 +53,7 @@ interface ScanResultItem {
 
 export default function DangTaiView() {
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString);
-  const [activeSubTab, setActiveSubTab] = useState<'list' | 'dispatch'>('list');
+  const [activeSubTab, setActiveSubTab] = useState<'list' | 'dispatch' | 'contracts'>('list');
   const [allowHistoryEdit, setAllowHistoryEdit] = useState<boolean>(false);
   const isHistoricalDate = selectedDate !== getTodayString();
   const isReadOnly = isHistoricalDate && !allowHistoryEdit;
@@ -1528,16 +1529,33 @@ ${varietyStr}
               {items.filter((x) => x.dieuPhoiLoai && x.dieuPhoiLoai !== 'cho_dieu_phoi').length}/{items.length}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('contracts')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              activeSubTab === 'contracts'
+                ? 'bg-indigo-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-900'
+            }`}
+          >
+            <span>📅</span>
+            <span>Lịch Nhận Hợp Đồng</span>
+          </button>
         </div>
 
         <span className="text-[11px] font-medium text-slate-400 px-2 hidden sm:inline">
           {activeSubTab === 'dispatch'
             ? 'Đồng bộ trực tiếp ghe từ cột PT TĂNG BO bên Điều Phối PT'
-            : 'Quản lý STT, quét phiếu cân AI & xuất báo cáo'}
+            : activeSubTab === 'contracts'
+              ? 'Nhập trước HĐ, ưu tiên 25 PT Nguyên Nguyên & đẩy sang Kế hoạch ngày'
+              : 'Quản lý STT, quét phiếu cân AI & xuất báo cáo'}
         </span>
       </div>
 
-      {activeSubTab === 'dispatch' ? (
+      {activeSubTab === 'contracts' ? (
+        <ContractScheduleView selectedDate={selectedDate} />
+      ) : activeSubTab === 'dispatch' ? (
         <DangTaiDispatchView
           selectedDate={selectedDate}
           items={items}

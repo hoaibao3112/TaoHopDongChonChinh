@@ -109,6 +109,11 @@ export async function ensureTables(): Promise<void> {
         plan JSONB NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS contract_schedules (
+        schedule_key VARCHAR(32) PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
     `);
     tablesEnsured = true;
   } catch (err) {
@@ -629,6 +634,46 @@ export async function saveDailyPlanToDb(planDate: string, plan: unknown): Promis
     return true;
   } catch (err) {
     console.warn('[DB saveDailyPlan Warning]:', err);
+    return false;
+  }
+}
+
+export async function getContractScheduleFromDb(scheduleKey = 'master'): Promise<unknown | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      'SELECT data FROM contract_schedules WHERE schedule_key = $1 LIMIT 1',
+      [scheduleKey]
+    );
+    if (!res.rows || res.rows.length === 0) return null;
+    return res.rows[0].data ?? null;
+  } catch (err) {
+    console.warn('[DB getContractSchedule Warning]:', err);
+    return null;
+  }
+}
+
+export async function saveContractScheduleToDb(
+  data: unknown,
+  scheduleKey = 'master'
+): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query(
+      `INSERT INTO contract_schedules (schedule_key, data, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (schedule_key) DO UPDATE SET
+         data = EXCLUDED.data,
+         updated_at = NOW()`,
+      [scheduleKey, JSON.stringify(data)]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB saveContractSchedule Warning]:', err);
     return false;
   }
 }
