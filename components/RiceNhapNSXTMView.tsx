@@ -535,17 +535,55 @@ export default function RiceNhapNSXTMView() {
         if (e.id !== id) return e;
         const updated = { ...e, [field]: val };
 
-        // Nếu sửa số kg hoặc tấn -> tính lại thành tiền
+        // Nếu sửa số kg hoặc tấn -> tính lại thành tiền cho mọi loại nguồn (Tươi, Khô, Trấu, Vô bồn, Gạo, Thủ công)
         if (field === 'weightKg' || field === 'roundedTons') {
-          const tons = field === 'roundedTons' ? Number(val) : Math.round(Number(val) / 1000);
+          const parsedVal = Number(val);
+          const safeVal = Number.isFinite(parsedVal) ? parsedVal : 0;
+          const tons =
+            field === 'roundedTons' ? safeVal : Math.round(safeVal / 1000);
           updated.roundedTons = tons;
+
           if (updated.source === 'LUA_TUOI') {
-            const unitPrice = updated.vehicleType === 'XE' ? 25000 : 15000;
-            updated.thanhTienSay = tons * unitPrice;
+            const unitPrice =
+              updated.vehicleType === 'XE'
+                ? updated.unitPriceSayXe || 25000
+                : updated.unitPriceSayGhe || 15000;
+            updated.thanhTienSay = Math.round(tons * unitPrice);
             updated.tongThanhTien = updated.thanhTienSay;
           } else if (updated.source === 'LUA_KHO') {
-            updated.thanhTienLuaKho = tons * 20000;
+            const unitPrice = updated.unitPriceLuaKho || 20000;
+            updated.thanhTienLuaKho = Math.round(tons * unitPrice);
             updated.tongThanhTien = updated.thanhTienLuaKho;
+          } else if (updated.unitPriceXuatTrau) {
+            updated.thanhTienXuatTrau = Math.round(
+              tons * updated.unitPriceXuatTrau
+            );
+            updated.tongThanhTien = updated.thanhTienXuatTrau;
+          } else if (updated.unitPriceVoBon) {
+            updated.thanhTienVoBon = Math.round(tons * updated.unitPriceVoBon);
+            updated.tongThanhTien = updated.thanhTienVoBon;
+          } else if (updated.unitPriceXuatGao) {
+            const bao =
+              field === 'weightKg'
+                ? Math.round(safeVal / 50) || Math.round(tons * 20)
+                : Math.round(tons * 20);
+            updated.bagCount = bao;
+            updated.thanhTienXuatGao = Math.round(
+              bao * updated.unitPriceXuatGao
+            );
+            updated.tongThanhTien = updated.thanhTienXuatGao;
+          } else if (updated.unitPriceLuaKho) {
+            updated.thanhTienLuaKho = Math.round(
+              tons * updated.unitPriceLuaKho
+            );
+            updated.tongThanhTien = updated.thanhTienLuaKho;
+          } else if (updated.unitPriceSayXe || updated.unitPriceSayGhe) {
+            const unitPrice =
+              updated.vehicleType === 'XE'
+                ? updated.unitPriceSayXe || 25000
+                : updated.unitPriceSayGhe || 15000;
+            updated.thanhTienSay = Math.round(tons * unitPrice);
+            updated.tongThanhTien = updated.thanhTienSay;
           }
         }
 
@@ -1713,6 +1751,7 @@ export default function RiceNhapNSXTMView() {
                             <td className="py-2 px-2 text-right">
                               <input
                                 type="number"
+                                step="any"
                                 value={e.roundedTons}
                                 onChange={(evt) =>
                                   handleUpdateEntryField(e.id, 'roundedTons', evt.target.value)
