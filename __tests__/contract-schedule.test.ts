@@ -49,7 +49,7 @@ describe('Contract Schedule & Boss Rules', () => {
     expect(items[0].vehicleIds.length).toBe(1);
   });
 
-  it('parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế: chỉ giữ ĐANG NHẬN & MỚI trong 15 ngày/tương lai', () => {
+  it('parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế: chỉ giữ ĐANG NHẬN & MỚI trong 3 ngày gần đây / tương lai', () => {
     const filePath = path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
     const buf = fs.readFileSync(filePath);
     const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
@@ -64,10 +64,8 @@ describe('Contract Schedule & Boss Rules', () => {
     expect(
       items.every((it) => ['MỚI', 'ĐANG NHẬN'].includes(it.contractStatus.toUpperCase()))
     ).toBe(true);
-    // Không còn dòng MỚI quá 15 ngày (trước 2026-11-16)
-    expect(
-      items.some((it) => it.contractStatus.toUpperCase() === 'MỚI' && it.expectedDate < '2026-11-16')
-    ).toBe(false);
+    // Không còn dòng nào quá khứ hơn 3 ngày (trước 2026-11-28)
+    expect(items.some((it) => it.expectedDate < '2026-11-28')).toBe(false);
     expect(skippedClosedCount).toBeGreaterThan(2000);
   });
 });

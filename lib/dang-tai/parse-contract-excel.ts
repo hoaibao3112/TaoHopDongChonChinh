@@ -115,20 +115,19 @@ export function isClosedOrCancelledStatus(status: string): boolean {
   );
 }
 
-export function getCutoffDate15DaysAgo(referenceDate?: string): string {
+export function getCutoffDateDaysAgo(days = 3, referenceDate?: string): string {
   const base =
     referenceDate && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
       ? new Date(`${referenceDate}T00:00:00Z`)
       : new Date(Date.now() + 7 * 60 * 60 * 1000);
-  const cutoff = new Date(base.getTime() - 15 * 24 * 60 * 60 * 1000);
+  const cutoff = new Date(base.getTime() - days * 24 * 60 * 60 * 1000);
   return cutoff.toISOString().slice(0, 10);
 }
 
 /**
  * Chỉ giữ lại các hợp đồng có trạng thái ĐANG NHẬN hoặc MỚI:
- * - Nếu ĐANG NHẬN: luôn giữ (miễn còn sản lượng).
- * - Nếu MỚI: chỉ giữ các ngày gần (trong vòng 15 ngày gần đây) hoặc tương lai; quá 15 ngày thì bỏ.
- * - Bỏ toàn bộ HẾT HĐ, HỦY HĐ, BỎ CỌC, HOÀN CỌC, ĐỀN CỌC...
+ * - Chỉ lấy các ngày từ (hôm nay - 3 ngày) trở đi và tương lai (không lấy ngày quá khứ lâu).
+ * - Bỏ toàn bộ HẾT HĐ, HỦY HĐ, BỎ CỌC, HOÀN CỌC, ĐỀN CỌC hoặc đã nhận đủ 100%.
  */
 export function shouldKeepContractRow(
   item: {
@@ -154,12 +153,9 @@ export function shouldKeepContractRow(
   if (qty <= 0 && rem <= 0) return false;
   if (qty > 0 && rem <= 0 && act >= qty) return false;
 
-  if (st === 'ĐANG NHẬN') return true;
-
-  // Trạng thái MỚI: chỉ lấy từ (hôm nay - 15 ngày) trở đi
   const exp = (item.expectedDate || '').trim();
   if (!exp || !/^\d{4}-\d{2}-\d{2}$/.test(exp)) return false;
-  const cutoff = getCutoffDate15DaysAgo(referenceDate);
+  const cutoff = getCutoffDateDaysAgo(3, referenceDate);
   return exp >= cutoff;
 }
 

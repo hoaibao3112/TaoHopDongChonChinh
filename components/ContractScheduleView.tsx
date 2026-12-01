@@ -16,6 +16,7 @@ import {
   getEffectiveCapacityRange,
   isVehicleOnLeave,
 } from '@/lib/vehicle-board/defaults';
+import { buildZaloUrl, getVehicleContact } from '@/lib/vehicle-board/contacts';
 import { VehicleBoardState, VehicleItem } from '@/lib/vehicle-board/types';
 
 interface ContractScheduleViewProps {
@@ -63,6 +64,11 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
   // Modals
   const [pickingItemId, setPickingItemId] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
+  const [contactModal, setContactModal] = useState<{
+    vehicle: VehicleItem;
+    contract?: ContractScheduleItem;
+  } | null>(null);
+  const [copiedFlag, setCopiedFlag] = useState<string | null>(null);
   const [showPasteModal, setShowPasteModal] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
@@ -207,14 +213,16 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
   }, [items, hideCompleted, dateFilterMode, filterDate, kcsFilter, ptFilter, searchTerm]);
 
   const stats = useMemo(() => {
-    let totalTons = 0;
+    let totalRemainingTons = 0;
+    let totalReceivedTons = 0;
     let unassigned = 0;
     let nnAssigned = 0;
     let extAssigned = 0;
 
     for (const item of filteredItems) {
       const kg = item.remainingKg > 0 ? item.remainingKg : item.quantityKg;
-      totalTons += kg / 1000;
+      totalRemainingTons += kg / 1000;
+      totalReceivedTons += (item.actualReceivedKg || 0) / 1000;
       if (item.vehicleIds.length === 0) {
         unassigned++;
       } else {
@@ -226,7 +234,8 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     }
     return {
       count: filteredItems.length,
-      totalTons: Math.round(totalTons * 10) / 10,
+      totalTons: Math.round(totalRemainingTons * 10) / 10,
+      totalReceivedTons: Math.round(totalReceivedTons * 10) / 10,
       unassigned,
       nnAssigned,
       extAssigned,
@@ -261,7 +270,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       if (parsed.length === 0) {
         setBanner({
           type: 'error',
-          text: `Không có hợp đồng MỚI (từ 15 ngày gần đây) hoặc ĐANG NHẬN nào trong sheet "${sheetName}" (đã bỏ qua ${skippedClosedCount} dòng cũ / HẾT HĐ / HỦY HĐ).`,
+          text: `Không có hợp đồng MỚI / ĐANG NHẬN nào từ 3 ngày gần đây trở đi trong sheet "${sheetName}" (đã bỏ qua ${skippedClosedCount} dòng quá khứ / HẾT HĐ / HỦY HĐ).`,
         });
         return;
       }
@@ -270,7 +279,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       persistItems(parsed, true);
       setBanner({
         type: 'success',
-        text: `Đã cập nhật ${parsed.length} dòng hợp đồng (ĐANG NHẬN & MỚI trong 15 ngày/tương lai) từ "${sheetName}", bỏ qua ${skippedClosedCount} dòng cũ / HẾT HĐ / HỦY HĐ.`,
+        text: `Đã cập nhật ${parsed.length} dòng hợp đồng (ĐANG NHẬN & MỚI trong 3 ngày gần đây / tương lai) từ "${sheetName}", bỏ qua ${skippedClosedCount} dòng cũ / HẾT HĐ / HỦY HĐ.`,
       });
     } catch (err) {
       setBanner({
@@ -549,8 +558,13 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
             <div className="text-lg font-black text-slate-900">{stats.count} đợt</div>
           </div>
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5">
-            <div className="text-[11px] font-bold text-emerald-700">Tổng Sản Lượng</div>
-            <div className="text-lg font-black text-emerald-900">{stats.totalTons} tấn</div>
+            <div className="text-[11px] font-bold text-emerald-700">Còn Nhận / Đã Nhận</div>
+            <div className="text-lg font-black text-emerald-900">
+              {stats.totalTons}T{' '}
+              <span className="text-xs font-bold text-emerald-700">
+                (Đã nhận: {stats.totalReceivedTons}T)
+              </span>
+            </div>
           </div>
           <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5">
             <div className="text-[11px] font-bold text-amber-700">Chưa Gán Phương Tiện</div>
@@ -659,7 +673,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 <th className="px-3 py-3">KCS / Số HĐ</th>
                 <th className="px-3 py-3">Nhà Cung Cấp &amp; Địa Điểm</th>
                 <th className="px-3 py-3">Loại Lúa</th>
-                <th className="px-3 py-3 text-right">SL Dự Kiến (kg)</th>
+                <th className="px-3 py-3 text-right">Còn Lại / Đã Nhận (Tấn)</th>
                 <th className="px-3 py-3">Phương Tiện Điều Phối</th>
                 <th className="px-3 py-3">Ghi Chú Điều Tiết</th>
                 <th className="px-3 py-3 text-right">Thao Tác</th>
@@ -741,19 +755,28 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                       </td>
 
                       <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                        <input
-                          type="number"
-                          value={displayKg}
-                          onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value) || 0);
-                            updateItem(item.id, { quantityKg: val, remainingKg: val });
-                          }}
-                          className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-black text-slate-900"
-                        />
-                        <div className="mt-0.5 text-[10px] font-bold text-slate-500">
-                          ≈ {(displayKg / 1000).toFixed(1)} tấn
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-[10px] font-bold text-slate-400">Còn:</span>
+                          <input
+                            type="number"
+                            value={displayKg}
+                            onChange={(e) => {
+                              const val = Math.max(0, Number(e.target.value) || 0);
+                              updateItem(item.id, { remainingKg: val });
+                            }}
+                            className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-black text-slate-900"
+                          />
+                        </div>
+                        <div className="mt-1 text-[10px] font-bold text-slate-600">
+                          Còn <strong>{(displayKg / 1000).toFixed(1)}T</strong>
+                          {item.quantityKg > 0 && ` / HĐ ${(item.quantityKg / 1000).toFixed(1)}T`}
                           {item.pricePerKg > 0 ? ` · ${formatNumber(item.pricePerKg)}đ` : ''}
                         </div>
+                        {item.actualReceivedKg > 0 && (
+                          <div className="mt-0.5 inline-block rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
+                            Đã nhận: {(item.actualReceivedKg / 1000).toFixed(1)} tấn
+                          </div>
+                        )}
                       </td>
 
                       <td className="px-3 py-2.5 min-w-[210px]">
@@ -761,15 +784,18 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                           {assignedVehicles.map((v) => {
                             const hasConflict = conflicts.has(v.id);
                             const isTB = isDefaultTangBoVehicle(v);
+                            const contact = getVehicleContact(v);
                             return (
-                              <span
+                              <button
                                 key={v.id}
+                                type="button"
+                                onClick={() => setContactModal({ vehicle: v, contract: item })}
                                 title={
                                   hasConflict
-                                    ? `Trùng lịch với: ${conflicts.get(v.id)?.join(', ')}`
-                                    : v.name
+                                    ? `Trùng lịch với: ${conflicts.get(v.id)?.join(', ')} (Bấm để xem SĐT / Zalo)`
+                                    : `${v.name}${contact.phone ? ` · ${contact.phone}` : ''} (Bấm để mở Zalo)`
                                 }
-                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-black border ${
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-black border cursor-pointer transition-opacity hover:opacity-85 ${
                                   hasConflict
                                     ? 'bg-rose-50 border-rose-300 text-rose-800'
                                     : v.group === 'nguyen_nguyen'
@@ -777,10 +803,11 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                                       : 'bg-sky-50 border-sky-300 text-sky-900'
                                 }`}
                               >
-                                {v.name}
-                                {isTB && <span title="Mặc định Tăng Bo (16,19,21)">⭐</span>}
+                                <span>{v.name}</span>
+                                {isTB && <span title="Để dành Tăng Bo xe (16,19,21)">⭐</span>}
                                 {hasConflict && <span>⚠️</span>}
-                              </span>
+                                <span className="text-[10px] opacity-70">📞</span>
+                              </button>
                             );
                           })}
                           {assignedVehicles.length === 0 && item.vehicleText && (
@@ -894,11 +921,16 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     const isTB = isDefaultTangBoVehicle(v);
                     const leave = isVehicleOnLeave(v);
                     const conflictList = pickerConflicts.get(v.id);
+                    const contact = getVehicleContact(v);
                     return (
-                      <button
+                      <div
                         key={v.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => toggleVehicleForPickingItem(v.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') toggleVehicleForPickingItem(v.id);
+                        }}
                         className={`rounded-2xl border p-2.5 text-left transition-all cursor-pointer ${
                           selected
                             ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20'
@@ -907,8 +939,27 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-xs font-black text-slate-900">{v.name}</span>
-                          {selected && <span className="text-xs">✅</span>}
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setContactModal({ vehicle: v, contract: pickingItem });
+                              }}
+                              title="Xem SĐT / Mở Zalo"
+                              className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                            >
+                              📞 Zalo
+                            </button>
+                            {selected && <span className="text-xs">✅</span>}
+                          </div>
                         </div>
+                        {(contact.captain || contact.phone) && (
+                          <div className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
+                            {contact.captain ? `${contact.captain} · ` : ''}
+                            {contact.phone || ''}
+                          </div>
+                        )}
                         <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
                             Chở {cap.minTons}–{cap.maxTons}T
@@ -929,7 +980,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                             </span>
                           )}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -945,11 +996,16 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     const selected = pickingItem.vehicleIds.includes(v.id);
                     const cap = getEffectiveCapacityRange(v.capacityTons);
                     const conflictList = pickerConflicts.get(v.id);
+                    const contact = getVehicleContact(v);
                     return (
-                      <button
+                      <div
                         key={v.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => toggleVehicleForPickingItem(v.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') toggleVehicleForPickingItem(v.id);
+                        }}
                         className={`rounded-2xl border p-2.5 text-left transition-all cursor-pointer ${
                           selected
                             ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
@@ -960,8 +1016,27 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                           <span className="text-xs font-black text-slate-900">
                             {v.name} {v.codeNumber ? `(${v.codeNumber})` : ''}
                           </span>
-                          {selected && <span className="text-xs">✅</span>}
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setContactModal({ vehicle: v, contract: pickingItem });
+                              }}
+                              title="Xem SĐT / Mở Zalo"
+                              className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                            >
+                              📞 Zalo
+                            </button>
+                            {selected && <span className="text-xs">✅</span>}
+                          </div>
                         </div>
+                        {(contact.captain || contact.phone) && (
+                          <div className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
+                            {contact.captain ? `${contact.captain} · ` : ''}
+                            {contact.phone || ''}
+                          </div>
+                        )}
                         <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
                             Chở {cap.minTons}–{cap.maxTons}T
@@ -972,7 +1047,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                             </span>
                           )}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -1229,6 +1304,153 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
           </div>
         </div>
       )}
+      {/* MODAL THÔNG TIN LIÊN HỆ & ZALO PHƯƠNG TIỆN */}
+      {contactModal && (() => {
+        const v = contactModal.vehicle;
+        const c = getVehicleContact(v);
+        const cap = getEffectiveCapacityRange(v.capacityTons);
+        const zaloUrl = buildZaloUrl(c.phone);
+        const ownerZaloUrl =
+          c.ownerPhone && c.ownerPhone !== c.phone ? buildZaloUrl(c.ownerPhone) : null;
+        const contract = contactModal.contract;
+        const dispatchMsg = contract
+          ? [
+              `🚢 LỆNH ĐIỀU PHỐI: ${v.name}${c.regNumber ? ` (${c.regNumber})` : ''}`,
+              `📅 Ngày nhận dự kiến: ${formatDateVN(contract.expectedDate)}`,
+              `🏢 Nhà cung cấp: ${contract.supplier}${contract.contractNo ? ` (HĐ ${contract.contractNo})` : ''}`,
+              `🌾 Loại lúa: ${contract.riceType || '—'} · SL còn: ${((contract.remainingKg > 0 ? contract.remainingKg : contract.quantityKg) / 1000).toFixed(1)} tấn`,
+              contract.location ? `📍 Địa điểm cân: ${contract.location}` : '',
+              contract.note ? `📝 Ghi chú: ${contract.note}` : '',
+            ]
+              .filter(Boolean)
+              .join('\n')
+          : '';
+
+        const copyToClipboard = (text: string, flag: string) => {
+          navigator.clipboard?.writeText(text).then(() => {
+            setCopiedFlag(flag);
+            setTimeout(() => setCopiedFlag(null), 2000);
+          });
+        };
+
+        return (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-block rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[10px] font-black text-blue-800">
+                    {v.group === 'nguyen_nguyen' ? 'Đội Tàu Nguyên Nguyên' : 'Phương Tiện Ngoài'}
+                  </span>
+                  <h3 className="mt-1 text-lg font-black text-slate-900">
+                    {v.name} {v.codeNumber ? `(${v.codeNumber})` : ''}
+                  </h3>
+                  <p className="text-xs font-bold text-slate-500">
+                    Số ĐK: <span className="text-slate-800">{c.regNumber || 'Chưa cập nhật'}</span> · Chở:{' '}
+                    <span className="text-slate-800">
+                      {cap.minTons}–{cap.maxTons} tấn
+                    </span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setContactModal(null)}
+                  className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+
+              <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">Thuyền trưởng / Tài công</div>
+                  <div className="text-sm font-black text-slate-900">
+                    {c.captain || 'Chưa cập nhật'}
+                  </div>
+                </div>
+                {c.owner && (
+                  <div>
+                    <div className="text-[11px] font-bold text-slate-500">Chủ sở hữu</div>
+                    <div className="font-bold text-slate-800">
+                      {c.owner}
+                      {c.ownerPhone && c.ownerPhone !== c.phone ? ` · ${c.ownerPhone}` : ''}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500">Số điện thoại / Zalo</div>
+                  <div className="text-base font-black text-indigo-700">
+                    {c.phone || 'Chưa có SĐT'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {zaloUrl && (
+                  <a
+                    href={zaloUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-black text-white hover:bg-blue-700"
+                  >
+                    <span>💬</span>
+                    <span>Mở Zalo</span>
+                  </a>
+                )}
+                {c.phone && (
+                  <a
+                    href={`tel:${c.phone.replace(/\D/g, '')}`}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-black text-white hover:bg-emerald-700"
+                  >
+                    <span>📞</span>
+                    <span>Gọi</span>
+                  </a>
+                )}
+                {c.phone && (
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(c.phone!, 'phone')}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <span>{copiedFlag === 'phone' ? '✅ Đã copy' : '📋 Copy SĐT'}</span>
+                  </button>
+                )}
+              </div>
+
+              {ownerZaloUrl && (
+                <a
+                  href={ownerZaloUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+                >
+                  <span>💬</span>
+                  <span>Mở Zalo Chủ Tàu ({c.owner} · {c.ownerPhone})</span>
+                </a>
+              )}
+
+              {dispatchMsg && (
+                <div className="border-t border-slate-200 pt-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500">
+                      Tin nhắn điều phối gửi nhanh qua Zalo
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(dispatchMsg, 'msg')}
+                      className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800 cursor-pointer"
+                    >
+                      {copiedFlag === 'msg' ? '✅ Đã copy lệnh' : '📋 Copy lệnh gửi Zalo'}
+                    </button>
+                  </div>
+                  <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[11px] font-sans text-slate-700">
+                    {dispatchMsg}
+                  </pre>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
