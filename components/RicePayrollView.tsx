@@ -6,6 +6,7 @@ import { isCoSo1, isCoSo2, isFacilityMatch } from '@/lib/rice-payroll/facility-f
 import { getDefaultClassification, getDefaultTons } from '@/lib/rice-payroll/sample-classification';
 import { roundRiceTons } from '@/lib/rice-payroll/rounding';
 import { allocateSmartRiceTons } from '@/lib/rice-payroll/smart-round-allocation';
+import { buildReconciledExportItems } from '@/lib/rice-payroll/reconcile-export-items';
 import {
   compareMonthKeysDesc,
   fromHtmlMonthValue,
@@ -964,39 +965,15 @@ export default function RicePayrollView() {
 
       const [m, y] = selectedMonthKey.split('/').map(Number);
 
-      // Chuẩn bị danh sách mẻ lúa thực tế từ File Lúa Master (Cơ sở I hoặc Cơ sở II)
-      const itemsToExport = monthBatches.map((b) => {
-        const isCoTro =
-          batchOverrides[b.id]?.isCoTro !== undefined
-            ? batchOverrides[b.id].isCoTro
-            : getDefaultClassification(b);
-        const roundedTons =
-          batchOverrides[b.id]?.tons !== undefined
-            ? batchOverrides[b.id].tons!
-            : getDefaultTons(b);
-        const dayRow = rows.find((r) => r.date === b.dischargeDate);
-        const unitPrice = isCoTro
-          ? (dayRow?.priceCoTro ?? masterPriceCoTro)
-          : (dayRow?.priceKhongTro ?? masterPriceKhongTro);
-
-        return {
-          weighDate: b.weighDate || b.dryDate || '',
-          purchaser: b.purchaser || '',
-          customer: b.customerName || '',
-          vehicle: b.vehicleName || '',
-          riceType: b.riceType || 'OM18',
-          freshWeightKg: b.freshWeightKg || null,
-          freshBoVehicle: b.freshBoVehicle || '',
-          dryDate: b.dryDate || '',
-          dryFacility: b.dryFacility || (selectedFacilityKey === 'CS2' ? 'CƠ SỞ II' : 'CƠ SỞ I'),
-          dryWeightKg: b.dryWeightKg,
-          roundedTons,
-          dischargeDate: b.dischargeDate || '',
-          dryVehicle: b.dryVehicle || '',
-          isCoTro,
-          unitPrice,
-        };
-      });
+      // Chuẩn bị danh sách mẻ lúa thực tế từ File Lúa Master (đồng bộ 100% với bảng lương trên màn hình)
+      const itemsToExport = buildReconciledExportItems(
+        monthBatches,
+        rows,
+        batchOverrides,
+        selectedFacilityKey,
+        masterPriceCoTro,
+        masterPriceKhongTro
+      );
 
       const effectiveTeamName =
         selectedFacilityKey === 'CS2'
