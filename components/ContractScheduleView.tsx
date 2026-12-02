@@ -508,7 +508,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -519,15 +519,15 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-black text-white hover:bg-emerald-800 shadow-xs cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2.5 sm:py-2 text-xs font-black text-white hover:bg-emerald-800 shadow-xs cursor-pointer"
             >
               <span>📥</span>
-              <span>Import File Excel (.xlsx)</span>
+              <span>Import Excel (.xlsx)</span>
             </button>
             <button
               type="button"
               onClick={() => setShowPasteModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 sm:py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               <span>📋</span>
               <span>Dán Từ Excel</span>
@@ -535,7 +535,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2.5 sm:py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
             >
               <span>➕</span>
               <span>Thêm Hợp Đồng</span>
@@ -543,10 +543,10 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
             <button
               type="button"
               onClick={() => setShowPushModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-black text-white hover:bg-slate-800 shadow-xs cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2.5 sm:py-2 text-xs font-black text-white hover:bg-slate-800 shadow-xs cursor-pointer"
             >
               <span>🚀</span>
-              <span>Đẩy Sang Kế Hoạch Ngày</span>
+              <span>Đẩy Kế Hoạch</span>
             </button>
           </div>
         </div>
@@ -663,8 +663,183 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
         </div>
       </div>
 
-      {/* Bảng danh sách */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xs">
+      {/* Giao diện thẻ tối ưu cho Điện thoại (< md) */}
+      <div className="space-y-3 md:hidden">
+        {isLoading ? (
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center text-xs font-bold text-slate-500">
+            Đang tải lịch nhận hợp đồng...
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+            Chưa có dòng hợp đồng nào khớp bộ lọc. Bấm <strong>Import Excel (.xlsx)</strong> hoặc <strong>Thêm Hợp Đồng</strong> để bắt đầu.
+          </div>
+        ) : (
+          filteredItems.map((item) => {
+            const displayKg = item.remainingKg > 0 ? item.remainingKg : item.quantityKg;
+            const assignedVehicles = item.vehicleIds
+              .map((id) => vehicleMap.get(id))
+              .filter((v): v is VehicleItem => Boolean(v));
+            const conflicts = getVehicleConflictsOnDate(item.expectedDate, item.id);
+
+            return (
+              <div
+                key={`mobile-${item.id}`}
+                className="rounded-3xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3"
+              >
+                {/* Hàng 1: Ngày dự kiến + Trạng thái + KCS/HĐ + Nút Tách/Xóa */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={item.expectedDate}
+                      onChange={(e) =>
+                        updateItem(item.id, { expectedDate: e.target.value }, true)
+                      }
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-black text-slate-900"
+                    />
+                    {item.contractStatus && (
+                      <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 text-[10px] font-black text-emerald-800">
+                        {item.contractStatus}
+                      </span>
+                    )}
+                    {item.pushedToPlanDate && (
+                      <span className="rounded-lg bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700">
+                        ✓ Đã đẩy {formatDateVN(item.pushedToPlanDate)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSplitItem(item)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      ✂️ Tách
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteItem(item.id)}
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 cursor-pointer"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                </div>
+
+                {/* Hàng 2: NCC + KCS + Số HĐ + Địa điểm */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <div className="text-sm font-black text-slate-900">{item.supplier}</div>
+                    <div className="text-[11px] font-bold text-indigo-700">
+                      {item.kcs || '—'} · HĐ {item.contractNo || '—'}
+                    </div>
+                  </div>
+                  {item.location && (
+                    <div className="mt-1 text-xs text-slate-500">📍 {item.location}</div>
+                  )}
+                  {item.remainingDeposit > 0 && (
+                    <div className="mt-0.5 text-[11px] font-bold text-amber-700">
+                      Cọc còn: {formatNumber(item.remainingDeposit)} đ
+                    </div>
+                  )}
+                </div>
+
+                {/* Hàng 3: Loại lúa & Sản lượng còn lại / đã nhận */}
+                <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-2.5">
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500">Loại lúa</div>
+                    <div className="text-xs font-black text-slate-900">
+                      {item.riceType || '—'} {item.paddyCategory ? `(${item.paddyCategory})` : ''}
+                    </div>
+                    {item.actualReceivedKg > 0 && (
+                      <div className="mt-1 inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
+                        Đã nhận: {(item.actualReceivedKg / 1000).toFixed(1)}T
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] font-bold text-slate-500">
+                      Còn lại (kg) · {(displayKg / 1000).toFixed(1)}T
+                    </div>
+                    <input
+                      type="number"
+                      value={displayKg}
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        updateItem(item.id, { remainingKg: val });
+                      }}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-black text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                {/* Hàng 4: Phương tiện đã gán (bấm xem SĐT/Zalo) + nút chọn PT to dễ bấm */}
+                <div className="space-y-2">
+                  {assignedVehicles.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {assignedVehicles.map((v) => {
+                        const hasConflict = conflicts.has(v.id);
+                        const isTB = isDefaultTangBoVehicle(v);
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => setContactModal({ vehicle: v, contract: item })}
+                            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-black border cursor-pointer ${
+                              hasConflict
+                                ? 'bg-rose-50 border-rose-300 text-rose-800'
+                                : v.group === 'nguyen_nguyen'
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                  : 'bg-sky-50 border-sky-300 text-sky-900'
+                            }`}
+                          >
+                            <span>{v.name}</span>
+                            {isTB && <span>⭐</span>}
+                            {hasConflict && <span>⚠️</span>}
+                            <span>📞</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {assignedVehicles.length === 0 && item.vehicleText && (
+                    <div className="rounded-xl bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                      Excel: {item.vehicleText}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickingItemId(item.id);
+                      setPickerSearch('');
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-black text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                  >
+                    <span>🚢</span>
+                    <span>
+                      {assignedVehicles.length > 0
+                        ? 'Đổi / Thêm Phương Tiện'
+                        : 'Chọn Phương Tiện (Ưu tiên NN)'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Hàng 5: Ghi chú */}
+                <input
+                  type="text"
+                  value={item.note}
+                  onChange={(e) => updateItem(item.id, { note: e.target.value })}
+                  placeholder="Ghi chú điều tiết..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none"
+                />
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Bảng danh sách Desktop (>= md) */}
+      <div className="hidden md:block overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-100 text-[11px] font-black uppercase text-slate-600 border-b border-slate-200">
@@ -914,7 +1089,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     NN 16, 19, 21: ưu tiên để dành Tăng Bo lúa xe
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {filteredPickerVehicles.nnList.map((v) => {
                     const selected = pickingItem.vehicleIds.includes(v.id);
                     const cap = getEffectiveCapacityRange(v.capacityTons);
@@ -954,10 +1129,14 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                             {selected && <span className="text-xs">✅</span>}
                           </div>
                         </div>
-                        {(contact.captain || contact.phone) && (
+                        {contact.captain || contact.phone ? (
                           <div className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
-                            {contact.captain ? `${contact.captain} · ` : ''}
+                            {contact.captain ? `${contact.captain}${contact.phone ? ' · ' : ''}` : ''}
                             {contact.phone || ''}
+                          </div>
+                        ) : (
+                          <div className="mt-0.5 text-[10px] font-bold text-rose-600">
+                            Chưa có thuyền trưởng
                           </div>
                         )}
                         <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
@@ -991,7 +1170,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 <div className="mb-2 text-xs font-black uppercase text-sky-800">
                   🚢 Nhóm 2: Phương Tiện Ngoài ({filteredPickerVehicles.extList.length} PT)
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {filteredPickerVehicles.extList.map((v) => {
                     const selected = pickingItem.vehicleIds.includes(v.id);
                     const cap = getEffectiveCapacityRange(v.capacityTons);
@@ -1031,10 +1210,14 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                             {selected && <span className="text-xs">✅</span>}
                           </div>
                         </div>
-                        {(contact.captain || contact.phone) && (
+                        {contact.captain || contact.phone ? (
                           <div className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
-                            {contact.captain ? `${contact.captain} · ` : ''}
+                            {contact.captain ? `${contact.captain}${contact.phone ? ' · ' : ''}` : ''}
                             {contact.phone || ''}
+                          </div>
+                        ) : (
+                          <div className="mt-0.5 text-[10px] font-bold text-rose-600">
+                            Chưa có thuyền trưởng
                           </div>
                         )}
                         <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
@@ -1364,7 +1547,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 <div>
                   <div className="text-[11px] font-bold text-slate-500">Thuyền trưởng / Tài công</div>
                   <div className="text-sm font-black text-slate-900">
-                    {c.captain || 'Chưa cập nhật'}
+                    {c.captain || 'Chưa có thuyền trưởng'}
                   </div>
                 </div>
                 {c.owner && (
