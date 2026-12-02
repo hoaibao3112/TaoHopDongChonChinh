@@ -511,9 +511,8 @@ export default function RiceNhapNSXTMView() {
     });
   }, [currentEntries]);
 
-  // ─── Thống kê KPI ───────────────────────────────────────────────────────
-  const stats = useMemo(() => {
-    const list = currentEntries;
+  // ─── Thống kê KPI (hàm dùng chung cho Toàn bộ / Đội Đức / Đội Quý) ──────
+  const computeStats = (list: NSXTMEntry[]) => {
     let totalKg = 0;
     let totalTons = 0;
     let sayKg = 0;
@@ -540,6 +539,9 @@ export default function RiceNhapNSXTMView() {
       }
     });
 
+    const otherTons = Math.max(0, totalTons - sayTons - khoTons);
+    const otherMoney = Math.max(0, grandMoney - sayMoney - khoMoney);
+
     return {
       totalEntries: list.length,
       totalKg,
@@ -550,9 +552,15 @@ export default function RiceNhapNSXTMView() {
       khoKg,
       khoTons,
       khoMoney,
+      otherTons,
+      otherMoney,
       grandMoney,
     };
-  }, [currentEntries]);
+  };
+
+  const stats = useMemo(() => computeStats(currentEntries), [currentEntries]);
+  const ducStats = useMemo(() => computeStats(entriesDuc), [entriesDuc]);
+  const quyStats = useMemo(() => computeStats(entriesQuy), [entriesQuy]);
 
   // ─── Xử lý Gán Đội ──────────────────────────────────────────────────────
   // 1. Toggle 1 dòng đơn lẻ
@@ -1631,8 +1639,123 @@ export default function RiceNhapNSXTMView() {
             </div>
             <div className="mt-1 text-[11px] text-emerald-600 font-semibold">
               {viewMode === 'ALL'
-                ? `Đức: ${formatMoney(entriesDuc.reduce((s, e) => s + e.tongThanhTien, 0))} đ • Quý: ${formatMoney(entriesQuy.reduce((s, e) => s + e.tongThanhTien, 0))} đ`
+                ? `Đức: ${formatMoney(ducStats.grandMoney)} đ • Quý: ${formatMoney(quyStats.grandMoney)} đ`
                 : `Thực nhận lương Đội ${viewMode}`}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── Chi Tiết Từng Đội (Đức & Quý) ────────────────────────────────── */}
+      {monthEntries.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {/* Đội Anh Đức */}
+          <div
+            className={`rounded-2xl border p-4 shadow-sm transition-all ${
+              viewMode === 'ĐỨC'
+                ? 'border-blue-400 bg-blue-50/60 ring-2 ring-blue-500/20'
+                : 'border-blue-200/80 bg-white'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🔵</span>
+                <div>
+                  <div className="text-xs font-black uppercase tracking-wider text-blue-900">
+                    Chi Tiết Đội Anh Đức
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {ducStats.totalEntries} mẻ • {formatMoney(ducStats.totalTons)} tấn ({formatMoney(ducStats.totalKg)} kg)
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewMode(viewMode === 'ĐỨC' ? 'ALL' : 'ĐỨC')}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'ĐỨC'
+                    ? 'bg-blue-700 text-white shadow-xs'
+                    : 'bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100'
+                }`}
+              >
+                {viewMode === 'ĐỨC' ? '✓ Đang xem Đội Đức (Bấm về Chung)' : '🔍 Xem & Chỉnh Đội Đức'}
+              </button>
+            </div>
+            <div className="mt-3 flex items-baseline justify-between border-t border-blue-100 pt-2.5">
+              <div className="text-[11px] text-slate-600 space-y-0.5">
+                <div>
+                  Lúa tươi: <strong>{formatMoney(ducStats.sayTons)}T</strong> ({formatMoney(ducStats.sayMoney)} đ)
+                </div>
+                <div>
+                  Lúa khô: <strong>{formatMoney(ducStats.khoTons)}T</strong> ({formatMoney(ducStats.khoMoney)} đ)
+                  {ducStats.otherMoney > 0 && (
+                    <span>
+                      {' '}• Trấu/Khác: <strong>{formatMoney(ducStats.otherTons)}T</strong> ({formatMoney(ducStats.otherMoney)} đ)
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold uppercase text-blue-700">Tổng Tiền Đội Đức</div>
+                <div className="text-xl font-black text-blue-900">
+                  {formatMoney(ducStats.grandMoney)} <span className="text-xs font-bold">đ</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Đội Anh Quý */}
+          <div
+            className={`rounded-2xl border p-4 shadow-sm transition-all ${
+              viewMode === 'QUÝ'
+                ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-500/20'
+                : 'border-emerald-200/80 bg-white'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🟢</span>
+                <div>
+                  <div className="text-xs font-black uppercase tracking-wider text-emerald-900">
+                    Chi Tiết Đội Anh Quý
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {quyStats.totalEntries} mẻ • {formatMoney(quyStats.totalTons)} tấn ({formatMoney(quyStats.totalKg)} kg)
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewMode(viewMode === 'QUÝ' ? 'ALL' : 'QUÝ')}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'QUÝ'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                }`}
+              >
+                {viewMode === 'QUÝ' ? '✓ Đang xem Đội Quý (Bấm về Chung)' : '🔍 Xem & Chỉnh Đội Quý'}
+              </button>
+            </div>
+            <div className="mt-3 flex items-baseline justify-between border-t border-emerald-100 pt-2.5">
+              <div className="text-[11px] text-slate-600 space-y-0.5">
+                <div>
+                  Lúa tươi: <strong>{formatMoney(quyStats.sayTons)}T</strong> ({formatMoney(quyStats.sayMoney)} đ)
+                </div>
+                <div>
+                  Lúa khô: <strong>{formatMoney(quyStats.khoTons)}T</strong> ({formatMoney(quyStats.khoMoney)} đ)
+                  {quyStats.otherMoney > 0 && (
+                    <span>
+                      {' '}• Trấu/Khác: <strong>{formatMoney(quyStats.otherTons)}T</strong> ({formatMoney(quyStats.otherMoney)} đ)
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold uppercase text-emerald-700">Tổng Tiền Đội Quý</div>
+                <div className="text-xl font-black text-emerald-900">
+                  {formatMoney(quyStats.grandMoney)} <span className="text-xs font-bold">đ</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
