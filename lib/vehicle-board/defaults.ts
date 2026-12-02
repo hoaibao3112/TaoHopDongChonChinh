@@ -64,14 +64,38 @@ export function isVehicleOnLeave(item: Pick<VehicleItem, 'note'>): boolean {
   return LEAVE_NOTE_REGEX.test(note);
 }
 
+function extractNguyenNguyenNumber(
+  item: Pick<VehicleItem, 'group' | 'id' | 'codeNumber' | 'name'>
+): number | null {
+  if (item.group !== 'nguyen_nguyen') return null;
+  if (item.codeNumber) {
+    const n = parseInt(item.codeNumber, 10);
+    if (!Number.isNaN(n)) return n;
+  }
+  const idMatch = item.id.match(/^nn-(\d+)$/i);
+  if (idMatch) return parseInt(idMatch[1], 10);
+  const nameMatch = item.name.match(/(\d+)\s*$/);
+  if (nameMatch) return parseInt(nameMatch[1], 10);
+  return null;
+}
+
 /**
  * Đẩy phương tiện sẵn sàng lên trên, phương tiện đang nghỉ/bảo trì xuống cuối nhóm.
+ * Riêng đội Nguyên Nguyên luôn tự động sắp theo số thứ tự từ thấp đến cao (1, 2, 3... -> 25)
+ * bất kể kéo thả vào vị trí nào trong cột.
  */
 export function sortVehiclesWithLeaveLast(items: VehicleItem[]): VehicleItem[] {
   return [...items].sort((a, b) => {
     const aLeave = isVehicleOnLeave(a) ? 1 : 0;
     const bLeave = isVehicleOnLeave(b) ? 1 : 0;
     if (aLeave !== bLeave) return aLeave - bLeave;
+
+    const aNum = extractNguyenNguyenNumber(a);
+    const bNum = extractNguyenNguyenNumber(b);
+    if (aNum !== null && bNum !== null && aNum !== bNum) {
+      return aNum - bNum;
+    }
+
     return a.order - b.order;
   });
 }
