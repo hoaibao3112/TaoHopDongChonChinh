@@ -32,7 +32,7 @@ function formatShortVN(dateStr: string): string {
 }
 
 const FAR_KEYWORDS = [
-  'kien giang', 'go quao', 'giong rieng', 'vinh thuan', 'u minh', 'rach gia', 'hon dat', 'giang thanh', 'ha tien', 'tan hiep',
+  'kien giang', 'go quao', 'giong rieng', 'ngoc chuc', 'vinh thuan', 'u minh', 'rach gia', 'hon dat', 'giang thanh', 'ha tien', 'tan hiep',
   'bac lieu', 'phuoc long', 'hong dan', 'gia rai', 'dong hai',
   'ca mau', 'thoi binh', 'tran van thoi', 'nam can',
   'soc trang', 'my tu', 'nga nam', 'thanh tri', 'ke sach', 'long phu', 'tran de', 'vinh chau',
