@@ -1571,8 +1571,6 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 {zaloUrl && (
                   <a
                     href={zaloUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-black text-white hover:bg-blue-700"
                   >
                     <span>💬</span>
@@ -1599,11 +1597,15 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 )}
               </div>
 
+              {c.phone && (
+                <p className="text-[11px] text-slate-500">
+                  💡 Nếu Zalo báo <em>&quot;Trang không tìm thấy&quot;</em> (do mở web bên trong app Zalo hoặc chủ SĐT tắt tìm kiếm), hãy bấm <strong>Copy SĐT</strong> rồi dán vào ô tìm kiếm trong app Zalo, hoặc mở web bằng Safari/Chrome.
+                </p>
+              )}
+
               {ownerZaloUrl && (
                 <a
                   href={ownerZaloUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
                 >
                   <span>💬</span>
