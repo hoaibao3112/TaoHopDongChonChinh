@@ -14,8 +14,12 @@ import {
 import {
   createDefaultVehicleBoardState,
   getEffectiveCapacityRange,
-  isVehicleOnLeave,
+  sanitizeBoardState,
 } from '@/lib/vehicle-board/defaults';
+import {
+  VehicleDispatchAvailability,
+  evaluateVehicleDispatchAvailability,
+} from '@/lib/vehicle-board/availability';
 import { buildZaloUrl, getVehicleContact } from '@/lib/vehicle-board/contacts';
 import {
   DispatchLeadTimeInfo,
@@ -68,6 +72,14 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
   // Modals
   const [pickingItemId, setPickingItemId] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
+  const [showOnlyAvailableInPicker, setShowOnlyAvailableInPicker] = useState(false);
+  const [boardRefreshing, setBoardRefreshing] = useState(false);
+  const [boardUpdatedAt, setBoardUpdatedAt] = useState<string | null>(null);
+  const [isSyncingToWaitCol, setIsSyncingToWaitCol] = useState(false);
+  const [pickerFeedback, setPickerFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [contactModal, setContactModal] = useState<{
     vehicle: VehicleItem;
     contract?: ContractScheduleItem;
@@ -125,6 +137,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
         if (boardRes?.success && boardRes.data?.vehicles) {
           const board = boardRes.data as VehicleBoardState;
           setVehicles(sortVehiclesWithNNPriority(board.vehicles));
+          setBoardUpdatedAt(board.updatedAt || null);
         }
       })
       .catch((err) => {
@@ -449,6 +462,35 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     }
   };
 
+  const refreshVehicleBoardStatus = async (): Promise<VehicleItem[] | null> => {
+    setBoardRefreshing(true);
+    try {
+      const res = await fetch(`/api/vehicle-board?date=${selectedDate}`, { cache: 'no-store' });
+      const data = (await res.json()) as {
+        success?: boolean;
+        data?: VehicleBoardState;
+      };
+      if (res.ok && data?.success && data.data?.vehicles) {
+        const sorted = sortVehiclesWithNNPriority(data.data.vehicles);
+        setVehicles(sorted);
+        setBoardUpdatedAt(data.data.updatedAt || new Date().toISOString());
+        return sorted;
+      }
+    } catch {
+      // Giữ danh sách hiện có nếu mất mạng tạm thời
+    } finally {
+      setBoardRefreshing(false);
+    }
+    return null;
+  };
+
+  const openVehiclePicker = (itemId: string) => {
+    setPickingItemId(itemId);
+    setPickerSearch('');
+    setPickerFeedback(null);
+    void refreshVehicleBoardStatus();
+  };
+
   const pickingItem = useMemo(
     () => items.find((x) => x.id === pickingItemId) || null,
     [items, pickingItemId]
@@ -459,25 +501,90 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     return getVehicleConflictsOnDate(pickingItem.expectedDate, pickingItem.id);
   }, [pickingItem, items]);
 
+  const pickerAvailabilityMap = useMemo(() => {
+    const map = new Map<string, VehicleDispatchAvailability>();
+    if (!pickingItem) return map;
+    for (const v of vehicles) {
+      map.set(v.id, evaluateVehicleDispatchAvailability(v, pickingItem.supplier));
+    }
+    return map;
+  }, [vehicles, pickingItem]);
+
+  const pickerStats = useMemo(() => {
+    let totalNN = 0;
+    let readyNN = 0;
+    let totalExt = 0;
+    let readyExt = 0;
+    for (const v of vehicles) {
+      const avail = pickerAvailabilityMap.get(v.id);
+      const ready = avail ? avail.selectable : true;
+      if (v.group === 'nguyen_nguyen') {
+        totalNN++;
+        if (ready) readyNN++;
+      } else {
+        totalExt++;
+        if (ready) readyExt++;
+      }
+    }
+    return { totalNN, readyNN, totalExt, readyExt };
+  }, [vehicles, pickerAvailabilityMap]);
+
   const filteredPickerVehicles = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();
-    const list = q
-      ? vehicles.filter(
-          (v) =>
-            v.name.toLowerCase().includes(q) ||
-            (v.codeNumber || '').toLowerCase().includes(q) ||
-            (v.regNumber || '').toLowerCase().includes(q)
-        )
-      : vehicles;
-    return {
-      nnList: list.filter((v) => v.group === 'nguyen_nguyen'),
-      extList: list.filter((v) => v.group === 'external'),
+    const list = vehicles.filter((v) => {
+      if (q) {
+        const matchesSearch =
+          v.name.toLowerCase().includes(q) ||
+          (v.codeNumber || '').toLowerCase().includes(q) ||
+          (v.regNumber || '').toLowerCase().includes(q);
+        if (!matchesSearch) return false;
+      }
+      if (showOnlyAvailableInPicker && pickingItem) {
+        const selected = pickingItem.vehicleIds.includes(v.id);
+        const avail = pickerAvailabilityMap.get(v.id);
+        if (!selected && avail && !avail.selectable) return false;
+      }
+      return true;
+    });
+
+    const sortAvailableFirst = (arr: VehicleItem[]) => {
+      if (!pickingItem) return arr;
+      return [...arr].sort((a, b) => {
+        const aSelected = pickingItem.vehicleIds.includes(a.id) ? 0 : 1;
+        const bSelected = pickingItem.vehicleIds.includes(b.id) ? 0 : 1;
+        if (aSelected !== bSelected) return aSelected - bSelected;
+        const aReady = pickerAvailabilityMap.get(a.id)?.selectable ? 0 : 1;
+        const bReady = pickerAvailabilityMap.get(b.id)?.selectable ? 0 : 1;
+        return aReady - bReady;
+      });
     };
-  }, [vehicles, pickerSearch]);
+
+    return {
+      nnList: sortAvailableFirst(list.filter((v) => v.group === 'nguyen_nguyen')),
+      extList: sortAvailableFirst(list.filter((v) => v.group === 'external')),
+    };
+  }, [vehicles, pickerSearch, showOnlyAvailableInPicker, pickingItem, pickerAvailabilityMap]);
 
   const toggleVehicleForPickingItem = (vehicleId: string) => {
     if (!pickingItem) return;
     const exists = pickingItem.vehicleIds.includes(vehicleId);
+    if (!exists) {
+      const targetVehicle = vehicleMap.get(vehicleId);
+      const avail =
+        pickerAvailabilityMap.get(vehicleId) ||
+        (targetVehicle
+          ? evaluateVehicleDispatchAvailability(targetVehicle, pickingItem.supplier)
+          : null);
+      if (avail && !avail.selectable) {
+        setPickerFeedback({
+          type: 'error',
+          text: `Không thể chọn ${targetVehicle?.name || 'phương tiện'}: ${avail.reason}.`,
+        });
+        return;
+      }
+    }
+
+    setPickerFeedback(null);
     const nextIds = exists
       ? pickingItem.vehicleIds.filter((id) => id !== vehicleId)
       : [...pickingItem.vehicleIds, vehicleId];
@@ -485,10 +592,210 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     updateItem(pickingItem.id, { vehicleIds: nextIds }, true);
   };
 
+  const eligibleForWaitCount = useMemo(() => {
+    if (!pickingItem) return 0;
+    return pickingItem.vehicleIds.filter((id) => {
+      const v = vehicleMap.get(id);
+      if (!v) return false;
+      return (
+        v.columnId === 'pt_trong' ||
+        (v.columnId === 'pt_nhan_lua_kho' && Boolean(v.jobInfo?.nhapKhoXong))
+      );
+    }).length;
+  }, [pickingItem, vehicleMap]);
+
+  const handleSyncAssignedToWaitColumn = async () => {
+    if (!pickingItem || pickingItem.vehicleIds.length === 0) return;
+    setIsSyncingToWaitCol(true);
+    setPickerFeedback(null);
+    try {
+      const latestRes = await fetch(`/api/vehicle-board?date=${selectedDate}`, {
+        cache: 'no-store',
+      });
+      const latestData = (await latestRes.json()) as {
+        success?: boolean;
+        error?: string;
+        data?: VehicleBoardState;
+      };
+      if (!latestRes.ok || !latestData.success || !latestData.data?.vehicles) {
+        throw new Error(latestData.error || 'Không thể tải trạng thái Điều Phối PT mới nhất');
+      }
+
+      const selectedSet = new Set(pickingItem.vehicleIds);
+      let movedNames: string[] = [];
+      const nextVehicles = latestData.data.vehicles.map((v) => {
+        if (!selectedSet.has(v.id)) return v;
+        const canMoveToWait =
+          v.columnId === 'pt_trong' ||
+          (v.columnId === 'pt_nhan_lua_kho' && Boolean(v.jobInfo?.nhapKhoXong));
+        if (!canMoveToWait) return v;
+        movedNames.push(v.name);
+        return {
+          ...v,
+          columnId: 'pt_cho' as const,
+          jobInfo: {
+            khachHangs: [pickingItem.supplier],
+            ...(pickingItem.contractNo ? { ghiChu: `HĐ ${pickingItem.contractNo}` } : {}),
+          },
+        };
+      });
+
+      if (movedNames.length === 0) {
+        setPickerFeedback({
+          type: 'error',
+          text: 'Các PT đã chọn không ở trạng thái Trống / Lúa khô đã xong (hoặc đã ở cột PT Chờ rồi).',
+        });
+        return;
+      }
+
+      const cleanState = sanitizeBoardState({
+        ...latestData.data,
+        vehicles: nextVehicles,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const saveRes = await fetch('/api/vehicle-board', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: selectedDate, state: cleanState }),
+      });
+      const saveData = (await saveRes.json()) as {
+        success?: boolean;
+        error?: string;
+        data?: VehicleBoardState;
+      };
+      if (!saveRes.ok || !saveData.success) {
+        throw new Error(saveData.error || 'Lỗi cập nhật cột PT Chờ');
+      }
+
+      const savedVehicles = saveData.data?.vehicles || cleanState.vehicles;
+      setVehicles(sortVehiclesWithNNPriority(savedVehicles));
+      setBoardUpdatedAt(saveData.data?.updatedAt || cleanState.updatedAt);
+      setPickerFeedback({
+        type: 'success',
+        text: `✅ Đã chuyển ${movedNames.join(', ')} vào cột PT Chờ (${pickingItem.supplier}) ngày ${formatDateVN(selectedDate)}.`,
+      });
+    } catch (err) {
+      setPickerFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Lỗi đồng bộ sang PT Chờ',
+      });
+    } finally {
+      setIsSyncingToWaitCol(false);
+    }
+  };
+
   const countForPushDate = useMemo(
     () => items.filter((i) => i.expectedDate === pushDate && !isCompletedContract(i)).length,
     [items, pushDate]
   );
+
+  const renderPickerVehicleCard = (v: VehicleItem) => {
+    if (!pickingItem) return null;
+    const selected = pickingItem.vehicleIds.includes(v.id);
+    const avail =
+      pickerAvailabilityMap.get(v.id) ||
+      evaluateVehicleDispatchAvailability(v, pickingItem.supplier);
+    const locked = !selected && !avail.selectable;
+    const cap = getEffectiveCapacityRange(v.capacityTons);
+    const isTB = v.group === 'nguyen_nguyen' && isDefaultTangBoVehicle(v);
+    const conflictList = pickerConflicts.get(v.id);
+    const contact = getVehicleContact(v);
+
+    const badgeStyle =
+      avail.statusKind === 'available'
+        ? 'bg-emerald-100 text-emerald-800'
+        : avail.statusKind === 'kho_done'
+        ? 'bg-teal-100 text-teal-900'
+        : avail.statusKind === 'waiting_same_supplier'
+        ? 'bg-amber-100 text-amber-900'
+        : 'bg-rose-100 text-rose-800';
+
+    const cardBorderStyle = selected
+      ? v.group === 'nguyen_nguyen'
+        ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20 cursor-pointer'
+        : 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20 cursor-pointer'
+      : locked
+      ? 'border-slate-200 bg-slate-50/90 opacity-60 cursor-not-allowed'
+      : v.group === 'nguyen_nguyen'
+      ? 'border-slate-200 bg-white hover:border-emerald-300 cursor-pointer'
+      : 'border-slate-200 bg-white hover:border-sky-300 cursor-pointer';
+
+    return (
+      <div
+        key={v.id}
+        role="button"
+        tabIndex={locked ? -1 : 0}
+        aria-disabled={locked}
+        onClick={() => {
+          if (!locked) toggleVehicleForPickingItem(v.id);
+        }}
+        onKeyDown={(e) => {
+          if (!locked && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            toggleVehicleForPickingItem(v.id);
+          }
+        }}
+        title={locked ? avail.reason : avail.reason}
+        className={`rounded-2xl border p-2.5 text-left transition-all ${cardBorderStyle}`}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-xs font-black text-slate-900 truncate">
+            {locked ? '🔒 ' : ''}
+            {v.name}
+            {v.group === 'external' && v.codeNumber ? ` (${v.codeNumber})` : ''}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setContactModal({ vehicle: v, contract: pickingItem });
+              }}
+              title="Xem SĐT / Mở Zalo"
+              className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+            >
+              📞 Zalo
+            </button>
+            {selected && <span className="text-xs">✅</span>}
+          </div>
+        </div>
+        {contact.captain || contact.phone ? (
+          <div className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
+            {contact.captain ? `${contact.captain}${contact.phone ? ' · ' : ''}` : ''}
+            {contact.phone || ''}
+          </div>
+        ) : (
+          <div className="mt-0.5 text-[10px] font-bold text-rose-600">
+            Chưa có thuyền trưởng
+          </div>
+        )}
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
+            Chở {cap.minTons}–{cap.maxTons}T
+          </span>
+          <span className={`rounded px-1.5 py-0.5 font-bold ${badgeStyle}`}>
+            {avail.shortBadge}
+          </span>
+          {isTB && (
+            <span className="rounded bg-teal-100 px-1.5 py-0.5 font-black text-teal-800">
+              Để dành Tăng Bo xe
+            </span>
+          )}
+          {conflictList && (
+            <span className="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-800">
+              Trùng ngày ({conflictList.length})
+            </span>
+          )}
+        </div>
+        {locked && (
+          <div className="mt-1 truncate text-[10px] font-semibold text-rose-700">
+            {avail.reason}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -849,14 +1156,17 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     <div className="flex flex-wrap gap-1.5">
                       {assignedVehicles.map((v) => {
                         const hasConflict = conflicts.has(v.id);
+                        const avail = evaluateVehicleDispatchAvailability(v, item.supplier);
+                        const boardWarn = !avail.selectable;
                         const isTB = isDefaultTangBoVehicle(v);
                         return (
                           <button
                             key={v.id}
                             type="button"
                             onClick={() => setContactModal({ vehicle: v, contract: item })}
+                            title={boardWarn ? `Điều phối PT: ${avail.reason}` : undefined}
                             className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-black border cursor-pointer ${
-                              hasConflict
+                              hasConflict || boardWarn
                                 ? 'bg-rose-50 border-rose-300 text-rose-800'
                                 : v.group === 'nguyen_nguyen'
                                   ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
@@ -865,7 +1175,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                           >
                             <span>{v.name}</span>
                             {isTB && <span>⭐</span>}
-                            {hasConflict && <span>⚠️</span>}
+                            {(hasConflict || boardWarn) && <span>⚠️</span>}
                             <span>📞</span>
                           </button>
                         );
@@ -879,10 +1189,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                   )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setPickingItemId(item.id);
-                      setPickerSearch('');
-                    }}
+                    onClick={() => openVehiclePicker(item.id)}
                     className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-black text-indigo-800 hover:bg-indigo-100 cursor-pointer"
                   >
                     <span>🚢</span>
@@ -1046,6 +1353,8 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                         <div className="flex flex-wrap gap-1">
                           {assignedVehicles.map((v) => {
                             const hasConflict = conflicts.has(v.id);
+                            const avail = evaluateVehicleDispatchAvailability(v, item.supplier);
+                            const boardWarn = !avail.selectable;
                             const isTB = isDefaultTangBoVehicle(v);
                             const contact = getVehicleContact(v);
                             return (
@@ -1056,10 +1365,12 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                                 title={
                                   hasConflict
                                     ? `Trùng lịch với: ${conflicts.get(v.id)?.join(', ')} (Bấm để xem SĐT / Zalo)`
+                                    : boardWarn
+                                    ? `Trạng thái Điều phối PT: ${avail.reason} (Bấm để xem SĐT / Zalo)`
                                     : `${v.name}${contact.phone ? ` · ${contact.phone}` : ''} (Bấm để mở Zalo)`
                                 }
                                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-black border cursor-pointer transition-opacity hover:opacity-85 ${
-                                  hasConflict
+                                  hasConflict || boardWarn
                                     ? 'bg-rose-50 border-rose-300 text-rose-800'
                                     : v.group === 'nguyen_nguyen'
                                       ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
@@ -1068,7 +1379,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                               >
                                 <span>{v.name}</span>
                                 {isTB && <span title="Để dành Tăng Bo xe (16,19,21)">⭐</span>}
-                                {hasConflict && <span>⚠️</span>}
+                                {(hasConflict || boardWarn) && <span>⚠️</span>}
                                 <span className="text-[10px] opacity-70">📞</span>
                               </button>
                             );
@@ -1081,10 +1392,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            setPickingItemId(item.id);
-                            setPickerSearch('');
-                          }}
+                          onClick={() => openVehiclePicker(item.id)}
                           className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
                         >
                           <span>🚢</span>
@@ -1131,11 +1439,11 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
         </div>
       </div>
 
-      {/* MODAL CHỌN PHƯƠNG TIỆN (ƯU TIÊN 25 PT NGUYÊN NGUYÊN + 19 PT NGOÀI) */}
+      {/* MODAL CHỌN PHƯƠNG TIỆN (KẾT NỐI TRẠNG THÁI TỪ ĐIỀU PHỐI PT) */}
       {pickingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-3xl bg-white shadow-2xl flex flex-col">
-            <div className="border-b border-slate-200 px-5 py-4 flex items-center justify-between">
+            <div className="border-b border-slate-200 px-5 py-4 flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-black text-slate-900">
                   Chọn Phương Tiện — {pickingItem.supplier} ({pickingItem.contractNo || 'HĐ'})
@@ -1146,30 +1454,76 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     {((pickingItem.remainingKg > 0 ? pickingItem.remainingKg : pickingItem.quantityKg) / 1000).toFixed(1)} tấn
                   </strong>
                 </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+                  <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800">
+                    🔄 Điều Phối PT ngày {formatDateVN(selectedDate)}
+                    {boardUpdatedAt ? '' : ' (mặc định)'}
+                  </span>
+                  <span className="text-slate-500">
+                    Sẵn sàng: <strong className="text-emerald-700">{pickerStats.readyNN}/{pickerStats.totalNN} NN</strong> ·{' '}
+                    <strong className="text-sky-700">{pickerStats.readyExt}/{pickerStats.totalExt} Ngoài</strong>
+                  </span>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setPickingItemId(null)}
-                className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
-              >
-                Đóng
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void refreshVehicleBoardStatus()}
+                  disabled={boardRefreshing}
+                  className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+                  title="Tải lại trạng thái rảnh/bận mới nhất từ bên Điều Phối PT"
+                >
+                  {boardRefreshing ? '⏳ Đang đồng bộ...' : '🔄 Làm mới Điều Phối'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickingItemId(null)}
+                  className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
             </div>
 
-            <div className="p-4 border-b border-slate-100 bg-slate-50">
-              <input
-                type="text"
-                value={pickerSearch}
-                onChange={(e) => setPickerSearch(e.target.value)}
-                placeholder="Tìm nhanh tên tàu/ghe hoặc số hiệu (vd: 16, 19, 21, ĐÔ 49, SALAN...)"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-900 focus:border-indigo-400 focus:outline-none"
-              />
+            <div className="p-4 border-b border-slate-100 bg-slate-50 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  type="text"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="Tìm nhanh tên tàu/ghe hoặc số hiệu (vd: 16, 19, 21, ĐÔ 49, SALAN...)"
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-900 focus:border-indigo-400 focus:outline-none"
+                />
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showOnlyAvailableInPicker}
+                    onChange={(e) => setShowOnlyAvailableInPicker(e.target.checked)}
+                    className="accent-emerald-600"
+                  />
+                  <span>Chỉ hiện PT sẵn sàng</span>
+                </label>
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Chỉ chọn được <strong>PT Trống</strong>, <strong>Lúa khô đã nhập xong</strong> hoặc <strong>PT Chờ đúng nhóm {pickingItem.supplier}</strong>. Các tàu đang bận hoặc đang chờ nhóm khác được tự động khóa.
+              </p>
+              {pickerFeedback && (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                    pickerFeedback.type === 'success'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      : 'border-rose-300 bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  {pickerFeedback.text}
+                </div>
+              )}
             </div>
 
-            <div className="overflow-y-auto p-4 space-y-5">
+            <div className="overflow-y-auto p-4 space-y-5 flex-1">
               {/* Nhóm 1: 25 PT Nguyên Nguyên (Luôn ưu tiên) */}
               <div>
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                   <span className="text-xs font-black uppercase text-emerald-800">
                     ⭐ Ưu Tiên 1: Đội Tàu Nguyên Nguyên ({filteredPickerVehicles.nnList.length} PT)
                   </span>
@@ -1177,80 +1531,15 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     NN 16, 19, 21: ưu tiên để dành Tăng Bo lúa xe
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {filteredPickerVehicles.nnList.map((v) => {
-                    const selected = pickingItem.vehicleIds.includes(v.id);
-                    const cap = getEffectiveCapacityRange(v.capacityTons);
-                    const isTB = isDefaultTangBoVehicle(v);
-                    const leave = isVehicleOnLeave(v);
-                    const conflictList = pickerConflicts.get(v.id);
-                    const contact = getVehicleContact(v);
-                    return (
-                      <div
-                        key={v.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => toggleVehicleForPickingItem(v.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') toggleVehicleForPickingItem(v.id);
-                        }}
-                        className={`rounded-2xl border p-2.5 text-left transition-all cursor-pointer ${
-                          selected
-                            ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20'
-                            : 'border-slate-200 bg-white hover:border-emerald-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-black text-slate-900">{v.name}</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setContactModal({ vehicle: v, contract: pickingItem });
-                              }}
-                              title="Xem SĐT / Mở Zalo"
-                              className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
-                            >
-                              📞 Zalo
-                            </button>
-                            {selected && <span className="text-xs">✅</span>}
-                          </div>
-                        </div>
-                        {contact.captain || contact.phone ? (
-                          <div className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
-                            {contact.captain ? `${contact.captain}${contact.phone ? ' · ' : ''}` : ''}
-                            {contact.phone || ''}
-                          </div>
-                        ) : (
-                          <div className="mt-0.5 text-[10px] font-bold text-rose-600">
-                            Chưa có thuyền trưởng
-                          </div>
-                        )}
-                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
-                            Chở {cap.minTons}–{cap.maxTons}T
-                          </span>
-                          {isTB && (
-                            <span className="rounded bg-teal-100 px-1.5 py-0.5 font-black text-teal-800">
-                              Để dành Tăng Bo xe
-                            </span>
-                          )}
-                          {leave && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-800">
-                              Nghỉ/Bảo trì
-                            </span>
-                          )}
-                          {conflictList && (
-                            <span className="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-800">
-                              Trùng ngày ({conflictList.length})
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                {filteredPickerVehicles.nnList.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                    Không có phương tiện Nguyên Nguyên phù hợp bộ lọc.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {filteredPickerVehicles.nnList.map(renderPickerVehicleCard)}
+                  </div>
+                )}
               </div>
 
               {/* Nhóm 2: PT Ngoài */}
@@ -1258,72 +1547,36 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 <div className="mb-2 text-xs font-black uppercase text-sky-800">
                   🚢 Nhóm 2: Phương Tiện Ngoài ({filteredPickerVehicles.extList.length} PT)
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {filteredPickerVehicles.extList.map((v) => {
-                    const selected = pickingItem.vehicleIds.includes(v.id);
-                    const cap = getEffectiveCapacityRange(v.capacityTons);
-                    const conflictList = pickerConflicts.get(v.id);
-                    const contact = getVehicleContact(v);
-                    return (
-                      <div
-                        key={v.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => toggleVehicleForPickingItem(v.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') toggleVehicleForPickingItem(v.id);
-                        }}
-                        className={`rounded-2xl border p-2.5 text-left transition-all cursor-pointer ${
-                          selected
-                            ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
-                            : 'border-slate-200 bg-white hover:border-sky-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-black text-slate-900">
-                            {v.name} {v.codeNumber ? `(${v.codeNumber})` : ''}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setContactModal({ vehicle: v, contract: pickingItem });
-                              }}
-                              title="Xem SĐT / Mở Zalo"
-                              className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
-                            >
-                              📞 Zalo
-                            </button>
-                            {selected && <span className="text-xs">✅</span>}
-                          </div>
-                        </div>
-                        {contact.captain || contact.phone ? (
-                          <div className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
-                            {contact.captain ? `${contact.captain}${contact.phone ? ' · ' : ''}` : ''}
-                            {contact.phone || ''}
-                          </div>
-                        ) : (
-                          <div className="mt-0.5 text-[10px] font-bold text-rose-600">
-                            Chưa có thuyền trưởng
-                          </div>
-                        )}
-                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
-                            Chở {cap.minTons}–{cap.maxTons}T
-                          </span>
-                          {conflictList && (
-                            <span className="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-800">
-                              Trùng ngày ({conflictList.length})
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                {filteredPickerVehicles.extList.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                    Không có phương tiện ngoài phù hợp bộ lọc.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {filteredPickerVehicles.extList.map(renderPickerVehicleCard)}
+                  </div>
+                )}
               </div>
             </div>
+
+            {pickingItem.vehicleIds.length > 0 && (
+              <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-700">
+                  Đã chọn <strong>{pickingItem.vehicleIds.length}</strong> PT cho {pickingItem.supplier}
+                </div>
+                <button
+                  type="button"
+                  disabled={isSyncingToWaitCol || eligibleForWaitCount === 0}
+                  onClick={() => void handleSyncAssignedToWaitColumn()}
+                  title="Chuyển các phương tiện Trống / Lúa khô đã xong vừa chọn sang cột PT Chờ bên Điều Phối PT"
+                  className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-black text-white shadow-2xs hover:bg-amber-600 disabled:opacity-45 cursor-pointer"
+                >
+                  {isSyncingToWaitCol
+                    ? 'Đang cập nhật PT Chờ...'
+                    : `📌 Đưa vào cột PT Chờ (${eligibleForWaitCount} PT)`}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

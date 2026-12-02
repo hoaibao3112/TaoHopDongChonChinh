@@ -279,12 +279,14 @@ export function sanitizeBoardState(raw: Partial<VehicleBoardState> | null | unde
           ? rawJi.khoiLuongTan
           : undefined;
       const ghiChu = typeof rawJi.ghiChu === 'string' && rawJi.ghiChu.trim() ? rawJi.ghiChu.trim() : undefined;
-      if (khs.length > 0 || loaiLua || khoiLuongTan !== undefined || ghiChu) {
+      const nhapKhoXong = colId === 'pt_nhan_lua_kho' && rawJi.nhapKhoXong === true ? true : undefined;
+      if (khs.length > 0 || loaiLua || khoiLuongTan !== undefined || ghiChu || nhapKhoXong) {
         sanitizedJobInfo = {
           ...(khs.length > 0 ? { khachHangs: khs } : {}),
           ...(loaiLua && (colId === 'pt_nhan_lua_tuoi' || colId === 'pt_nhan_lua_kho') ? { loaiLua } : {}),
           ...(khoiLuongTan !== undefined ? { khoiLuongTan } : {}),
           ...(ghiChu ? { ghiChu } : {}),
+          ...(nhapKhoXong ? { nhapKhoXong } : {}),
         };
       }
     }

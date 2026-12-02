@@ -93,6 +93,7 @@ export default function VehicleBoardView() {
   const [editJobLoaiLua, setEditJobLoaiLua] = useState<'tuoi' | 'kho'>('tuoi');
   const [editJobKhoiLuong, setEditJobKhoiLuong] = useState('');
   const [editJobGhiChu, setEditJobGhiChu] = useState('');
+  const [editJobNhapKhoXong, setEditJobNhapKhoXong] = useState(false);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -209,6 +210,35 @@ export default function VehicleBoardView() {
     });
   };
 
+  /**
+   * Đánh dấu nhanh phương tiện đang nhận lúa khô đã nhập xong / chưa xong
+   */
+  const toggleNhapKhoXong = (item: VehicleItem) => {
+    if (item.columnId !== 'pt_nhan_lua_kho') return;
+    const nextFlag = !item.jobInfo?.nhapKhoXong;
+    const nextVehicles = board.vehicles.map((v) => {
+      if (v.id !== item.id) return v;
+      const nextJi = {
+        ...(v.jobInfo || {}),
+        ...(nextFlag ? { nhapKhoXong: true } : {}),
+      };
+      if (!nextFlag) {
+        delete nextJi.nhapKhoXong;
+      }
+      return {
+        ...v,
+        jobInfo: Object.keys(nextJi).length > 0 ? nextJi : undefined,
+      };
+    });
+    persistBoard(
+      {
+        vehicles: nextVehicles,
+        updatedAt: new Date().toISOString(),
+      },
+      true
+    );
+  };
+
   const handleAddExternalVehicle = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = normalizeVehicleName(newExtName);
@@ -262,6 +292,7 @@ export default function VehicleBoardView() {
     setEditJobLoaiLua(ji?.loaiLua || (item.columnId === 'pt_nhan_lua_kho' ? 'kho' : 'tuoi'));
     setEditJobKhoiLuong(ji?.khoiLuongTan != null ? String(ji.khoiLuongTan) : '');
     setEditJobGhiChu(ji?.ghiChu || '');
+    setEditJobNhapKhoXong(Boolean(item.columnId === 'pt_nhan_lua_kho' && ji?.nhapKhoXong));
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
@@ -295,12 +326,14 @@ export default function VehicleBoardView() {
       const cleanKhs = editJobKhachHangs.map((s) => s.trim()).filter(Boolean);
       const khoiLuong = parseFloat(editJobKhoiLuong);
       const ghiChu = editJobGhiChu.trim();
-      if (cleanKhs.length > 0 || !isNaN(khoiLuong) || ghiChu) {
+      const nhapKhoXong = colId === 'pt_nhan_lua_kho' && editJobNhapKhoXong;
+      if (cleanKhs.length > 0 || !isNaN(khoiLuong) || ghiChu || nhapKhoXong) {
         jobInfo = {
           ...(cleanKhs.length > 0 ? { khachHangs: cleanKhs } : {}),
           ...((colId === 'pt_nhan_lua_tuoi' || colId === 'pt_nhan_lua_kho') ? { loaiLua: editJobLoaiLua } : {}),
           ...(!isNaN(khoiLuong) && khoiLuong > 0 ? { khoiLuongTan: khoiLuong } : {}),
           ...(ghiChu ? { ghiChu } : {}),
+          ...(nhapKhoXong ? { nhapKhoXong: true } : {}),
         };
       }
     }
@@ -523,6 +556,23 @@ export default function VehicleBoardView() {
               </div>
             );
           })()}
+          {colId === 'pt_nhan_lua_kho' && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleNhapKhoXong(item);
+              }}
+              className={`mt-1.5 inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                item.jobInfo?.nhapKhoXong
+                  ? 'border-emerald-400 bg-emerald-100 text-emerald-900 hover:bg-emerald-200'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+              title="Đánh dấu đã nhập lúa khô xong để Lịch Nhận Hợp Đồng có thể điều chuyến mới"
+            >
+              {item.jobInfo?.nhapKhoXong ? '✅ Đã nhập xong (Điều được)' : '☐ Đánh dấu đã nhập xong'}
+            </button>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover:opacity-100">
@@ -1115,6 +1165,18 @@ export default function VehicleBoardView() {
                         ))}
                       </div>
                     </div>
+                  )}
+
+                  {editingItem.columnId === 'pt_nhan_lua_kho' && (
+                    <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editJobNhapKhoXong}
+                        onChange={(e) => setEditJobNhapKhoXong(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                      <span>✅ Đã nhập lúa khô xong (mở khóa cho Lịch Nhận Hợp Đồng điều chuyến mới)</span>
+                    </label>
                   )}
 
                   {/* Khối lượng */}

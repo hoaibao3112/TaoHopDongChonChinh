@@ -987,12 +987,16 @@ export default function DailyIntakePlanView({
                       className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${
                         v.columnId === 'pt_trong'
                           ? 'bg-emerald-100 text-emerald-800'
+                          : v.columnId === 'pt_nhan_lua_kho' && v.jobInfo?.nhapKhoXong
+                          ? 'bg-teal-100 text-teal-800'
                           : v.columnId === 'pt_cho'
                           ? 'bg-amber-100 text-amber-800'
                           : 'bg-slate-100 text-slate-600'
                       }`}
                     >
-                      {colLabel}
+                      {v.columnId === 'pt_nhan_lua_kho' && v.jobInfo?.nhapKhoXong
+                        ? '✅ Lúa Khô (Đã xong)'
+                        : colLabel}
                     </span>
                   </button>
                 );

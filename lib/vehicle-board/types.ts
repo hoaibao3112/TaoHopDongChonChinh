@@ -21,6 +21,7 @@ export interface VehicleJobInfo {
   loaiLua?: 'tuoi' | 'kho';    // Chỉ dùng cho cột nhận lúa
   khoiLuongTan?: number;        // Khối lượng (tấn)
   ghiChu?: string;              // Ghi chú thêm
+  nhapKhoXong?: boolean;        // Đánh dấu đã nhập lúa khô xong (cho phép điều chuyến mới)
 }
 
 export interface VehicleItem {
