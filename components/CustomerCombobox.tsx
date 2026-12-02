@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   MASTER_CUSTOMERS,
   TOP_POPULAR_SUPPLIERS,
+  mergeUniqueCustomers,
   searchMasterCustomers,
   normalizeCustomerName,
   MasterCustomer,
@@ -98,9 +99,9 @@ export default function CustomerCombobox({
     }
   }, [feedbackMsg]);
 
-  // Danh mục tất cả khách hàng
+  // Danh mục tất cả khách hàng (loại trùng tên giữa DB và Master)
   const allCustomers = useMemo(() => {
-    return [...customCustomers, ...MASTER_CUSTOMERS];
+    return mergeUniqueCustomers(customCustomers, MASTER_CUSTOMERS);
   }, [customCustomers]);
 
   // Tên chuẩn hóa tự động theo từ khóa đang gõ (áp dụng cả Aliases và Custom Customers)
@@ -390,7 +391,10 @@ export default function CustomerCombobox({
           {/* Gợi ý chuẩn hóa nếu đang gõ */}
           {normalizedCandidate && normalizedCandidate !== searchTerm.trim() && (
             <div
-              onMouseDown={() => handleSelect(normalizedCandidate)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleSelect(normalizedCandidate);
+              }}
               className="mt-1 flex items-center justify-between p-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 cursor-pointer transition-colors"
             >
               <div className="flex items-center gap-2">
@@ -454,7 +458,10 @@ export default function CustomerCombobox({
                 <div className="mt-2 flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    onMouseDown={() => handleAddNewCustomerToDb(searchTerm)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleAddNewCustomerToDb(searchTerm);
+                    }}
                     className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 font-bold shadow-xs cursor-pointer"
                   >
                     ➕ Thêm &quot;{searchTerm.toUpperCase().trim()}&quot; vào CSDL
@@ -469,7 +476,10 @@ export default function CustomerCombobox({
                 return (
                   <div
                     key={c.name}
-                    onMouseDown={() => handleSelect(c.name)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelect(c.name);
+                    }}
                     className={`flex items-center justify-between p-2 rounded-xl cursor-pointer transition-colors ${
                       isSelected
                         ? 'bg-emerald-50 text-emerald-950 font-bold'
@@ -553,7 +563,7 @@ export default function CustomerCombobox({
 
       {/* MODAL ÁNH XẠ BÍ DANH KHÁCH HÀNG (VD: A KHU B -> A KHU E) */}
       {showAliasModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
               <div className="flex items-center gap-2">

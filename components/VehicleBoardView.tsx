@@ -19,6 +19,7 @@ import {
   VehicleJobInfo,
 } from '@/lib/vehicle-board/types';
 import DailyIntakePlanView from './DailyIntakePlanView';
+import CustomerCombobox from './CustomerCombobox';
 
 type GroupFilter = 'all' | VehicleGroup;
 type BoardSubTab = 'board' | 'daily_plan';
@@ -996,7 +997,7 @@ export default function VehicleBoardView() {
       {/* Modal sửa ghi chú / tên phương tiện */}
       {editingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-2xs">
-          <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-xl">
             <h3 className="text-base font-black text-slate-900">
               Cập nhật thông tin phương tiện
             </h3>
@@ -1052,29 +1053,34 @@ export default function VehicleBoardView() {
                     </label>
                     <div className="space-y-1.5">
                       {editJobKhachHangs.map((kh, idx) => (
-                        <div key={idx} className="flex gap-1.5">
-                          <input
-                            type="text"
-                            value={kh}
-                            onChange={(e) => {
-                              const next = [...editJobKhachHangs];
-                              next[idx] = e.target.value;
-                              setEditJobKhachHangs(next);
-                            }}
-                            placeholder={`Tên khách hàng ${idx + 1}...`}
-                            className="flex-1 rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-teal-500 focus:outline-none"
-                          />
+                        <div key={idx} className="flex items-start gap-1.5">
+                          <div className="flex-1 min-w-0">
+                            <CustomerCombobox
+                              value={kh}
+                              onChange={(val) => {
+                                setEditJobKhachHangs((prev) =>
+                                  prev.map((itemVal, i) => (i === idx ? val : itemVal))
+                                );
+                              }}
+                              showQuickPills={false}
+                              placeholder={`Tìm tên khách hàng / NCC ${idx + 1}...`}
+                              inputClassName="!rounded-lg !border-teal-300 bg-white !py-1.5 !text-xs focus:!border-teal-500 focus:!ring-teal-100"
+                            />
+                          </div>
                           {editJobKhachHangs.length > 1 && (
                             <button
                               type="button"
                               onClick={() => setEditJobKhachHangs(editJobKhachHangs.filter((_, i) => i !== idx))}
-                              className="rounded-lg border border-rose-200 bg-rose-50 px-2 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                              className="h-[34px] rounded-lg border border-rose-200 bg-rose-50 px-2 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
                             >
                               ✕
                             </button>
                           )}
                         </div>
                       ))}
+                      <p className="text-[10px] text-teal-700/80">
+                        💡 Gõ không dấu để tìm NCC từ hợp đồng 2026 & danh mục, hoặc bấm <strong>➕ Thêm mới vào CSDL</strong> nếu chưa có.
+                      </p>
                       {(editingItem.columnId === 'pt_tang_bo' || editingItem.columnId === 'pt_nhan_gao') && (
                         <button
                           type="button"

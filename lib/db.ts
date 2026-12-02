@@ -375,6 +375,34 @@ export async function upsertCustomerToDb(customer: { name: string; count?: numbe
 }
 
 /**
+ * Seed hàng loạt Nhà Cung Cấp (vd: từ Hợp đồng lúa 2026) vào Supabase Postgres (bỏ qua nếu đã tồn tại)
+ */
+export async function bulkSeedCustomersToDb(
+  customers: { name: string; count?: number; nameSearch: string }[]
+): Promise<boolean> {
+  if (!customers.length) return true;
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    const names = customers.map((c) => c.name);
+    const counts = customers.map((c) => Math.max(0, Math.trunc(c.count || 0)));
+    const searches = customers.map((c) => c.nameSearch);
+    await db.query(
+      `INSERT INTO dang_tai_customers (name, count, name_search, updated_at)
+       SELECT n, c, s, NOW()
+       FROM UNNEST($1::text[], $2::int[], $3::text[]) AS t(n, c, s)
+       ON CONFLICT (name) DO NOTHING`,
+      [names, counts, searches]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB bulkSeedCustomers Warning]:', err);
+    return false;
+  }
+}
+
+/**
  * Đọc danh sách ánh xạ bí danh khách hàng (Customer Aliases) từ Supabase Postgres
  */
 export async function getCustomerAliasesFromDb(): Promise<{ alias: string; targetName: string; aliasSearch: string; updatedAt?: string }[] | null> {

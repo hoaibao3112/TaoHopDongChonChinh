@@ -1,19 +1,60 @@
 import fs from 'fs';
 import path from 'path';
 import { removeVietnameseTones } from './unaccent';
+import contractSuppliersData from '../../data/dang-tai/contract-suppliers.json';
 import {
   MasterCustomer,
   CustomerAlias,
   MASTER_CUSTOMERS,
+  mergeUniqueCustomers,
   normalizeCustomerName,
 } from './customers';
 import {
   getCustomersFromDb,
   upsertCustomerToDb,
+  bulkSeedCustomersToDb,
   getCustomerAliasesFromDb,
   upsertCustomerAliasToDb,
   deleteCustomerAliasFromDb,
-} from '@/lib/db';
+} from '../db';
+
+export const CONTRACT_SUPPLIERS: MasterCustomer[] = (
+  contractSuppliersData as { name: string; count?: number; nameSearch?: string }[]
+).map((c) => {
+  const cleanName = c.name.trim().toUpperCase().replace(/\s+/g, ' ');
+  return {
+    name: cleanName,
+    count: c.count || 1,
+    nameSearch: c.nameSearch || removeVietnameseTones(cleanName),
+  };
+});
+
+let contractSeedDone = false;
+let contractSeedPromise: Promise<void> | null = null;
+
+/**
+ * Tự động đồng bộ danh sách Nhà Cung Cấp từ Hợp Đồng Lúa 2026 vào bảng dang_tai_customers (1 lần / cold start)
+ */
+export async function ensureContractSuppliersSeeded(): Promise<void> {
+  if (contractSeedDone || CONTRACT_SUPPLIERS.length === 0) return;
+  if (!contractSeedPromise) {
+    contractSeedPromise = bulkSeedCustomersToDb(CONTRACT_SUPPLIERS)
+      .then((ok) => {
+        if (ok) {
+          contractSeedDone = true;
+        }
+      })
+      .catch((err) => {
+        console.warn('[CustomerStorage] Contract suppliers seed warning:', err);
+      })
+      .finally(() => {
+        if (!contractSeedDone) {
+          contractSeedPromise = null;
+        }
+      });
+  }
+  await contractSeedPromise;
+}
 
 function getDataDir(): string {
   try {
@@ -45,7 +86,7 @@ function getRedisConfig(): { url: string; token: string } | null {
 }
 
 /**
- * Đọc toàn bộ danh sách khách hàng (Master 119 + Custom) và bảng Ánh Xạ Bí Danh (Aliases)
+ * Đọc toàn bộ danh sách khách hàng (Master 119 + Hợp đồng 2026 + Custom) và bảng Ánh Xạ Bí Danh (Aliases)
  * Đa tầng: Supabase Postgres -> Redis -> Local File
  */
 export async function getAllCustomersAndAliases(): Promise<{
@@ -56,6 +97,8 @@ export async function getAllCustomersAndAliases(): Promise<{
 }> {
   let customCustomers: MasterCustomer[] = [];
   let aliases: CustomerAlias[] = [];
+
+  await ensureContractSuppliersSeeded();
 
   // 1. Thử đọc từ Supabase Postgres
   try {
@@ -78,11 +121,12 @@ export async function getAllCustomersAndAliases(): Promise<{
       }));
     }
 
-    if (customCustomers.length > 0 || aliases.length > 0) {
+    if (customCustomers.length > 0) {
+      const mergedCustom = mergeUniqueCustomers(customCustomers, CONTRACT_SUPPLIERS);
       return {
         masterCustomers: MASTER_CUSTOMERS,
-        customCustomers,
-        allCustomers: [...customCustomers, ...MASTER_CUSTOMERS],
+        customCustomers: mergedCustom,
+        allCustomers: mergeUniqueCustomers(mergedCustom, MASTER_CUSTOMERS),
         aliases,
       };
     }
@@ -147,10 +191,12 @@ export async function getAllCustomersAndAliases(): Promise<{
     console.warn('[CustomerStorage] File read warning:', err);
   }
 
+  const mergedCustom = mergeUniqueCustomers(customCustomers, CONTRACT_SUPPLIERS);
+
   return {
     masterCustomers: MASTER_CUSTOMERS,
-    customCustomers,
-    allCustomers: [...customCustomers, ...MASTER_CUSTOMERS],
+    customCustomers: mergedCustom,
+    allCustomers: mergeUniqueCustomers(mergedCustom, MASTER_CUSTOMERS),
     aliases,
   };
 }

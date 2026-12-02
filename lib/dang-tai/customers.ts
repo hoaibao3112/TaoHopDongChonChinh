@@ -118,11 +118,8 @@ export function normalizeCustomerName(
     }
   }
 
-  // Danh mục đầy đủ: Khách hàng tự thêm trong DB + 119 Master
-  const allCustomers: MasterCustomer[] =
-    customCustomers && customCustomers.length > 0
-      ? [...customCustomers, ...MASTER_CUSTOMERS]
-      : MASTER_CUSTOMERS;
+  // Danh mục đầy đủ: Khách hàng tự thêm trong DB + 119 Master (loại trùng tên)
+  const allCustomers = mergeUniqueCustomers(customCustomers, MASTER_CUSTOMERS);
 
   // 2. Mở rộng viết tắt địa phương nếu có
   let expanded = stripped;
@@ -167,6 +164,33 @@ export function normalizeCustomerName(
 }
 
 /**
+ * Gộp danh sách khách hàng và loại bỏ trùng tên (ưu tiên bản ghi ở danh sách đầu, giữ count lớn hơn)
+ */
+export function mergeUniqueCustomers(
+  customCustomers: MasterCustomer[] = [],
+  baseCustomers: MasterCustomer[] = MASTER_CUSTOMERS
+): MasterCustomer[] {
+  if (!customCustomers || customCustomers.length === 0) {
+    return baseCustomers;
+  }
+  const map = new Map<string, MasterCustomer>();
+  for (const item of [...customCustomers, ...baseCustomers]) {
+    if (!item?.name) continue;
+    const existing = map.get(item.name);
+    if (!existing) {
+      map.set(item.name, item);
+    } else if ((item.count || 0) > (existing.count || 0) || (!existing.nameSearch && item.nameSearch)) {
+      map.set(item.name, {
+        ...existing,
+        count: Math.max(existing.count || 0, item.count || 0),
+        nameSearch: existing.nameSearch || item.nameSearch,
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+/**
  * Tìm kiếm gợi ý Nhà Cung Cấp / Nhóm Khách Hàng theo từ khóa
  * Hỗ trợ gõ không dấu, tiền tố xưng hô, viết tắt, và danh mục mở rộng từ DB
  */
@@ -176,10 +200,7 @@ export function searchMasterCustomers(
   customCustomers: MasterCustomer[] = [],
   customAliases: CustomerAlias[] = []
 ): MasterCustomer[] {
-  const allCustomers: MasterCustomer[] =
-    customCustomers && customCustomers.length > 0
-      ? [...customCustomers, ...MASTER_CUSTOMERS]
-      : MASTER_CUSTOMERS;
+  const allCustomers = mergeUniqueCustomers(customCustomers, MASTER_CUSTOMERS);
 
   if (!query || !query.trim()) {
     return allCustomers.slice(0, limit);
