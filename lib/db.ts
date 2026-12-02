@@ -375,7 +375,7 @@ export async function upsertCustomerToDb(customer: { name: string; count?: numbe
 }
 
 /**
- * Seed hàng loạt Nhà Cung Cấp (vd: từ Hợp đồng lúa 2026) vào Supabase Postgres (bỏ qua nếu đã tồn tại)
+ * Seed hàng loạt Nhà Cung Cấp (vd: từ Hợp đồng lúa 2026) vào Supabase Postgres
  */
 export async function bulkSeedCustomersToDb(
   customers: { name: string; count?: number; nameSearch: string }[]
@@ -392,7 +392,10 @@ export async function bulkSeedCustomersToDb(
       `INSERT INTO dang_tai_customers (name, count, name_search, updated_at)
        SELECT n, c, s, NOW()
        FROM UNNEST($1::text[], $2::int[], $3::text[]) AS t(n, c, s)
-       ON CONFLICT (name) DO NOTHING`,
+       ON CONFLICT (name) DO UPDATE SET
+         count = GREATEST(dang_tai_customers.count, EXCLUDED.count),
+         name_search = EXCLUDED.name_search,
+         updated_at = NOW()`,
       [names, counts, searches]
     );
     return true;
