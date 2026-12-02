@@ -40,7 +40,13 @@ export const VEHICLE_CONTACTS_BY_ID: Record<string, VehicleContactInfo> = {
   'nn-24': { regNumber: 'ĐT-27338', owner: 'Công ty CP XNK Nông sản Nguyên Nguyên', captain: 'HUỲNH VĂN HIỀN', phone: '0949844552' },
   'nn-25': { regNumber: 'ĐT-27336', owner: 'Công ty CP XNK Nông sản Nguyên Nguyên', captain: 'NGUYỄN THANH ĐÔNG', phone: '0914947062' },
 
-  // === PT NGOÀI ===
+  // === PT NGOÀI (Đầy đủ cả 19 PT ngoài) ===
+  'ext-phuong-gam': { regNumber: 'ĐT-21714', owner: 'Trần Văn Tư', captain: 'Trần Văn Tư', phone: '0961897293', ownerPhone: '0961897293' },
+  'ext-salan-dong': { regNumber: 'LA-08625', owner: 'Huỳnh Hữu Tâm', phone: '0973311220', ownerPhone: '0973311220' },
+  'ext-doi-tia': { regNumber: 'BTr-6973', owner: 'Nguyễn Thị Ngọc Đời', captain: 'Nguyễn Thị Ngọc Đời', phone: '0374122429', ownerPhone: '0374122429' },
+  'ext-ghe-trinh': { regNumber: 'ĐT-25275', owner: 'Trần Công Trình', captain: 'Trần Công Trình', phone: '0974604676', ownerPhone: '0974604676' },
+  'ext-ghe-6-than': { regNumber: 'ĐT-23591', owner: 'Nguyễn Văn Tèo', captain: 'Nguyễn Văn Tèo', phone: '0379748339', ownerPhone: '0379748339' },
+  'ext-salan-trieu': { regNumber: 'ĐT-26610', owner: 'Huỳnh Anh Phát Thịnh', captain: 'Trần Văn Thưởng', phone: '0382732632', ownerPhone: '0975302020' },
   'ext-tau-loi': { regNumber: 'ĐT-23215', owner: 'Đoàn Hữu Lợi', captain: 'Đoàn Hữu Lợi', phone: '0365441885', ownerPhone: '0365441885' },
   'ext-tau-toi': { regNumber: 'AG-07450', owner: 'Đoàn Văn Tới', captain: 'Đoàn Văn Tới', phone: '0337267750', ownerPhone: '0337267750' },
   'ext-ghe-loc': { regNumber: 'ĐT-25517', owner: 'Nguyễn Văn Lộc', captain: 'Nguyễn Văn Lộc', phone: '0919027781', ownerPhone: '0919027781' },
