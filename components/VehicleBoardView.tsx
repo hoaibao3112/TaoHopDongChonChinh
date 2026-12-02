@@ -11,6 +11,7 @@ import {
   sortVehiclesWithLeaveLast,
 } from '@/lib/vehicle-board/defaults';
 import { buildVehicleBoardExcelBuffer } from '@/lib/vehicle-board/export-excel';
+import { getTodayVNDateString as getTodayVN } from '@/lib/vehicle-board/future-sync';
 import {
   VehicleBoardState,
   VehicleColumnId,
@@ -33,12 +34,6 @@ const COLUMN_HEADER_CLASSES: Record<VehicleColumnId, string> = {
   pt_nhan_gao: 'bg-white text-slate-950 border-slate-400',
 };
 
-function getTodayVN(): string {
-  const now = new Date();
-  const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-  return vn.toISOString().slice(0, 10);
-}
-
 function shiftDate(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));
@@ -57,6 +52,7 @@ export default function VehicleBoardView() {
   const [board, setBoard] = useState<VehicleBoardState>(() => createDefaultVehicleBoardState());
   const [isLoading, setIsLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [syncedFutureMsg, setSyncedFutureMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Sub-tab: Bảng 6 cột | Kế hoạch nhận hàng ngày
@@ -129,6 +125,7 @@ export default function VehicleBoardView() {
     setIsLoading(true);
     setError(null);
     setSaveStatus('idle');
+    setSyncedFutureMsg(null);
     setSelectedDate(nextDate);
   };
 
@@ -150,12 +147,24 @@ export default function VehicleBoardView() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ date: selectedDate, state: cleanWithDate }),
         });
-        const data = (await res.json()) as { success?: boolean; error?: string; data?: VehicleBoardState };
+        const data = (await res.json()) as {
+          success?: boolean;
+          error?: string;
+          data?: VehicleBoardState;
+          syncedFutureDates?: string[];
+        };
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Lỗi lưu dữ liệu');
         }
         setInheritedFromDate(null);
         setSaveStatus('saved');
+        if (Array.isArray(data.syncedFutureDates) && data.syncedFutureDates.length > 0) {
+          setSyncedFutureMsg(
+            `🔄 Tự cập nhật thay đổi sang ngày tới: ${data.syncedFutureDates.map(formatDateVNLabel).join(', ')}`
+          );
+        } else {
+          setSyncedFutureMsg(null);
+        }
       } catch (err: unknown) {
         setSaveStatus('error');
         setError(err instanceof Error ? err.message : 'Không thể lưu lên CSDL');
@@ -391,13 +400,25 @@ export default function VehicleBoardView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ date: selectedDate, resetDefault: true }),
       });
-      const data = (await res.json()) as { success?: boolean; error?: string; data?: VehicleBoardState };
+      const data = (await res.json()) as {
+        success?: boolean;
+        error?: string;
+        data?: VehicleBoardState;
+        syncedFutureDates?: string[];
+      };
       if (!res.ok || !data.success || !data.data) {
         throw new Error(data.error || 'Không thể khôi phục mặc định');
       }
       setInheritedFromDate(null);
       setBoard(sanitizeBoardState(data.data));
       setSaveStatus('saved');
+      if (Array.isArray(data.syncedFutureDates) && data.syncedFutureDates.length > 0) {
+        setSyncedFutureMsg(
+          `🔄 Tự cập nhật thay đổi sang ngày tới: ${data.syncedFutureDates.map(formatDateVNLabel).join(', ')}`
+        );
+      } else {
+        setSyncedFutureMsg(null);
+      }
     } catch (err: unknown) {
       setSaveStatus('error');
       setError(err instanceof Error ? err.message : String(err));
@@ -737,6 +758,11 @@ export default function VehicleBoardView() {
               )}
               {saveStatus === 'saved' && (
                 <span className="text-xs font-bold text-emerald-700">✅ Đã lưu ngày {formatDateVNLabel(selectedDate)}</span>
+              )}
+              {syncedFutureMsg && (
+                <span className="rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                  {syncedFutureMsg}
+                </span>
               )}
               {inheritedFromDate && (
                 <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">

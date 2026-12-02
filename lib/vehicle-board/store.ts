@@ -5,6 +5,7 @@ import {
   getLatestDailyPlanBeforeDateFromDb,
   getLatestVehicleBoardBeforeDateFromDb,
   getVehicleBoardFromDb,
+  getVehicleBoardsAfterDateFromDb,
   saveDailyPlanToDb,
   saveVehicleBoardToDb,
 } from '@/lib/db';
@@ -13,6 +14,13 @@ import {
   createEmptyDailyPlan,
   sanitizeBoardState,
 } from './defaults';
+import {
+  applyVehicleBoardDiff,
+  computeVehicleBoardDiff,
+  getTodayVNDateString,
+  isDiffEmpty,
+  shouldPropagateToFuture,
+} from './future-sync';
 import { DailyIntakePlan, VehicleBoardState } from './types';
 
 function getBoardDir(): string {
@@ -182,28 +190,7 @@ export async function getVehicleBoardState(dateKey?: string): Promise<VehicleBoa
   };
 }
 
-export async function saveVehicleBoardState(
-  rawState: Partial<VehicleBoardState>,
-  dateKey?: string
-): Promise<VehicleBoardState> {
-  const targetKey =
-    dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dateKey)
-      ? dateKey
-      : rawState.date && /^\d{4}-\d{2}-\d{2}$/.test(rawState.date)
-      ? rawState.date
-      : 'default';
-
-  const sanitized = sanitizeBoardState({
-    ...rawState,
-    date: targetKey === 'default' ? undefined : targetKey,
-    inheritedFromDate: undefined,
-    updatedAt: new Date().toISOString(),
-  });
-  const payload: VehicleBoardState = {
-    ...sanitized,
-    date: targetKey === 'default' ? undefined : targetKey,
-  };
-
+async function writeBoardExact(payload: VehicleBoardState, targetKey: string): Promise<void> {
   // 1. PostgreSQL
   try {
     await saveVehicleBoardToDb(payload, targetKey);
@@ -224,6 +211,12 @@ export async function saveVehicleBoardState(
         },
         body: JSON.stringify(JSON.stringify(payload)),
       });
+      if (/^\d{4}-\d{2}-\d{2}$/.test(targetKey)) {
+        await fetch(`${redis.url}/sadd/app:vehicle_board:dated_keys/${targetKey}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${redis.token}` },
+        }).catch(() => {});
+      }
     } catch (err) {
       console.warn('[VehicleBoard] Redis write warning:', err);
     }
@@ -236,8 +229,150 @@ export async function saveVehicleBoardState(
   } catch (err) {
     console.warn('[VehicleBoard] File write warning:', err);
   }
+}
 
-  return payload;
+async function collectSavedFutureBoards(
+  afterDate: string,
+  minFutureDate: string
+): Promise<Map<string, VehicleBoardState>> {
+  const result = new Map<string, VehicleBoardState>();
+  const cutoff = afterDate > minFutureDate ? afterDate : minFutureDate;
+
+  // 1. File JSON cục bộ (ưu tiên thấp nhất)
+  try {
+    const dir = getBoardDir();
+    if (fs.existsSync(dir)) {
+      const files = fs.readdirSync(dir);
+      for (const f of files) {
+        const m = f.match(/^board-(\d{4}-\d{2}-\d{2})\.json$/);
+        const dateKey = m?.[1];
+        if (!dateKey || dateKey <= cutoff) continue;
+        try {
+          const raw = fs.readFileSync(path.join(dir, f), 'utf8');
+          const sanitized = sanitizeBoardState(JSON.parse(raw) as Partial<VehicleBoardState>);
+          if (sanitized.vehicles.length > 0) {
+            result.set(dateKey, { ...sanitized, date: dateKey });
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+
+  // 2. Redis (ghi đè file nếu có)
+  const redis = getRedisConfig();
+  if (redis) {
+    try {
+      const membersRes = await fetch(`${redis.url}/smembers/app:vehicle_board:dated_keys`, {
+        headers: { Authorization: `Bearer ${redis.token}` },
+        cache: 'no-store',
+      });
+      if (membersRes.ok) {
+        const membersData = (await membersRes.json()) as { result?: string[] };
+        const futureKeys = Array.isArray(membersData.result)
+          ? membersData.result.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d > cutoff)
+          : [];
+        for (const fk of futureKeys) {
+          try {
+            const getRes = await fetch(`${redis.url}/get/app:vehicle_board:${fk}`, {
+              headers: { Authorization: `Bearer ${redis.token}` },
+              cache: 'no-store',
+            });
+            if (getRes.ok) {
+              const gData = (await getRes.json()) as { result?: string };
+              if (gData.result && typeof gData.result === 'string') {
+                const sanitized = sanitizeBoardState(JSON.parse(gData.result) as Partial<VehicleBoardState>);
+                if (sanitized.vehicles.length > 0) {
+                  result.set(fk, { ...sanitized, date: fk });
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+  }
+
+  // 3. PostgreSQL (ưu tiên cao nhất)
+  try {
+    const dbFuture = await getVehicleBoardsAfterDateFromDb(cutoff);
+    for (const row of dbFuture) {
+      if (!row.boardKey || row.boardKey <= cutoff || !row.state || typeof row.state !== 'object') continue;
+      const sanitized = sanitizeBoardState(row.state as Partial<VehicleBoardState>);
+      if (sanitized.vehicles.length > 0) {
+        result.set(row.boardKey, { ...sanitized, date: row.boardKey });
+      }
+    }
+  } catch {}
+
+  return result;
+}
+
+export async function saveVehicleBoardStateWithSync(
+  rawState: Partial<VehicleBoardState>,
+  dateKey?: string,
+  options?: {
+    skipFuturePropagation?: boolean;
+    todayOverride?: string;
+  }
+): Promise<{ state: VehicleBoardState; syncedFutureDates: string[] }> {
+  const targetKey =
+    dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dateKey)
+      ? dateKey
+      : rawState.date && /^\d{4}-\d{2}-\d{2}$/.test(rawState.date)
+      ? rawState.date
+      : 'default';
+
+  const todayVN = options?.todayOverride || getTodayVNDateString();
+  const canPropagate =
+    !options?.skipFuturePropagation &&
+    targetKey !== 'default' &&
+    shouldPropagateToFuture(targetKey, todayVN);
+
+  let prevSourceState: VehicleBoardState | null = null;
+  if (canPropagate) {
+    try {
+      prevSourceState = await getVehicleBoardState(targetKey);
+    } catch {}
+  }
+
+  const sanitized = sanitizeBoardState({
+    ...rawState,
+    date: targetKey === 'default' ? undefined : targetKey,
+    inheritedFromDate: undefined,
+    updatedAt: new Date().toISOString(),
+  });
+  const payload: VehicleBoardState = {
+    ...sanitized,
+    date: targetKey === 'default' ? undefined : targetKey,
+  };
+
+  await writeBoardExact(payload, targetKey);
+
+  const syncedFutureDates: string[] = [];
+  if (canPropagate && prevSourceState) {
+    const diff = computeVehicleBoardDiff(prevSourceState.vehicles, payload.vehicles);
+    if (!isDiffEmpty(diff)) {
+      const futureBoards = await collectSavedFutureBoards(targetKey, todayVN);
+      const sortedDates = Array.from(futureBoards.keys()).sort((a, b) => a.localeCompare(b));
+      for (const fDate of sortedDates) {
+        const fState = futureBoards.get(fDate);
+        if (!fState) continue;
+        const merged = applyVehicleBoardDiff(fState, diff, fDate);
+        await writeBoardExact(merged, fDate);
+        syncedFutureDates.push(fDate);
+      }
+    }
+  }
+
+  return { state: payload, syncedFutureDates };
+}
+
+export async function saveVehicleBoardState(
+  rawState: Partial<VehicleBoardState>,
+  dateKey?: string
+): Promise<VehicleBoardState> {
+  const res = await saveVehicleBoardStateWithSync(rawState, dateKey);
+  return res.state;
 }
 
 function getDailyPlanDir(): string {

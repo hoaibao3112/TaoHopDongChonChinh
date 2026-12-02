@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRequestUserRole } from '@/lib/auth';
 import { createDefaultVehicleBoardState } from '@/lib/vehicle-board/defaults';
-import { getVehicleBoardState, saveVehicleBoardState } from '@/lib/vehicle-board/store';
+import {
+  getVehicleBoardState,
+  saveVehicleBoardStateWithSync,
+} from '@/lib/vehicle-board/store';
 import { VehicleBoardState } from '@/lib/vehicle-board/types';
 
 export const runtime = 'nodejs';
@@ -83,8 +86,11 @@ export async function PUT(req: NextRequest) {
 
     if (body.resetDefault) {
       const def = createDefaultVehicleBoardState();
-      const saved = await saveVehicleBoardState(def, targetDate);
-      return NextResponse.json({ success: true, data: saved }, { headers: NO_STORE_HEADERS });
+      const saved = await saveVehicleBoardStateWithSync(def, targetDate);
+      return NextResponse.json(
+        { success: true, data: saved.state, syncedFutureDates: saved.syncedFutureDates },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     if (!body.state || !Array.isArray(body.state.vehicles)) {
@@ -94,8 +100,11 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const saved = await saveVehicleBoardState(body.state, targetDate);
-    return NextResponse.json({ success: true, data: saved }, { headers: NO_STORE_HEADERS });
+    const saved = await saveVehicleBoardStateWithSync(body.state, targetDate);
+    return NextResponse.json(
+      { success: true, data: saved.state, syncedFutureDates: saved.syncedFutureDates },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (err: unknown) {
     console.error('[API VehicleBoard PUT Error]:', err);
     return NextResponse.json(

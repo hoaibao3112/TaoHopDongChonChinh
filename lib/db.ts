@@ -598,6 +598,29 @@ export async function getLatestVehicleBoardBeforeDateFromDb(
   }
 }
 
+export async function getVehicleBoardsAfterDateFromDb(
+  afterDate: string
+): Promise<{ boardKey: string; state: unknown }[]> {
+  const db = getDbPool();
+  if (!db) return [];
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT board_key, state FROM vehicle_board_state
+       WHERE board_key ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND board_key > $1
+       ORDER BY board_key ASC`,
+      [afterDate]
+    );
+    return (res.rows || []).map((r) => ({
+      boardKey: String(r.board_key),
+      state: r.state,
+    }));
+  } catch (err) {
+    console.warn('[DB getVehicleBoardsAfterDate Warning]:', err);
+    return [];
+  }
+}
+
 export async function saveVehicleBoardToDb(state: unknown, boardKey = 'default'): Promise<boolean> {
   const db = getDbPool();
   if (!db) return false;
