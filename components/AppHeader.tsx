@@ -410,7 +410,7 @@ export default function AppHeader() {
               }`}
             >
               <span className="text-sm sm:text-base">🚛</span>
-              <span>Đăng Tài Xe</span>
+              <span>Đăng Tài &amp; Lịch Nhận Hàng</span>
               <span className="rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>

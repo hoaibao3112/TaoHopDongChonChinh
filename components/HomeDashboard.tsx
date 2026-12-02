@@ -47,10 +47,10 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         description: 'Điều phối phương tiện Nguyên Nguyên & Ngoài theo ngày',
       },
       {
-        label: 'Đăng Tài Xe',
+        label: 'Đăng Tài & Điều Phối Lịch Nhận Hàng',
         href: '/dang-tai',
         icon: '🚛',
-        description: 'Đăng tài xe & đối chiếu phiếu cân',
+        description: 'Đăng tài xe, đối chiếu phiếu cân & lên lịch nhận hợp đồng',
       },
     ],
   },
