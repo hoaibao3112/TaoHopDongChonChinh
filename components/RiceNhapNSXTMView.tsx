@@ -682,14 +682,15 @@ export default function RiceNhapNSXTMView() {
     let voBonMoney = 0;
     let gaoMoney = 0;
     let trauMoney = 0;
+    let manualBagCount = 0;
     let total = 0;
 
     if (manualType === 'TRAU') {
       trauMoney = Math.round(tons * trauGheUnitPrice);
       total = trauMoney;
     } else if (manualType === 'GAO') {
-      const bao = Math.round(kg / 50) || tons * 20;
-      gaoMoney = bao * 1650;
+      manualBagCount = Math.round(kg / 50) || tons * 20;
+      gaoMoney = manualBagCount * 1650;
       total = gaoMoney;
     } else if (manualType === 'VO_BON') {
       voBonMoney = tons * 50000;
@@ -712,6 +713,7 @@ export default function RiceNhapNSXTMView() {
       jobDescription: manualDesc.trim(),
       weightKg: kg,
       roundedTons: tons,
+      bagCount: manualBagCount,
       unitPriceSayXe: unitPriceXe,
       unitPriceSayGhe: unitPriceGhe,
       thanhTienSay: sayMoney,

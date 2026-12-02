@@ -198,10 +198,16 @@ function buildSheetQuy(
     setCell(ws, `C${r}`, 's', 'QUÝ', styleData('center', true));
     setCell(ws, `D${r}`, 's', e.jobDescription, styleData('left'));
 
+    const effectiveBag =
+      e.bagCount ||
+      (e.unitPriceXuatGao && e.thanhTienXuatGao
+        ? Math.round(e.thanhTienXuatGao / e.unitPriceXuatGao)
+        : 0);
+
     // Số lượng
     setCell(ws, `E${r}`, 'n', e.weightKg, styleNumber());
     setCell(ws, `F${r}`, 'n', e.roundedTons, styleNumber(true));
-    setCell(ws, `G${r}`, 'n', e.bagCount || 0, styleNumber());
+    setCell(ws, `G${r}`, 'n', effectiveBag, styleNumber());
 
     // Sấy Xe / Ghe
     setCell(ws, `H${r}`, 'n', e.unitPriceSayXe || 0, styleMoney());
@@ -230,7 +236,7 @@ function buildSheetQuy(
 
     totKg += e.weightKg;
     totTons += e.roundedTons;
-    totBao += (e.bagCount || 0);
+    totBao += effectiveBag;
     totSay += (e.thanhTienSay || 0);
     totKho += (e.thanhTienLuaKho || 0);
     totVoBon += (e.thanhTienVoBon || 0);
@@ -253,7 +259,7 @@ function buildSheetQuy(
   setCell(ws, 'N5', 'n', totVoBon, { ...totStyle, numFmt: FMT_MONEY }, undefined, hasRows ? `SUBTOTAL(109,N8:N${endRow})` : undefined);
   setCell(ws, 'P5', 'n', totGao, { ...totStyle, numFmt: FMT_MONEY }, undefined, hasRows ? `SUBTOTAL(109,P8:P${endRow})` : undefined);
   setCell(ws, 'R5', 'n', totTrau, { ...totStyle, numFmt: FMT_MONEY }, undefined, hasRows ? `SUBTOTAL(109,R8:R${endRow})` : undefined);
-  setCell(ws, 'S5', 'n', grandTotal, { ...totStyle, numFmt: FMT_MONEY }, undefined, `ROUNDUP(SUM(J5,L5,N5,P5,R5),-3)`);
+  setCell(ws, 'S5', 'n', grandTotal, { ...totStyle, numFmt: FMT_MONEY }, undefined, `SUM(J5,L5,N5,P5,R5)`);
 
   // Chữ ký cuối bảng
   const signRow = endRow + 4;
@@ -409,10 +415,16 @@ function buildSheetDuc(
     setCell(ws, `F${r}`, 's', e.vehicleName, styleData('center'));
     setCell(ws, `G${r}`, 's', e.jobDescription, styleData('left'));
 
+    const effectiveBag =
+      e.bagCount ||
+      (e.unitPriceXuatGao && e.thanhTienXuatGao
+        ? Math.round(e.thanhTienXuatGao / e.unitPriceXuatGao)
+        : 0);
+
     // Số lượng
     setCell(ws, `H${r}`, 'n', e.weightKg, styleNumber());
     setCell(ws, `I${r}`, 'n', e.roundedTons, styleNumber(true));
-    setCell(ws, `J${r}`, 'n', e.bagCount || 0, styleNumber());
+    setCell(ws, `J${r}`, 'n', effectiveBag, styleNumber());
 
     // Sấy Xe / Ghe
     setCell(ws, `K${r}`, 'n', e.unitPriceSayXe || 0, styleMoney());
@@ -441,7 +453,7 @@ function buildSheetDuc(
 
     totKg += e.weightKg;
     totTons += e.roundedTons;
-    totBao += (e.bagCount || 0);
+    totBao += effectiveBag;
     totSay += (e.thanhTienSay || 0);
     totKho += (e.thanhTienLuaKho || 0);
     totVoBon += (e.thanhTienVoBon || 0);
@@ -464,7 +476,7 @@ function buildSheetDuc(
   setCell(ws, 'Q5', 'n', totVoBon, { ...totStyle, numFmt: FMT_MONEY }, undefined, hasRows ? `SUBTOTAL(109,Q8:Q${endRow})` : undefined);
   setCell(ws, 'S5', 'n', totGao, { ...totStyle, numFmt: FMT_MONEY }, undefined, hasRows ? `SUBTOTAL(109,S8:S${endRow})` : undefined);
   setCell(ws, 'U5', 'n', totTrau, { ...totStyle, numFmt: FMT_MONEY }, undefined, hasRows ? `SUBTOTAL(109,U8:U${endRow})` : undefined);
-  setCell(ws, 'V5', 'n', grandTotal, { ...totStyle, numFmt: FMT_MONEY }, undefined, `ROUNDUP(SUM(M5,O5,Q5,S5,U5),-3)`);
+  setCell(ws, 'V5', 'n', grandTotal, { ...totStyle, numFmt: FMT_MONEY }, undefined, `SUM(M5,O5,Q5,S5,U5)`);
 
   // Chữ ký cuối bảng
   const signRow = endRow + 4;
