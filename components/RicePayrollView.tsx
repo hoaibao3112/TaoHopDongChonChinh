@@ -7,6 +7,8 @@ import { getDefaultClassification, getDefaultTons } from '@/lib/rice-payroll/sam
 import { roundRiceTons } from '@/lib/rice-payroll/rounding';
 import { allocateSmartRiceTons } from '@/lib/rice-payroll/smart-round-allocation';
 import { buildReconciledExportItems } from '@/lib/rice-payroll/reconcile-export-items';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
   compareMonthKeysDesc,
   fromHtmlMonthValue,
@@ -266,14 +268,33 @@ export default function RicePayrollView() {
         if (!res.ok) throw new Error(data.error || 'Lỗi khi nạp dữ liệu mẻ lúa');
 
         const loadedBatches: RiceBatch[] = data.batches || [];
-        const currentFacility = selectedFacilityRef.current;
+        let currentFacility = selectedFacilityRef.current;
+
+        // Khôi phục lựa chọn Cơ sở / Tháng gần nhất nếu chưa chỉnh
+        let savedLastMonth = '';
+        try {
+          const lastSelRaw = localStorage.getItem('xuat_cs1_last_selection');
+          if (lastSelRaw) {
+            const lastSel = JSON.parse(lastSelRaw) as {
+              facility?: 'CS1' | 'CS2';
+              monthKey?: string;
+            };
+            if (lastSel.facility === 'CS1' || lastSel.facility === 'CS2') {
+              currentFacility = lastSel.facility;
+              selectedFacilityRef.current = currentFacility;
+              setSelectedFacilityKey(currentFacility);
+            }
+            if (lastSel.monthKey) {
+              savedLastMonth = lastSel.monthKey;
+            }
+          }
+        } catch {}
 
         setLoadedFileName(data.fileName);
         setAllBatches(loadedBatches);
         setAllDates(data.dates || []);
-        setBatchOverrides({});
 
-        // Chọn tháng mới nhất theo thời gian có dữ liệu xuất của cơ sở hiện tại (vd: 11/2026, 12/2026, 01/2027...)
+        // Chọn tháng đã lưu gần nhất hoặc tháng mới nhất theo thời gian có dữ liệu xuất của cơ sở hiện tại
         const facilityMonths = getSortedMonthKeysFromDates(
           loadedBatches
             .filter((b) => isFacilityMatch(b.dryFacility, currentFacility) && b.dischargeDate)
@@ -289,10 +310,9 @@ export default function RicePayrollView() {
             ? fallbackMonths
             : getSortedMonthKeysFromDates(data.dates || []);
 
-        const targetMonth = candidateMonths[0] || selectedMonthKey;
+        const targetMonth = savedLastMonth || candidateMonths[0] || selectedMonthKey;
         if (targetMonth) {
           setSelectedMonthKey(targetMonth);
-          populateMonthDays(targetMonth, loadedBatches, currentFacility);
         }
       } catch (err) {
         setFileError(err instanceof Error ? err.message : 'Không thể nạp dữ liệu');
@@ -376,7 +396,12 @@ export default function RicePayrollView() {
     if (nextMonth !== selectedMonthKey) {
       setSelectedMonthKey(nextMonth);
     }
-    populateMonthDays(nextMonth, allBatches, facilityKey);
+    try {
+      localStorage.setItem(
+        'xuat_cs1_last_selection',
+        JSON.stringify({ facility: facilityKey, monthKey: nextMonth })
+      );
+    } catch {}
   };
 
   // ─── Danh sách mẻ lúa hiển thị ở Tab 2 (theo tìm kiếm và bộ lọc) ────────────
@@ -430,10 +455,76 @@ export default function RicePayrollView() {
     };
   }, [cs1DischargeDates, selectedMonthKey, datesInSelectedMonth]);
 
-  // Khi đổi tháng, tự động nạp toàn bộ các ngày làm việc thực tế từ file lúa
+  // Khi đổi tháng, lưu lựa chọn tháng & để hook auto-save tự nạp dữ liệu đã lưu (hoặc nạp mặc định từ file)
   const handleSelectMonth = (monthKey: string) => {
     setSelectedMonthKey(monthKey);
-    populateMonthDays(monthKey, allBatches);
+    try {
+      localStorage.setItem(
+        'xuat_cs1_last_selection',
+        JSON.stringify({ facility: selectedFacilityKey, monthKey })
+      );
+    } catch {}
+  };
+
+  interface XuatCS1SavedPayload {
+    rows: DayRow[];
+    masterPriceCoTro: number;
+    masterPriceKhongTro: number;
+    batchOverrides: Record<string, { isCoTro: boolean; tons?: number }>;
+    savedLogs: DailyReconciliationResult[];
+    autoBalance: boolean;
+  }
+
+  const autoSavePayload = useMemo<XuatCS1SavedPayload>(
+    () => ({
+      rows,
+      masterPriceCoTro,
+      masterPriceKhongTro,
+      batchOverrides,
+      savedLogs,
+      autoBalance,
+    }),
+    [rows, masterPriceCoTro, masterPriceKhongTro, batchOverrides, savedLogs, autoBalance]
+  );
+
+  const handleHydrateXuatCS1 = useCallback(
+    (saved: XuatCS1SavedPayload | null) => {
+      if (saved && Array.isArray(saved.rows) && saved.rows.length > 0) {
+        setRows(saved.rows);
+        if (typeof saved.masterPriceCoTro === 'number') setMasterPriceCoTro(saved.masterPriceCoTro);
+        if (typeof saved.masterPriceKhongTro === 'number') {
+          setMasterPriceKhongTro(saved.masterPriceKhongTro);
+        }
+        setBatchOverrides(saved.batchOverrides || {});
+        setSavedLogs(Array.isArray(saved.savedLogs) ? saved.savedLogs : []);
+        if (typeof saved.autoBalance === 'boolean') setAutoBalance(saved.autoBalance);
+        setDetailRow(null);
+      } else {
+        setBatchOverrides({});
+        populateMonthDays(selectedMonthKey, allBatches, selectedFacilityKey);
+      }
+    },
+    [selectedMonthKey, allBatches, selectedFacilityKey, populateMonthDays]
+  );
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<XuatCS1SavedPayload>({
+    tabKey: 'xuat_cs1',
+    monthKey: `${selectedFacilityKey}__${selectedMonthKey}`,
+    payload: autoSavePayload,
+    enabled: !isLoadingFile && Boolean(selectedMonthKey),
+    onHydrate: handleHydrateXuatCS1,
+  });
+
+  const handleResetMonthToDefault = async () => {
+    await resetSavedState();
+    setBatchOverrides({});
+    populateMonthDays(selectedMonthKey, allBatches, selectedFacilityKey);
   };
 
   // ─── Thao tác bảng ngày & Cập nhật đơn giá toàn bộ ─────────────────────────
@@ -1155,6 +1246,14 @@ export default function RicePayrollView() {
                 </p>
               </div>
             )}
+
+            <PayrollSaveStatusBadge
+              status={saveStatus}
+              lastSavedAt={lastSavedAt}
+              error={saveError}
+              onRetry={retrySave}
+              onReset={handleResetMonthToDefault}
+            />
 
             <button
               onClick={() => setShowFileUploader(!showFileUploader)}

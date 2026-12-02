@@ -32,6 +32,8 @@ import {
 } from '@/lib/rice-payroll/nsx-tm-utils';
 import { roundRiceTons } from '@/lib/rice-payroll/rounding';
 import { getCurrentMonthKey } from '@/lib/rice-payroll/month-utils';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 
 function formatMoney(num: number): string {
   if (num === 0 || isNaN(num) || !num) return '0';
@@ -269,9 +271,30 @@ export default function RiceNhapNSXTMView() {
         });
 
         setAllEntries((prev) => {
-          // Xóa các mẻ trấu DB cũ (nếu có) để tránh trùng lặp khi nạp lại
+          const existingMap = new Map(
+            prev.filter((e) => e.id.startsWith('husk-db-')).map((e) => [e.id, e])
+          );
+          const mergedHusk = huskEntries.map((entry) => {
+            const old = existingMap.get(entry.id);
+            if (!old) return entry;
+            const tons = old.roundedTons ?? entry.roundedTons;
+            const price = isTrauGheEntry(entry)
+              ? ghePrice
+              : (old.unitPriceXuatTrau ?? entry.unitPriceXuatTrau ?? 11000);
+            const amount = Math.round((tons || 0) * price);
+            return {
+              ...entry,
+              team: old.team,
+              roundedTons: tons,
+              jobDescription: old.jobDescription || entry.jobDescription,
+              unitPriceXuatTrau: price,
+              thanhTienXuatTrau: amount,
+              tongThanhTien: amount,
+            };
+          });
+          // Xóa các mẻ trấu DB cũ (nếu có) rồi gộp lại mà vẫn giữ nguyên đội/tấn user đã chỉnh
           const withoutDbHusk = prev.filter((e) => !e.id.startsWith('husk-db-'));
-          return [...withoutDbHusk, ...huskEntries];
+          return [...withoutDbHusk, ...mergedHusk];
         });
 
         const ducCount = huskEntries.filter((e) => e.team === 'ĐỨC').length;
@@ -294,12 +317,14 @@ export default function RiceNhapNSXTMView() {
     }
   }, []);
 
-  // Tự động đồng bộ mỗi khi đổi tháng
+  const [nsxDbReady, setNsxDbReady] = useState(false);
+
+  // Tự động đồng bộ trấu từ CSDL sau khi đã nạp xong dữ liệu đã lưu
   useEffect(() => {
-    if (selectedMonthKey) {
+    if (nsxDbReady && selectedMonthKey) {
       syncHuskForMonth(selectedMonthKey);
     }
-  }, [selectedMonthKey, syncHuskForMonth]);
+  }, [nsxDbReady, selectedMonthKey, syncHuskForMonth]);
 
   // Lắng nghe dữ liệu chuyển từ tab Quét Phiếu Cân AI (Xuất trấu)
   useEffect(() => {
@@ -352,39 +377,89 @@ export default function RiceNhapNSXTMView() {
     setTransferredSlips([]);
   };
 
-  // ─── Khôi phục bảng kê và trạng thái từ localStorage (không mất khi chuyển tab) ─
-  useEffect(() => {
+  interface NhapNSXTMSavedPayload {
+    allEntries: NSXTMEntry[];
+    selectedMonthKey: string;
+    viewMode: NSXTMViewMode;
+    fileTuoiName: string;
+    fileKhoName: string;
+    trauGheUnitPrice: number;
+  }
+
+  const nsxAutoSavePayload = useMemo<NhapNSXTMSavedPayload>(
+    () => ({
+      allEntries,
+      selectedMonthKey,
+      viewMode,
+      fileTuoiName,
+      fileKhoName,
+      trauGheUnitPrice,
+    }),
+    [allEntries, selectedMonthKey, viewMode, fileTuoiName, fileKhoName, trauGheUnitPrice]
+  );
+
+  const readLegacyNhapNSXTM = useCallback((): NhapNSXTMSavedPayload | null => {
     try {
       const saved = localStorage.getItem('nsx_tm_payroll_entries');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setAllEntries(parsed);
-        }
-      }
-      const savedMonth = localStorage.getItem('nsx_tm_selected_month');
-      if (savedMonth) setSelectedMonthKey(savedMonth);
-
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed) || parsed.length === 0) return null;
+      const savedMonth = localStorage.getItem('nsx_tm_selected_month') || getCurrentMonthKey();
       const savedMode = localStorage.getItem('nsx_tm_view_mode');
-      if (savedMode === 'ALL' || savedMode === 'ĐỨC' || savedMode === 'QUÝ') {
-        setViewMode(savedMode as NSXTMViewMode);
-      }
-      const savedTuoiName = localStorage.getItem('nsx_tm_file_tuoi_name');
-      if (savedTuoiName) setFileTuoiName(savedTuoiName);
-      const savedKhoName = localStorage.getItem('nsx_tm_file_kho_name');
-      if (savedKhoName) setFileKhoName(savedKhoName);
-    } catch (e) {
-      console.error('Lỗi khôi phục nsx_tm_payroll_entries:', e);
+      const mode: NSXTMViewMode =
+        savedMode === 'ALL' || savedMode === 'ĐỨC' || savedMode === 'QUÝ' ? savedMode : 'ALL';
+      const priceRaw = localStorage.getItem(TRAU_GHE_PRICE_STORAGE_KEY);
+      const price = priceRaw !== null && Number.isFinite(Number(priceRaw)) ? Number(priceRaw) : 11000;
+      return {
+        allEntries: parsed as NSXTMEntry[],
+        selectedMonthKey: savedMonth,
+        viewMode: mode,
+        fileTuoiName: localStorage.getItem('nsx_tm_file_tuoi_name') || '',
+        fileKhoName: localStorage.getItem('nsx_tm_file_kho_name') || '',
+        trauGheUnitPrice: price,
+      };
+    } catch {
+      return null;
     }
   }, []);
 
-  // ─── Tự động lưu bảng kê vào localStorage mỗi khi có thay đổi ─────────────
+  const handleHydrateNhapNSXTM = useCallback((saved: NhapNSXTMSavedPayload | null) => {
+    if (saved) {
+      if (Array.isArray(saved.allEntries)) setAllEntries(saved.allEntries);
+      if (saved.selectedMonthKey) setSelectedMonthKey(saved.selectedMonthKey);
+      if (saved.viewMode === 'ALL' || saved.viewMode === 'ĐỨC' || saved.viewMode === 'QUÝ') {
+        setViewMode(saved.viewMode);
+      }
+      if (typeof saved.fileTuoiName === 'string') setFileTuoiName(saved.fileTuoiName);
+      if (typeof saved.fileKhoName === 'string') setFileKhoName(saved.fileKhoName);
+      if (typeof saved.trauGheUnitPrice === 'number') {
+        setTrauGheUnitPrice(saved.trauGheUnitPrice);
+        trauGheUnitPriceRef.current = saved.trauGheUnitPrice;
+      }
+    }
+    setNsxDbReady(true);
+  }, []);
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<NhapNSXTMSavedPayload>({
+    tabKey: 'nhap_nsx_tm',
+    monthKey: 'global',
+    payload: nsxAutoSavePayload,
+    enabled: true,
+    legacyLocalStorageReader: readLegacyNhapNSXTM,
+    onHydrate: handleHydrateNhapNSXTM,
+  });
+
+  // ─── Tự động lưu bảng kê vào localStorage mỗi khi có thay đổi (mirror) ──
   useEffect(() => {
     try {
       if (allEntries.length > 0) {
         localStorage.setItem('nsx_tm_payroll_entries', JSON.stringify(allEntries));
-      } else {
-        localStorage.removeItem('nsx_tm_payroll_entries');
       }
     } catch (e) {
       console.error('Lỗi lưu nsx_tm_payroll_entries:', e);
@@ -424,7 +499,7 @@ export default function RiceNhapNSXTMView() {
   }, [fileKhoName]);
 
   // Xóa toàn bộ dữ liệu bảng kê để nạp file mới từ đầu
-  const handleClearAllEntries = () => {
+  const handleClearAllEntries = async () => {
     if (window.confirm('Bạn có chắc muốn xóa sạch toàn bộ bảng kê hiện tại để bắt đầu nạp lại file mới không?')) {
       setAllEntries([]);
       setFileTuoiName('');
@@ -432,6 +507,7 @@ export default function RiceNhapNSXTMView() {
       localStorage.removeItem('nsx_tm_payroll_entries');
       localStorage.removeItem('nsx_tm_file_tuoi_name');
       localStorage.removeItem('nsx_tm_file_kho_name');
+      await resetSavedState();
     }
   };
 
@@ -1209,6 +1285,14 @@ export default function RiceNhapNSXTMView() {
               <span>{parsingType === 'SAMPLE' ? '⏳' : '⚡'}</span>
               <span>{parsingType === 'SAMPLE' ? 'Đang nạp dữ liệu mẫu...' : 'Nạp Dữ Liệu Mẫu'}</span>
             </button>
+
+            {/* Trạng thái tự động lưu */}
+            <PayrollSaveStatusBadge
+              status={saveStatus}
+              lastSavedAt={lastSavedAt}
+              error={saveError}
+              onRetry={retrySave}
+            />
 
             {/* Liên kết nhanh sang Quét Phiếu Cân AI */}
             <Link

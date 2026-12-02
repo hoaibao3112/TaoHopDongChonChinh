@@ -114,6 +114,13 @@ export async function ensureTables(): Promise<void> {
         data JSONB NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS payroll_tab_states (
+        state_key VARCHAR(80) PRIMARY KEY,
+        tab_key VARCHAR(40) NOT NULL,
+        month_key VARCHAR(20) NOT NULL,
+        payload JSONB NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
     `);
     tablesEnsured = true;
   } catch (err) {
@@ -674,6 +681,69 @@ export async function saveContractScheduleToDb(
     return true;
   } catch (err) {
     console.warn('[DB saveContractSchedule Warning]:', err);
+    return false;
+  }
+}
+
+export async function getPayrollTabStateFromDb(
+  stateKey: string
+): Promise<{ payload: unknown; updatedAt: string } | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      'SELECT payload, updated_at FROM payroll_tab_states WHERE state_key = $1 LIMIT 1',
+      [stateKey]
+    );
+    if (!res.rows || res.rows.length === 0) return null;
+    const row = res.rows[0];
+    return {
+      payload: row.payload ?? null,
+      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn('[DB getPayrollTabState Warning]:', err);
+    return null;
+  }
+}
+
+export async function savePayrollTabStateToDb(
+  stateKey: string,
+  tabKey: string,
+  monthKey: string,
+  payload: unknown
+): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query(
+      `INSERT INTO payroll_tab_states (state_key, tab_key, month_key, payload, updated_at)
+       VALUES ($1, $2, $3, $4::jsonb, NOW())
+       ON CONFLICT (state_key) DO UPDATE SET
+         tab_key = EXCLUDED.tab_key,
+         month_key = EXCLUDED.month_key,
+         payload = EXCLUDED.payload,
+         updated_at = NOW()`,
+      [stateKey, tabKey, monthKey, JSON.stringify(payload)]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB savePayrollTabState Warning]:', err);
+    return false;
+  }
+}
+
+export async function deletePayrollTabStateFromDb(stateKey: string): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query('DELETE FROM payroll_tab_states WHERE state_key = $1', [stateKey]);
+    return true;
+  } catch (err) {
+    console.warn('[DB deletePayrollTabState Warning]:', err);
     return false;
   }
 }

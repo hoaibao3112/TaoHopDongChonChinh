@@ -29,6 +29,8 @@ import {
   DEFAULT_OCTOBER_TRAU_NGHI,
   DEFAULT_OCTOBER_TRAU_NGUYEN,
 } from '@/lib/rice-payroll/team-cs1-workers';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 
 function formatMoney(n: number): string {
   return Math.round(n).toLocaleString('vi-VN');
@@ -439,7 +441,15 @@ export default function RiceNhapCS1View() {
     const cs1Batches = batches.filter((b) => isCoSo1(b.dryFacility) && b.dryDate);
     const dates = cs1Batches.map((b) => b.dryDate);
     const months = getSortedMonthKeysFromDates(dates);
-    if (months.length > 0) setSelectedMonthKey(months[0]);
+    let savedMonth = '';
+    try {
+      savedMonth = localStorage.getItem('cs1_selected_month') || '';
+    } catch {}
+    if (savedMonth && months.includes(savedMonth)) {
+      setSelectedMonthKey(savedMonth);
+    } else if (months.length > 0) {
+      setSelectedMonthKey(months[0]);
+    }
   }, []);
 
   const loadSampleData = useCallback(async () => {
@@ -494,6 +504,134 @@ export default function RiceNhapCS1View() {
     },
     [applyParsedBatches]
   );
+
+  useEffect(() => {
+    void loadSampleData();
+  }, [loadSampleData]);
+
+  useEffect(() => {
+    if (selectedMonthKey) {
+      try {
+        localStorage.setItem('cs1_selected_month', selectedMonthKey);
+      } catch {}
+    }
+  }, [selectedMonthKey]);
+
+  interface NhapCS1SavedPayload {
+    teamAssignmentMap: Record<string, CS1TeamKey>;
+    customTonsMap: Record<string, number>;
+    ricePrices: RiceTypePrice[];
+    workersNghi: CS1Worker[];
+    workersNguyen: CS1Worker[];
+    trauNghi: NhapTrauItem[];
+    trauNguyen: NhapTrauItem[];
+    waterDaysCustom: { NGHI?: number; NGUYEN?: number };
+    manualBatches: CS1Batch[];
+  }
+
+  const cs1AutoSavePayload = useMemo<NhapCS1SavedPayload>(
+    () => ({
+      teamAssignmentMap,
+      customTonsMap,
+      ricePrices,
+      workersNghi,
+      workersNguyen,
+      trauNghi,
+      trauNguyen,
+      waterDaysCustom,
+      manualBatches,
+    }),
+    [
+      teamAssignmentMap,
+      customTonsMap,
+      ricePrices,
+      workersNghi,
+      workersNguyen,
+      trauNghi,
+      trauNguyen,
+      waterDaysCustom,
+      manualBatches,
+    ]
+  );
+
+  const readLegacyCS1 = useCallback((): NhapCS1SavedPayload | null => {
+    try {
+      const savedPrices = localStorage.getItem('cs1_rice_prices');
+      const savedManual = localStorage.getItem('cs1_manual_batches');
+      if (!savedPrices && !savedManual) return null;
+      return {
+        teamAssignmentMap: {},
+        customTonsMap: {},
+        ricePrices: savedPrices ? (JSON.parse(savedPrices) as RiceTypePrice[]) : DEFAULT_CS1_RICE_PRICES,
+        workersNghi: DEFAULT_DOI_NGHI_WORKERS,
+        workersNguyen: DEFAULT_DOI_NGUYEN_WORKERS,
+        trauNghi: DEFAULT_OCTOBER_TRAU_NGHI,
+        trauNguyen: DEFAULT_OCTOBER_TRAU_NGUYEN,
+        waterDaysCustom: {},
+        manualBatches: savedManual ? (JSON.parse(savedManual) as CS1Batch[]) : [],
+      };
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleHydrateCS1 = useCallback((saved: NhapCS1SavedPayload | null) => {
+    if (saved) {
+      setTeamAssignmentMap(saved.teamAssignmentMap || {});
+      setCustomTonsMap(saved.customTonsMap || {});
+      if (Array.isArray(saved.ricePrices) && saved.ricePrices.length > 0) {
+        setRicePrices(saved.ricePrices);
+      }
+      if (Array.isArray(saved.workersNghi) && saved.workersNghi.length > 0) {
+        setWorkersNghi(saved.workersNghi);
+      }
+      if (Array.isArray(saved.workersNguyen) && saved.workersNguyen.length > 0) {
+        setWorkersNguyen(saved.workersNguyen);
+      }
+      if (Array.isArray(saved.trauNghi)) setTrauNghi(saved.trauNghi);
+      if (Array.isArray(saved.trauNguyen)) setTrauNguyen(saved.trauNguyen);
+      setWaterDaysCustom(saved.waterDaysCustom || {});
+      if (Array.isArray(saved.manualBatches)) setManualBatches(saved.manualBatches);
+    } else {
+      setTeamAssignmentMap({});
+      setCustomTonsMap({});
+      setRicePrices(DEFAULT_CS1_RICE_PRICES);
+      setWorkersNghi(DEFAULT_DOI_NGHI_WORKERS);
+      setWorkersNguyen(DEFAULT_DOI_NGUYEN_WORKERS);
+      setTrauNghi(DEFAULT_OCTOBER_TRAU_NGHI);
+      setTrauNguyen(DEFAULT_OCTOBER_TRAU_NGUYEN);
+      setWaterDaysCustom({});
+      setManualBatches([]);
+    }
+  }, []);
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<NhapCS1SavedPayload>({
+    tabKey: 'nhap_cs1',
+    monthKey: selectedMonthKey,
+    payload: cs1AutoSavePayload,
+    enabled: Boolean(selectedMonthKey),
+    legacyLocalStorageReader: readLegacyCS1,
+    onHydrate: handleHydrateCS1,
+  });
+
+  const handleResetCS1Month = async () => {
+    await resetSavedState();
+    setTeamAssignmentMap({});
+    setCustomTonsMap({});
+    setRicePrices(DEFAULT_CS1_RICE_PRICES);
+    setWorkersNghi(DEFAULT_DOI_NGHI_WORKERS);
+    setWorkersNguyen(DEFAULT_DOI_NGUYEN_WORKERS);
+    setTrauNghi(DEFAULT_OCTOBER_TRAU_NGHI);
+    setTrauNguyen(DEFAULT_OCTOBER_TRAU_NGUYEN);
+    setWaterDaysCustom({});
+    setManualBatches([]);
+  };
 
   // ─── Danh sách mẻ sấy Cơ Sở I trong tháng được chọn ────────────────────
   const rawMonthBatches = useMemo<CS1Batch[]>(() => {
@@ -1058,6 +1196,13 @@ export default function RiceNhapCS1View() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <PayrollSaveStatusBadge
+              status={saveStatus}
+              lastSavedAt={lastSavedAt}
+              error={saveError}
+              onRetry={retrySave}
+              onReset={selectedMonthKey ? handleResetCS1Month : undefined}
+            />
             <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".xlsx,.xls" className="hidden" />
             <button
               onClick={() => fileInputRef.current?.click()}

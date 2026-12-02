@@ -7,7 +7,7 @@
  * Căn cứ mẫu chuẩn: TONG_HOP_DOI_CHỤM LÒ_T10_2026_XONG.xlsx
  */
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RiceBatch } from '@/lib/rice-payroll/types';
 import { isCoSo1 } from '@/lib/rice-payroll/facility-filter';
 import { roundRiceTons } from '@/lib/rice-payroll/rounding';
@@ -18,6 +18,8 @@ import {
   DEFAULT_CHUM_LO_WORKERS,
   DEFAULT_CHUM_LO_UNIT_PRICE,
 } from '@/lib/rice-payroll/team-chum-lo-workers';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 
 function formatMoney(n: number): string {
   return Math.round(n).toLocaleString('vi-VN');
@@ -66,7 +68,13 @@ export default function RiceChumLoView() {
     const cs1Batches = batches.filter((b) => isCoSo1(b.dryFacility) && b.dryDate);
     const dates = cs1Batches.map((b) => b.dryDate);
     const months = getSortedMonthKeysFromDates(dates);
-    if (months.length > 0) {
+    let savedMonth = '';
+    try {
+      savedMonth = localStorage.getItem('chum_lo_selected_month') || '';
+    } catch {}
+    if (savedMonth && months.includes(savedMonth)) {
+      setSelectedMonthKey(savedMonth);
+    } else if (months.length > 0) {
       setSelectedMonthKey(months[0]);
     } else {
       setSelectedMonthKey('');
@@ -95,6 +103,64 @@ export default function RiceChumLoView() {
       setIsParsing(false);
     }
   }, [applyParsedBatches]);
+
+  useEffect(() => {
+    void loadSampleData();
+  }, [loadSampleData]);
+
+  useEffect(() => {
+    if (selectedMonthKey) {
+      try {
+        localStorage.setItem('chum_lo_selected_month', selectedMonthKey);
+      } catch {}
+    }
+  }, [selectedMonthKey]);
+
+  interface ChumLoSavedPayload {
+    unitPrice: number;
+    customTonsMap: Record<string, number>;
+    workers: ChumLoWorker[];
+  }
+
+  const chumLoAutoSavePayload = useMemo<ChumLoSavedPayload>(
+    () => ({ unitPrice, customTonsMap, workers }),
+    [unitPrice, customTonsMap, workers]
+  );
+
+  const handleHydrateChumLo = useCallback((saved: ChumLoSavedPayload | null) => {
+    if (saved) {
+      if (typeof saved.unitPrice === 'number') setUnitPrice(saved.unitPrice);
+      setCustomTonsMap(saved.customTonsMap || {});
+      if (Array.isArray(saved.workers) && saved.workers.length > 0) {
+        setWorkers(saved.workers);
+      }
+    } else {
+      setUnitPrice(DEFAULT_CHUM_LO_UNIT_PRICE);
+      setCustomTonsMap({});
+      setWorkers(DEFAULT_CHUM_LO_WORKERS);
+    }
+  }, []);
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<ChumLoSavedPayload>({
+    tabKey: 'chum_lo',
+    monthKey: selectedMonthKey,
+    payload: chumLoAutoSavePayload,
+    enabled: Boolean(selectedMonthKey),
+    onHydrate: handleHydrateChumLo,
+  });
+
+  const handleResetChumLo = async () => {
+    await resetSavedState();
+    setUnitPrice(DEFAULT_CHUM_LO_UNIT_PRICE);
+    setCustomTonsMap({});
+    setWorkers(DEFAULT_CHUM_LO_WORKERS);
+  };
 
   // Upload file Excel master từ máy người dùng
   const handleFileUpload = useCallback(
@@ -351,6 +417,13 @@ export default function RiceChumLoView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <PayrollSaveStatusBadge
+              status={saveStatus}
+              lastSavedAt={lastSavedAt}
+              error={saveError}
+              onRetry={retrySave}
+              onReset={selectedMonthKey ? handleResetChumLo : undefined}
+            />
             <input
               type="file"
               ref={fileInputRef}

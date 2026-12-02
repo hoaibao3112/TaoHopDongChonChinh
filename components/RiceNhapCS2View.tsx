@@ -30,6 +30,8 @@ import { DEFAULT_OCTOBER_TRAU_ITEMS } from '@/lib/rice-payroll/nhap-trau-config'
 import { getMonthKeyFromDate, getSortedMonthKeysFromDates } from '@/lib/rice-payroll/month-utils';
 import { getDefaultClassification, getDefaultTons } from '@/lib/rice-payroll/sample-classification';
 import { DOI_DUONG_WORKERS } from '@/lib/rice-payroll/team-duong-workers';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -140,7 +142,15 @@ export default function RiceNhapCS2View() {
       }
     });
     const cs2Months = getSortedMonthKeysFromDates(cs2Dates);
-    setSelectedMonthKey(cs2Months[0] ?? '');
+    let savedMonth = '';
+    try {
+      savedMonth = localStorage.getItem('cs2_selected_month') || '';
+    } catch {}
+    if (savedMonth && cs2Months.includes(savedMonth)) {
+      setSelectedMonthKey(savedMonth);
+    } else {
+      setSelectedMonthKey(cs2Months[0] ?? '');
+    }
   }, []);
 
   const loadSampleData = useCallback(async () => {
@@ -168,6 +178,146 @@ export default function RiceNhapCS2View() {
   useEffect(() => {
     loadSampleData();
   }, [loadSampleData]);
+
+  useEffect(() => {
+    if (selectedMonthKey) {
+      try {
+        localStorage.setItem('cs2_selected_month', selectedMonthKey);
+      } catch {}
+    }
+  }, [selectedMonthKey]);
+
+  interface CS2SavedPayload {
+    ricePrices: RiceTypePrice[];
+    chumLoPrice: number;
+    trauItems: NhapTrauItem[];
+    managementSalary: number;
+    iceUnitPricePerDay: number;
+    xuatTroOverrides: Record<string, boolean>;
+    priceCoTro: number;
+    priceKhongTro: number;
+    customBatchPrices: Record<string, number>;
+    customNhapTons: Record<string, number>;
+    customXuatTons: Record<string, number>;
+    workerAdvances: Record<string, number>;
+    workerSalaries: Record<string, number>;
+  }
+
+  const cs2AutoSavePayload = useMemo<CS2SavedPayload>(
+    () => ({
+      ricePrices,
+      chumLoPrice,
+      trauItems: selectedMonthKey ? (trauItemsByMonth[selectedMonthKey] ?? []) : [],
+      managementSalary,
+      iceUnitPricePerDay,
+      xuatTroOverrides,
+      priceCoTro,
+      priceKhongTro,
+      customBatchPrices,
+      customNhapTons,
+      customXuatTons,
+      workerAdvances,
+      workerSalaries,
+    }),
+    [
+      ricePrices,
+      chumLoPrice,
+      trauItemsByMonth,
+      selectedMonthKey,
+      managementSalary,
+      iceUnitPricePerDay,
+      xuatTroOverrides,
+      priceCoTro,
+      priceKhongTro,
+      customBatchPrices,
+      customNhapTons,
+      customXuatTons,
+      workerAdvances,
+      workerSalaries,
+    ]
+  );
+
+  const getDefaultCS2WorkerMaps = () => {
+    const adv: Record<string, number> = {};
+    const sal: Record<string, number> = {};
+    DOI_DUONG_WORKERS.forEach((w) => {
+      adv[w.name] = w.sampleOctoberAdvance ?? 0;
+      sal[w.name] = w.sampleOctoberSalary ?? 0;
+    });
+    return { adv, sal };
+  };
+
+  const handleHydrateCS2 = useCallback(
+    (saved: CS2SavedPayload | null) => {
+      if (saved) {
+        if (Array.isArray(saved.ricePrices) && saved.ricePrices.length > 0) {
+          setRicePrices(saved.ricePrices);
+        }
+        if (typeof saved.chumLoPrice === 'number') setChumLoPrice(saved.chumLoPrice);
+        if (Array.isArray(saved.trauItems) && selectedMonthKey) {
+          setTrauItemsByMonth((prev) => ({
+            ...prev,
+            [selectedMonthKey]: saved.trauItems,
+          }));
+        }
+        if (typeof saved.managementSalary === 'number') {
+          setManagementSalary(saved.managementSalary);
+        }
+        if (typeof saved.iceUnitPricePerDay === 'number') {
+          setIceUnitPricePerDay(saved.iceUnitPricePerDay);
+        }
+        setXuatTroOverrides(saved.xuatTroOverrides || {});
+        if (typeof saved.priceCoTro === 'number') setPriceCoTro(saved.priceCoTro);
+        if (typeof saved.priceKhongTro === 'number') setPriceKhongTro(saved.priceKhongTro);
+        setCustomBatchPrices(saved.customBatchPrices || {});
+        setCustomNhapTons(saved.customNhapTons || {});
+        setCustomXuatTons(saved.customXuatTons || {});
+        if (saved.workerAdvances) setWorkerAdvances(saved.workerAdvances);
+        if (saved.workerSalaries) setWorkerSalaries(saved.workerSalaries);
+      } else {
+        const defs = getDefaultCS2WorkerMaps();
+        setRicePrices(DEFAULT_RICE_PRICES);
+        setChumLoPrice(DEFAULT_CHUM_LO_PRICE);
+        if (selectedMonthKey) {
+          setTrauItemsByMonth((prev) => ({
+            ...prev,
+            [selectedMonthKey]:
+              selectedMonthKey === '10/2026' ? DEFAULT_OCTOBER_TRAU_ITEMS : [],
+          }));
+        }
+        setManagementSalary(6_000_000);
+        setIceUnitPricePerDay(10_000);
+        setXuatTroOverrides({});
+        setPriceCoTro(20_000);
+        setPriceKhongTro(16_000);
+        setCustomBatchPrices({});
+        setCustomNhapTons({});
+        setCustomXuatTons({});
+        setWorkerAdvances(defs.adv);
+        setWorkerSalaries(defs.sal);
+      }
+    },
+    [selectedMonthKey]
+  );
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<CS2SavedPayload>({
+    tabKey: 'cs2_duong',
+    monthKey: selectedMonthKey,
+    payload: cs2AutoSavePayload,
+    enabled: Boolean(selectedMonthKey),
+    onHydrate: handleHydrateCS2,
+  });
+
+  const handleResetCS2Month = async () => {
+    await resetSavedState();
+    handleHydrateCS2(null);
+  };
 
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -784,24 +934,33 @@ export default function RiceNhapCS2View() {
             </p>
           </div>
 
-          {/* Nút Xuất Excel Header */}
-          <button
-            onClick={handleExportUnifiedExcel}
-            disabled={isExporting || (nhapBatches.length === 0 && xuatBatches.length === 0)}
-            className="flex items-center gap-2 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white px-5 py-3 text-xs sm:text-sm font-bold shadow-xs transition-all hover:scale-102 active:scale-98 disabled:opacity-50 cursor-pointer shrink-0"
-          >
-            {isExporting ? (
-              <>
-                <span className="animate-spin text-base">⏳</span>
-                <span>Đang xuất 5 Sheets...</span>
-              </>
-            ) : (
-              <>
-                <span className="text-base">📥</span>
-                <span>Xuất Excel 5 Sheet (Đội Dương)</span>
-              </>
-            )}
-          </button>
+          {/* Nút Xuất Excel Header & Trạng thái lưu */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <PayrollSaveStatusBadge
+              status={saveStatus}
+              lastSavedAt={lastSavedAt}
+              error={saveError}
+              onRetry={retrySave}
+              onReset={selectedMonthKey ? handleResetCS2Month : undefined}
+            />
+            <button
+              onClick={handleExportUnifiedExcel}
+              disabled={isExporting || (nhapBatches.length === 0 && xuatBatches.length === 0)}
+              className="flex items-center gap-2 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white px-5 py-3 text-xs sm:text-sm font-bold shadow-xs transition-all hover:scale-102 active:scale-98 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              {isExporting ? (
+                <>
+                  <span className="animate-spin text-base">⏳</span>
+                  <span>Đang xuất 5 Sheets...</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-base">📥</span>
+                  <span>Xuất Excel 5 Sheet (Đội Dương)</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Thẻ thống kê nhanh trên Header */}

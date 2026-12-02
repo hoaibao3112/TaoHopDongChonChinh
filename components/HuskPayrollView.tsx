@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useRef, useMemo, useEffect, ChangeEvent } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback, ChangeEvent } from 'react';
 import Link from 'next/link';
 import { ScannedSlipItem, HuskSettings, DEFAULT_HUSK_SETTINGS } from '@/lib/husk/types';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import { calculateHuskTons } from '@/lib/husk/tonnage';
 import { formatWorkDescription, parseVehicle } from '@/lib/husk/plate';
 import { groupSlipsIfEnabled } from '@/lib/husk/merger';
@@ -304,20 +306,82 @@ export default function HuskPayrollView({
     setScannedSlips((prev) => prev.filter((s) => s.id !== id));
   };
 
-  // ─── Khôi phục danh sách phiếu cân đã quét từ localStorage (không mất khi chuyển tab) ─
-  React.useEffect(() => {
+  interface HuskDraftSavedPayload {
+    scannedSlips: ScannedSlipItem[];
+    settings: HuskSettings;
+  }
+
+  const huskDraftPayload = useMemo<HuskDraftSavedPayload>(
+    () => ({
+      scannedSlips: scannedSlips.map(({ thumbnailBase64, ...rest }) => ({
+        ...rest,
+        thumbnailBase64:
+          thumbnailBase64 && thumbnailBase64.length < 25000 ? thumbnailBase64 : undefined,
+      })),
+      settings,
+    }),
+    [scannedSlips, settings]
+  );
+
+  const readLegacyHuskDraft = useCallback((): HuskDraftSavedPayload | null => {
     try {
       const saved = localStorage.getItem('husk_scanned_slips_cache');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setScannedSlips(parsed);
-        }
-      }
-    } catch (e) {
-      console.error('Lỗi đọc husk_scanned_slips_cache:', e);
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed) || parsed.length === 0) return null;
+      return {
+        scannedSlips: parsed as ScannedSlipItem[],
+        settings: DEFAULT_HUSK_SETTINGS,
+      };
+    } catch {
+      return null;
     }
   }, []);
+
+  const handleHydrateHuskDraft = useCallback((saved: HuskDraftSavedPayload | null) => {
+    if (!saved) return;
+    if (saved.settings) {
+      setSettings((prev) => ({ ...prev, ...saved.settings }));
+    }
+    if (Array.isArray(saved.scannedSlips) && saved.scannedSlips.length > 0) {
+      // Ghép lại thumbnailBase64 nếu máy hiện tại có bản local cache
+      let localThumbMap = new Map<string, string>();
+      try {
+        const localRaw = localStorage.getItem('husk_scanned_slips_cache');
+        if (localRaw) {
+          const localArr = JSON.parse(localRaw) as ScannedSlipItem[];
+          if (Array.isArray(localArr)) {
+            localThumbMap = new Map(
+              localArr
+                .filter((s) => s.id && s.thumbnailBase64)
+                .map((s) => [s.id, s.thumbnailBase64!])
+            );
+          }
+        }
+      } catch {}
+      setScannedSlips(
+        saved.scannedSlips.map((s) => ({
+          ...s,
+          thumbnailBase64: s.thumbnailBase64 || localThumbMap.get(s.id),
+        }))
+      );
+    }
+  }, []);
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<HuskDraftSavedPayload>({
+    tabKey: 'husk_draft',
+    monthKey: 'global',
+    payload: huskDraftPayload,
+    enabled: true,
+    legacyLocalStorageReader: readLegacyHuskDraft,
+    onHydrate: handleHydrateHuskDraft,
+  });
 
   // ─── Tự động lưu cache mỗi khi danh sách phiếu cân thay đổi (Bảo vệ tràn hạn mức Quota) ──
   React.useEffect(() => {
@@ -349,12 +413,13 @@ export default function HuskPayrollView({
   }, [scannedSlips]);
 
   // Xóa danh sách phiếu để quét lại đợt mới
-  const handleClearScannedSlips = () => {
+  const handleClearScannedSlips = async () => {
     if (window.confirm('Bạn có chắc muốn xóa danh sách phiếu cân đã quét này để quét đợt mới không?')) {
       clearAllSlipImages();
       fileUrlMap.current.clear();
       setScannedSlips([]);
       localStorage.removeItem('husk_scanned_slips_cache');
+      await resetSavedState();
       setSuccessMessage('Đã làm mới danh sách phiếu cân!');
       setTimeout(() => setSuccessMessage(null), 3000);
     }
@@ -811,6 +876,12 @@ export default function HuskPayrollView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 sm:self-start">
+            <PayrollSaveStatusBadge
+              status={saveStatus}
+              lastSavedAt={lastSavedAt}
+              error={saveError}
+              onRetry={retrySave}
+            />
             <Link
               href="/nhap-say-tm"
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/40 bg-white/15 px-4 py-2.5 text-xs font-bold text-white shadow-2xs backdrop-blur-md transition hover:bg-white/25 active:scale-95"

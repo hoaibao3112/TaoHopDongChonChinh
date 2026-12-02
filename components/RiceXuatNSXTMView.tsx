@@ -42,6 +42,8 @@ import {
   getCurrentMonthKey,
   getSortedMonthKeysFromDates,
 } from '@/lib/rice-payroll/month-utils';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 
 function formatVND(val: number | null | undefined): string {
   if (val === null || val === undefined || isNaN(val)) return '0';
@@ -228,24 +230,19 @@ export default function RiceXuatNSXTMView() {
             .map((b) => b.dischargeDate || b.dryDate || b.weighDate)
         );
 
-        const initialMonth = tmMonths.includes('10/2026')
-          ? '10/2026'
-          : tmMonths[0] || '10/2026';
+        let savedMonth = '';
+        try {
+          savedMonth = localStorage.getItem('xuat_nsx_tm_selected_month') || '';
+        } catch {}
+
+        const initialMonth =
+          savedMonth && tmMonths.includes(savedMonth)
+            ? savedMonth
+            : tmMonths.includes('10/2026')
+              ? '10/2026'
+              : tmMonths[0] || '10/2026';
 
         setSelectedMonthKey(initialMonth);
-
-        // Kiểm tra xem có cấu hình giá đã lưu cho tháng này không
-        let initialPrices = DEFAULT_UNIT_PRICES;
-        try {
-          const savedPrices = localStorage.getItem(`nsx_tm_prices_${initialMonth}`);
-          if (savedPrices) {
-            initialPrices = { ...DEFAULT_UNIT_PRICES, ...JSON.parse(savedPrices) };
-          }
-        } catch {
-          // ignore
-        }
-        setUnitPrices(initialPrices);
-        populateMonthDays(initialMonth, loadedBatches, initialPrices);
       } catch (err: unknown) {
         if (!isMounted) return;
         setFileError((err as Error).message || 'Không thể tải dữ liệu mẻ lúa');
@@ -280,22 +277,100 @@ export default function RiceXuatNSXTMView() {
     });
   }, [allBatches, selectedMonthKey]);
 
-  // Chuyển tháng
+  // Chuyển tháng (hook auto-save sẽ tự nạp bản lưu của tháng mới hoặc mặc định từ file)
   const handleSelectMonth = (newMonth: string) => {
     setSelectedMonthKey(newMonth);
-    setBatchOverrides({});
-
-    let pricesForMonth = DEFAULT_UNIT_PRICES;
     try {
-      const saved = localStorage.getItem(`nsx_tm_prices_${newMonth}`);
-      if (saved) {
-        pricesForMonth = { ...DEFAULT_UNIT_PRICES, ...JSON.parse(saved) };
-      }
+      localStorage.setItem('xuat_nsx_tm_selected_month', newMonth);
+    } catch {}
+  };
+
+  interface XuatNSXTMSavedPayload {
+    unitPrices: NSXTMUnitPrices;
+    rows: NSXTMDayRow[];
+    batchOverrides: Record<string, { isCoTro: boolean; tons?: number }>;
+    nguoiLapBang: string;
+    nguoiXacNhan: string;
+    tamUng: number;
+  }
+
+  const xuatNsxAutoSavePayload = useMemo<XuatNSXTMSavedPayload>(
+    () => ({
+      unitPrices,
+      rows,
+      batchOverrides,
+      nguoiLapBang,
+      nguoiXacNhan,
+      tamUng,
+    }),
+    [unitPrices, rows, batchOverrides, nguoiLapBang, nguoiXacNhan, tamUng]
+  );
+
+  const readLegacyXuatNSXTM = useCallback((): XuatNSXTMSavedPayload | null => {
+    try {
+      const raw = localStorage.getItem(`nsx_tm_prices_${selectedMonthKey}`);
+      if (!raw) return null;
+      const prices = { ...DEFAULT_UNIT_PRICES, ...JSON.parse(raw) } as NSXTMUnitPrices;
+      return {
+        unitPrices: prices,
+        rows: [],
+        batchOverrides: {},
+        nguoiLapBang: 'Võ Hoàng Cẩm Tiên',
+        nguoiXacNhan: 'Huỳnh Anh Phát Thịnh',
+        tamUng: 0,
+      };
     } catch {
-      // ignore
+      return null;
     }
-    setUnitPrices(pricesForMonth);
-    populateMonthDays(newMonth, allBatches, pricesForMonth);
+  }, [selectedMonthKey]);
+
+  const handleHydrateXuatNSXTM = useCallback(
+    (saved: XuatNSXTMSavedPayload | null) => {
+      if (saved) {
+        const prices = saved.unitPrices
+          ? { ...DEFAULT_UNIT_PRICES, ...saved.unitPrices }
+          : DEFAULT_UNIT_PRICES;
+        setUnitPrices(prices);
+        setBatchOverrides(saved.batchOverrides || {});
+        if (typeof saved.nguoiLapBang === 'string') setNguoiLapBang(saved.nguoiLapBang);
+        if (typeof saved.nguoiXacNhan === 'string') setNguoiXacNhan(saved.nguoiXacNhan);
+        if (typeof saved.tamUng === 'number') setTamUng(saved.tamUng);
+
+        if (Array.isArray(saved.rows) && saved.rows.length > 0) {
+          setRows(saved.rows);
+        } else {
+          populateMonthDays(selectedMonthKey, allBatches, prices);
+        }
+      } else {
+        setBatchOverrides({});
+        setUnitPrices(DEFAULT_UNIT_PRICES);
+        setNguoiLapBang('Võ Hoàng Cẩm Tiên');
+        setNguoiXacNhan('Huỳnh Anh Phát Thịnh');
+        setTamUng(0);
+        populateMonthDays(selectedMonthKey, allBatches, DEFAULT_UNIT_PRICES);
+      }
+    },
+    [selectedMonthKey, allBatches, populateMonthDays]
+  );
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<XuatNSXTMSavedPayload>({
+    tabKey: 'xuat_nsx_tm',
+    monthKey: selectedMonthKey,
+    payload: xuatNsxAutoSavePayload,
+    enabled: !isLoadingFile && Boolean(selectedMonthKey),
+    legacyLocalStorageReader: readLegacyXuatNSXTM,
+    onHydrate: handleHydrateXuatNSXTM,
+  });
+
+  const handleResetXuatNSXTMMonth = async () => {
+    await resetSavedState();
+    handleHydrateXuatNSXTM(null);
   };
 
   // ─── 4. ĐIỀU CHỈNH ĐƠN GIÁ (FORM HANDLERS) ────────────────────────────────
@@ -835,6 +910,13 @@ export default function RiceXuatNSXTMView() {
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
+            <PayrollSaveStatusBadge
+              status={saveStatus}
+              lastSavedAt={lastSavedAt}
+              error={saveError}
+              onRetry={retrySave}
+              onReset={selectedMonthKey ? handleResetXuatNSXTMMonth : undefined}
+            />
             <input
               type="file"
               ref={fileInputRef}
