@@ -17,6 +17,10 @@ import {
   isVehicleOnLeave,
 } from '@/lib/vehicle-board/defaults';
 import { buildZaloUrl, getVehicleContact } from '@/lib/vehicle-board/contacts';
+import {
+  DispatchLeadTimeInfo,
+  estimateDispatchLeadTime,
+} from '@/lib/dang-tai/dispatch-lead-time';
 import { VehicleBoardState, VehicleItem } from '@/lib/vehicle-board/types';
 
 interface ContractScheduleViewProps {
@@ -58,7 +62,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
   const [filterDate, setFilterDate] = useState<string>(selectedDate);
   const [searchTerm, setSearchTerm] = useState('');
   const [kcsFilter, setKcsFilter] = useState('all');
-  const [ptFilter, setPtFilter] = useState<'all' | 'unassigned' | 'assigned'>('all');
+  const [ptFilter, setPtFilter] = useState<'all' | 'unassigned' | 'assigned' | 'urgent'>('all');
   const [hideCompleted, setHideCompleted] = useState(true);
 
   // Modals
@@ -186,6 +190,23 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     return Array.from(set).sort();
   }, [items]);
 
+  const leadInfoMap = useMemo(() => {
+    const map = new Map<string, DispatchLeadTimeInfo>();
+    for (const item of items) {
+      map.set(
+        item.id,
+        estimateDispatchLeadTime(
+          item.location,
+          item.supplier,
+          item.expectedDate,
+          item.vehicleIds.length > 0,
+          selectedDate
+        )
+      );
+    }
+    return map;
+  }, [items, selectedDate]);
+
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return items
@@ -198,6 +219,10 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
         if (kcsFilter !== 'all' && item.kcs.trim().toUpperCase() !== kcsFilter) return false;
         if (ptFilter === 'unassigned' && item.vehicleIds.length > 0) return false;
         if (ptFilter === 'assigned' && item.vehicleIds.length === 0) return false;
+        if (ptFilter === 'urgent') {
+          const info = leadInfoMap.get(item.id);
+          if (!info || (info.urgency !== 'overdue' && info.urgency !== 'today')) return false;
+        }
         if (q) {
           const hay = `${item.supplier} ${item.contractNo} ${item.kcs} ${item.riceType} ${item.location} ${item.vehicleText}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -210,12 +235,13 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
         if (da !== db) return da.localeCompare(db);
         return a.supplier.localeCompare(b.supplier, 'vi');
       });
-  }, [items, hideCompleted, dateFilterMode, filterDate, kcsFilter, ptFilter, searchTerm]);
+  }, [items, hideCompleted, dateFilterMode, filterDate, kcsFilter, ptFilter, searchTerm, leadInfoMap]);
 
   const stats = useMemo(() => {
     let totalRemainingTons = 0;
     let totalReceivedTons = 0;
     let unassigned = 0;
+    let urgentCount = 0;
     let nnAssigned = 0;
     let extAssigned = 0;
 
@@ -223,6 +249,10 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       const kg = item.remainingKg > 0 ? item.remainingKg : item.quantityKg;
       totalRemainingTons += kg / 1000;
       totalReceivedTons += (item.actualReceivedKg || 0) / 1000;
+      const info = leadInfoMap.get(item.id);
+      if (info && (info.urgency === 'overdue' || info.urgency === 'today')) {
+        urgentCount++;
+      }
       if (item.vehicleIds.length === 0) {
         unassigned++;
       } else {
@@ -237,10 +267,11 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       totalTons: Math.round(totalRemainingTons * 10) / 10,
       totalReceivedTons: Math.round(totalReceivedTons * 10) / 10,
       unassigned,
+      urgentCount,
       nnAssigned,
       extAssigned,
     };
-  }, [filteredItems, vehicleMap]);
+  }, [filteredItems, vehicleMap, leadInfoMap]);
 
   // Kiểm tra PT đang bị gán cho dòng khác cùng ngày
   const getVehicleConflictsOnDate = (dateStr: string, excludeItemId: string) => {
@@ -566,10 +597,27 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
               </span>
             </div>
           </div>
-          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5">
-            <div className="text-[11px] font-bold text-amber-700">Chưa Gán Phương Tiện</div>
-            <div className="text-lg font-black text-amber-900">{stats.unassigned} đợt</div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setPtFilter(ptFilter === 'urgent' ? 'all' : 'urgent')}
+            className={`rounded-2xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+              ptFilter === 'urgent'
+                ? 'border-rose-400 bg-rose-50 ring-2 ring-rose-500/20'
+                : 'border-amber-200 bg-amber-50/70 hover:border-amber-300'
+            }`}
+          >
+            <div className="text-[11px] font-bold text-amber-800">
+              Chưa Gán PT · Cần Điều Gấp
+            </div>
+            <div className="text-lg font-black text-amber-900">
+              {stats.unassigned} đợt{' '}
+              {stats.urgentCount > 0 && (
+                <span className="text-xs font-black text-rose-700">
+                  (🚨 {stats.urgentCount} gấp)
+                </span>
+              )}
+            </div>
+          </button>
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5">
             <div className="text-[11px] font-bold text-indigo-700">Đã Xếp PT (NN / Ngoài)</div>
             <div className="text-lg font-black text-indigo-900">
@@ -648,6 +696,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
             className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700"
           >
             <option value="all">Tất cả trạng thái PT</option>
+            <option value="urgent">🚨 Cần điều gấp hôm nay / trễ hạn</option>
             <option value="unassigned">Chưa gán PT</option>
             <option value="assigned">Đã gán PT</option>
           </select>
@@ -680,6 +729,15 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
               .map((id) => vehicleMap.get(id))
               .filter((v): v is VehicleItem => Boolean(v));
             const conflicts = getVehicleConflictsOnDate(item.expectedDate, item.id);
+            const leadInfo = leadInfoMap.get(item.id);
+            const urgencyBadgeClass =
+              leadInfo?.urgency === 'overdue' || leadInfo?.urgency === 'today'
+                ? 'bg-rose-50 border-rose-300 text-rose-800'
+                : leadInfo?.urgency === 'tomorrow'
+                  ? 'bg-amber-50 border-amber-300 text-amber-800'
+                  : leadInfo?.urgency === 'assigned'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-slate-100 border-slate-200 text-slate-700';
 
             return (
               <div
@@ -736,6 +794,18 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                   </div>
                   {item.location && (
                     <div className="mt-1 text-xs text-slate-500">📍 {item.location}</div>
+                  )}
+                  {leadInfo && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-block rounded-lg border px-2 py-0.5 text-[10px] font-black ${urgencyBadgeClass}`}
+                      >
+                        {leadInfo.urgencyLabel}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        ({leadInfo.zoneLabel})
+                      </span>
+                    </div>
                   )}
                   {item.remainingDeposit > 0 && (
                     <div className="mt-0.5 text-[11px] font-bold text-amber-700">
@@ -874,6 +944,15 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                     .map((id) => vehicleMap.get(id))
                     .filter((v): v is VehicleItem => Boolean(v));
                   const conflicts = getVehicleConflictsOnDate(item.expectedDate, item.id);
+                  const leadInfo = leadInfoMap.get(item.id);
+                  const urgencyBadgeClass =
+                    leadInfo?.urgency === 'overdue' || leadInfo?.urgency === 'today'
+                      ? 'bg-rose-50 border-rose-300 text-rose-800'
+                      : leadInfo?.urgency === 'tomorrow'
+                        ? 'bg-amber-50 border-amber-300 text-amber-800'
+                        : leadInfo?.urgency === 'assigned'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-slate-100 border-slate-200 text-slate-700';
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 align-top">
@@ -886,6 +965,15 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                           }
                           className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-900"
                         />
+                        {leadInfo && (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-block rounded-md border px-1.5 py-0.5 text-[10px] font-black ${urgencyBadgeClass}`}
+                            >
+                              {leadInfo.urgencyLabel}
+                            </span>
+                          </div>
+                        )}
                         {item.pushedToPlanDate && (
                           <div className="mt-1 text-[10px] font-bold text-emerald-700">
                             ✓ Đã đẩy {formatDateVN(item.pushedToPlanDate)}

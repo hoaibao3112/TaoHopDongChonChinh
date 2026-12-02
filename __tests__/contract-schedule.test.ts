@@ -5,6 +5,7 @@ import {
   isDefaultTangBoVehicle,
   sortVehiclesWithNNPriority,
 } from '../lib/dang-tai/contract-schedule-types';
+import { estimateDispatchLeadTime } from '../lib/dang-tai/dispatch-lead-time';
 import {
   parseContractExcelBuffer,
   parseContractScheduleFromTsv,
@@ -67,5 +68,31 @@ describe('Contract Schedule & Boss Rules', () => {
     // Không còn dòng nào quá khứ hơn 3 ngày (trước 2026-11-28)
     expect(items.some((it) => it.expectedDate < '2026-11-28')).toBe(false);
     expect(skippedClosedCount).toBeGreaterThan(2000);
+  });
+
+  it('tính đúng ngày cần điều tàu xuất phát trước từ Đốc Binh Kiều theo địa lý', () => {
+    const far = estimateDispatchLeadTime(
+      'KÊNH GIỒNG RIỀNG, KIÊN GIANG',
+      'HẢI GIỒNG RIỀNG',
+      '2026-12-05',
+      false,
+      '2026-12-02'
+    );
+    expect(far.zone).toBe('far');
+    expect(far.leadDays).toBe(3);
+    expect(far.dispatchDate).toBe('2026-12-02');
+    expect(far.urgency).toBe('today');
+
+    const near = estimateDispatchLeadTime(
+      'THÁP MƯỜI, ĐỒNG THÁP',
+      'ĐẤT NHÀ TAM NÔNG',
+      '2026-12-05',
+      false,
+      '2026-12-02'
+    );
+    expect(near.zone).toBe('near');
+    expect(near.leadDays).toBe(1);
+    expect(near.dispatchDate).toBe('2026-12-04');
+    expect(near.urgency).toBe('upcoming');
   });
 });
