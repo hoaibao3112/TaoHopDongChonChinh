@@ -21,7 +21,7 @@ const LEGEND_ROWS: { colId: VehicleColumnId; label: string; redDesc: string }[] 
   {
     colId: 'pt_trong',
     label: 'PT TRỐNG',
-    redDesc: 'KHÔNG CÓ LỊCH NHẬN HÀNG, NGHỈ PHÉP, BẢO TRÌ...',
+    redDesc: 'KHÔNG CÓ LỊCH NHẬN HÀNG, NGHỈ PHÉP, BẢO TRÌ,...',
   },
   {
     colId: 'pt_cho',
@@ -31,12 +31,12 @@ const LEGEND_ROWS: { colId: VehicleColumnId; label: string; redDesc: string }[] 
   {
     colId: 'pt_nhan_lua_kho',
     label: 'PT NHẬN LÚA KHÔ',
-    redDesc: 'ĐANG NHẬN LÚA KHÔ',
+    redDesc: 'ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN',
   },
   {
     colId: 'pt_nhan_lua_tuoi',
     label: 'PT NHẬN LÚA TƯƠI',
-    redDesc: 'ĐANG NHẬN LÚA TƯƠI',
+    redDesc: 'ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN',
   },
   {
     colId: 'pt_tang_bo',
