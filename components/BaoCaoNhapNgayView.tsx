@@ -151,48 +151,57 @@ export default function BaoCaoNhapNgayView() {
   return (
     <div className="space-y-6">
       {/* Header & Nạp file nhanh */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div>
-          <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
-            <span>📅</span>
-            <span>Báo Cáo Lúa Tươi &amp; Lúa Khô Nhập Ngày</span>
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Tổng hợp số lượng theo ngày cân (mặc định lùi 1 ngày), tách theo HĐ / ngoài HĐ, cơ sở sấy &amp; đếm phương tiện chưa về chờ thanh toán.
-          </p>
-        </div>
+      <div className="rounded-3xl border border-emerald-200 bg-gradient-to-r from-emerald-700 via-teal-700 to-emerald-800 p-6 text-white shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 text-lg font-bold">
+                📅
+              </span>
+              <span className="rounded-full bg-emerald-500/40 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-100 ring-1 ring-white/20">
+                Phân hệ nội bộ chuyên biệt
+              </span>
+            </div>
+            <h1 className="mt-2 text-xl sm:text-2xl font-black tracking-tight text-white">
+              Báo Cáo Lúa Tươi &amp; Lúa Khô Nhập Ngày
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-emerald-100/90 max-w-2xl">
+              Tổng hợp số lượng theo ngày cân (mặc định lùi 1 ngày), tách theo HĐ / ngoài HĐ, cơ sở sấy &amp; đếm phương tiện chưa về chờ thanh toán.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileKhoRef}
-            type="file"
-            accept=".xlsx,.xls"
-            onChange={handleUploadKho}
-            className="hidden"
-          />
-          <input
-            ref={fileTuoiRef}
-            type="file"
-            accept=".xlsx,.xls"
-            onChange={handleUploadTuoi}
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => fileKhoRef.current?.click()}
-            disabled={uploadingKho}
-            className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer disabled:opacity-50"
-          >
-            {uploadingKho ? '⏳ Đang đọc...' : '📤 Nạp File Lúa Khô'}
-          </button>
-          <button
-            type="button"
-            onClick={() => fileTuoiRef.current?.click()}
-            disabled={uploadingTuoi}
-            className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-50"
-          >
-            {uploadingTuoi ? '⏳ Đang đọc...' : '📤 Nạp File Lúa Tươi'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileKhoRef}
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={handleUploadKho}
+              className="hidden"
+            />
+            <input
+              ref={fileTuoiRef}
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={handleUploadTuoi}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileKhoRef.current?.click()}
+              disabled={uploadingKho}
+              className="rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-emerald-800 shadow-md hover:bg-emerald-50 disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              {uploadingKho ? '⏳ Đang đọc...' : '📤 Nạp File Lúa Khô'}
+            </button>
+            <button
+              type="button"
+              onClick={() => fileTuoiRef.current?.click()}
+              disabled={uploadingTuoi}
+              className="rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              {uploadingTuoi ? '⏳ Đang đọc...' : '📤 Nạp File Lúa Tươi'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -209,10 +218,10 @@ export default function BaoCaoNhapNgayView() {
       )}
 
       {/* Thanh chọn ngày báo cáo */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-indigo-950 whitespace-nowrap">
+            <label className="text-xs font-bold text-emerald-950 whitespace-nowrap">
               📅 Ngày nhập lúa báo cáo:
             </label>
             <input
@@ -220,7 +229,7 @@ export default function BaoCaoNhapNgayView() {
               value={dailyDate}
               onChange={(e) => setDailyDate(e.target.value)}
               placeholder="DD/MM/YYYY"
-              className="w-32 rounded-lg border border-indigo-300 px-3 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none bg-white"
+              className="w-32 rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-bold text-slate-800 focus:border-emerald-500 focus:outline-none bg-white"
             />
           </div>
 
@@ -228,7 +237,7 @@ export default function BaoCaoNhapNgayView() {
             <select
               value={availableDates.includes(dailyDate) ? dailyDate : ''}
               onChange={(e) => e.target.value && setDailyDate(e.target.value)}
-              className="rounded-lg border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white focus:border-emerald-500 focus:outline-none"
             >
               <option value="">-- Chọn ngày có trong file --</option>
               {availableDates.slice(0, 30).map((d) => (
@@ -242,13 +251,13 @@ export default function BaoCaoNhapNgayView() {
           <button
             type="button"
             onClick={() => setDailyDate(getYesterdayDateStr())}
-            className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition cursor-pointer"
+            className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
           >
             ⏪ Lùi 1 ngày (Hôm qua)
           </button>
         </div>
 
-        <div className="text-xs text-indigo-700 font-semibold">
+        <div className="text-xs text-emerald-700 font-semibold">
           Dữ liệu đang nạp: {tuoiRows.length} dòng tươi + {khoRows.length} dòng khô
         </div>
       </div>
