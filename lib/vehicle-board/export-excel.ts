@@ -31,12 +31,12 @@ const LEGEND_ROWS: { colId: VehicleColumnId; label: string; redDesc: string }[] 
   {
     colId: 'pt_nhan_lua_kho',
     label: 'PT NHẬN LÚA KHÔ',
-    redDesc: 'ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN',
+    redDesc: 'ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY',
   },
   {
     colId: 'pt_nhan_lua_tuoi',
     label: 'PT NHẬN LÚA TƯƠI',
-    redDesc: 'ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN',
+    redDesc: 'ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY',
   },
   {
     colId: 'pt_tang_bo',
