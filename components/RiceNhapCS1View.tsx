@@ -78,15 +78,27 @@ export default function RiceNhapCS1View() {
   const [newWorkerBank, setNewWorkerBank] = useState('');
 
   // ── State: Bảng Trấu Đội Nghị & Đội Nguyên ─────────────────────────────
-  const [trauNghi, setTrauNghi] = useState<NhapTrauItem[]>(DEFAULT_OCTOBER_TRAU_NGHI);
-  const [trauNguyen, setTrauNguyen] = useState<NhapTrauItem[]>(DEFAULT_OCTOBER_TRAU_NGUYEN);
+  const [trauNghi, setTrauNghi] = useState<NhapTrauItem[]>([]);
+  const [trauNguyen, setTrauNguyen] = useState<NhapTrauItem[]>([]);
   const [showTrauPanel, setShowTrauPanel] = useState(false);
+  const [trauFilterTeam, setTrauFilterTeam] = useState<'ALL' | CS1TeamKey>('ALL');
+  const [trauFormTeam, setTrauFormTeam] = useState<CS1TeamKey>('NGHỊ');
   const [newTrauDate, setNewTrauDate] = useState('');
   const [newTrauVehicle, setNewTrauVehicle] = useState('ÔNG 5');
   const [newTrauQty, setNewTrauQty] = useState('');
   const [newTrauPrice, setNewTrauPrice] = useState('27273');
   const [newTrauMoney, setNewTrauMoney] = useState('');
   const [editingTrauId, setEditingTrauId] = useState<string | null>(null);
+  const [editingTrauSourceTeam, setEditingTrauSourceTeam] = useState<CS1TeamKey | null>(null);
+
+  useEffect(() => {
+    if (viewMode === 'NGHỊ' || viewMode === 'NGUYÊN') {
+      setTrauFilterTeam(viewMode);
+      if (!editingTrauId) setTrauFormTeam(viewMode);
+    } else {
+      setTrauFilterTeam('ALL');
+    }
+  }, [viewMode, editingTrauId]);
 
   const computeTrauMoney = (vehicle: string, tonsNum: number, priceNum: number): number => {
     if (isNaN(tonsNum) || tonsNum <= 0) return 0;
@@ -129,8 +141,10 @@ export default function RiceNhapCS1View() {
     setNewTrauMoney(String(money));
   };
 
-  const handleStartEditTrau = (item: NhapTrauItem) => {
+  const handleStartEditTrau = (item: NhapTrauItem, sourceTeam: CS1TeamKey) => {
     setEditingTrauId(item.id);
+    setEditingTrauSourceTeam(sourceTeam);
+    setTrauFormTeam(sourceTeam);
     setNewTrauDate(item.date);
     setNewTrauVehicle(item.phuongTien);
     setNewTrauQty(String(item.soLuong));
@@ -142,11 +156,24 @@ export default function RiceNhapCS1View() {
 
   const handleCancelEditTrau = () => {
     setEditingTrauId(null);
+    setEditingTrauSourceTeam(null);
     setNewTrauDate('');
     setNewTrauVehicle('ÔNG 5');
     setNewTrauQty('');
     setNewTrauPrice('27273');
     setNewTrauMoney('');
+  };
+
+  const handleToggleTrauTeam = (item: NhapTrauItem, currentTeam: CS1TeamKey) => {
+    const targetTeam: CS1TeamKey = currentTeam === 'NGHỊ' ? 'NGUYÊN' : 'NGHỊ';
+    const movedItem: NhapTrauItem = { ...item, doiNhap: targetTeam };
+    if (currentTeam === 'NGHỊ') {
+      setTrauNghi((prev) => prev.filter((x) => x.id !== item.id));
+      setTrauNguyen((prev) => [...prev, movedItem]);
+    } else {
+      setTrauNguyen((prev) => prev.filter((x) => x.id !== item.id));
+      setTrauNghi((prev) => [...prev, movedItem]);
+    }
   };
 
   const handleSaveTrauItem = () => {
@@ -166,35 +193,47 @@ export default function RiceNhapCS1View() {
       ? 27273
       : (price > 0 ? price : (tons > 0 ? Math.round(thanhTien / tons) : 27000));
 
-    const setter = workerTab === 'NGUYÊN' ? setTrauNguyen : setTrauNghi;
+    const targetTeam = trauFormTeam;
 
-    if (editingTrauId) {
-      setter((prev) =>
-        prev.map((t) =>
-          t.id === editingTrauId
-            ? {
-                ...t,
-                date: newTrauDate.trim(),
-                phuongTien: vehicle,
-                soLuong: tons,
-                donGia: calculatedPrice,
-                thanhTien,
-              }
-            : t
-        )
-      );
-      setEditingTrauId(null);
-    } else {
-      const newItem: NhapTrauItem = {
-        id: `trau-${Date.now()}`,
+    if (editingTrauId && editingTrauSourceTeam) {
+      const updatedItem: NhapTrauItem = {
+        id: editingTrauId,
         date: newTrauDate.trim(),
-        doiNhap: workerTab,
+        doiNhap: targetTeam,
         phuongTien: vehicle,
         soLuong: tons,
         donGia: calculatedPrice,
         thanhTien,
       };
-      setter((prev) => [...prev, newItem]);
+      if (editingTrauSourceTeam === targetTeam) {
+        const setter = targetTeam === 'NGUYÊN' ? setTrauNguyen : setTrauNghi;
+        setter((prev) => prev.map((t) => (t.id === editingTrauId ? updatedItem : t)));
+      } else {
+        if (editingTrauSourceTeam === 'NGHỊ') {
+          setTrauNghi((prev) => prev.filter((t) => t.id !== editingTrauId));
+          setTrauNguyen((prev) => [...prev, updatedItem]);
+        } else {
+          setTrauNguyen((prev) => prev.filter((t) => t.id !== editingTrauId));
+          setTrauNghi((prev) => [...prev, updatedItem]);
+        }
+      }
+      setEditingTrauId(null);
+      setEditingTrauSourceTeam(null);
+    } else {
+      const newItem: NhapTrauItem = {
+        id: `trau-${Date.now()}`,
+        date: newTrauDate.trim(),
+        doiNhap: targetTeam,
+        phuongTien: vehicle,
+        soLuong: tons,
+        donGia: calculatedPrice,
+        thanhTien,
+      };
+      if (targetTeam === 'NGUYÊN') {
+        setTrauNguyen((prev) => [...prev, newItem]);
+      } else {
+        setTrauNghi((prev) => [...prev, newItem]);
+      }
     }
     setNewTrauDate('');
     setNewTrauQty('');
@@ -590,8 +629,16 @@ export default function RiceNhapCS1View() {
       if (Array.isArray(saved.workersNguyen) && saved.workersNguyen.length > 0) {
         setWorkersNguyen(saved.workersNguyen);
       }
-      if (Array.isArray(saved.trauNghi)) setTrauNghi(saved.trauNghi);
-      if (Array.isArray(saved.trauNguyen)) setTrauNguyen(saved.trauNguyen);
+      if (Array.isArray(saved.trauNghi)) {
+        setTrauNghi(saved.trauNghi);
+      } else {
+        setTrauNghi(selectedMonthKey === '10/2026' ? DEFAULT_OCTOBER_TRAU_NGHI : []);
+      }
+      if (Array.isArray(saved.trauNguyen)) {
+        setTrauNguyen(saved.trauNguyen);
+      } else {
+        setTrauNguyen(selectedMonthKey === '10/2026' ? DEFAULT_OCTOBER_TRAU_NGUYEN : []);
+      }
       setWaterDaysCustom(saved.waterDaysCustom || {});
       if (Array.isArray(saved.manualBatches)) setManualBatches(saved.manualBatches);
     } else {
@@ -600,12 +647,12 @@ export default function RiceNhapCS1View() {
       setRicePrices(DEFAULT_CS1_RICE_PRICES);
       setWorkersNghi(DEFAULT_DOI_NGHI_WORKERS);
       setWorkersNguyen(DEFAULT_DOI_NGUYEN_WORKERS);
-      setTrauNghi(DEFAULT_OCTOBER_TRAU_NGHI);
-      setTrauNguyen(DEFAULT_OCTOBER_TRAU_NGUYEN);
+      setTrauNghi(selectedMonthKey === '10/2026' ? DEFAULT_OCTOBER_TRAU_NGHI : []);
+      setTrauNguyen(selectedMonthKey === '10/2026' ? DEFAULT_OCTOBER_TRAU_NGUYEN : []);
       setWaterDaysCustom({});
       setManualBatches([]);
     }
-  }, []);
+  }, [selectedMonthKey]);
 
   const {
     saveStatus,
@@ -629,8 +676,8 @@ export default function RiceNhapCS1View() {
     setRicePrices(DEFAULT_CS1_RICE_PRICES);
     setWorkersNghi(DEFAULT_DOI_NGHI_WORKERS);
     setWorkersNguyen(DEFAULT_DOI_NGUYEN_WORKERS);
-    setTrauNghi(DEFAULT_OCTOBER_TRAU_NGHI);
-    setTrauNguyen(DEFAULT_OCTOBER_TRAU_NGUYEN);
+    setTrauNghi(selectedMonthKey === '10/2026' ? DEFAULT_OCTOBER_TRAU_NGHI : []);
+    setTrauNguyen(selectedMonthKey === '10/2026' ? DEFAULT_OCTOBER_TRAU_NGUYEN : []);
     setWaterDaysCustom({});
     setManualBatches([]);
   };
@@ -976,25 +1023,71 @@ export default function RiceNhapCS1View() {
   const waterDaysNghi = waterDaysCustom.NGHI ?? (calcWorkingDays(batchesNghi) || 13);
   const waterDaysNguyen = waterDaysCustom.NGUYEN ?? (calcWorkingDays(batchesNguyen) || 13);
 
-  // Thống kê tổng hợp theo đội
+  // Thống kê tổng hợp theo đội (dùng chung cho cả xem riêng 1 đội & so sánh 2 đội)
+  const buildTeamStats = (
+    batches: CS1Batch[],
+    trauItems: NhapTrauItem[],
+    waterDays: number,
+    workers: CS1Worker[]
+  ) => {
+    const dryKg = batches.reduce((s, b) => s + b.dryWeightKg, 0);
+    const tons = batches.reduce((s, b) => s + b.roundedTons, 0);
+    const luaMoney = batches.reduce((s, b) => s + b.thanhTien, 0);
+    const trauTons = trauItems.reduce((s, t) => s + t.soLuong, 0);
+    const trauMoney = trauItems.reduce((s, t) => s + t.thanhTien, 0);
+    const trauOng5 = trauItems.filter((t) => (t.phuongTien || '').toUpperCase().includes('ÔNG 5'));
+    const trauNgoai = trauItems.filter((t) => !(t.phuongTien || '').toUpperCase().includes('ÔNG 5'));
+    const tonsTrauOng5 = trauOng5.reduce((s, t) => s + t.soLuong, 0);
+    const moneyTrauOng5 = trauOng5.reduce((s, t) => s + t.thanhTien, 0);
+    const tonsTrauNgoai = trauNgoai.reduce((s, t) => s + t.soLuong, 0);
+    const moneyTrauNgoai = trauNgoai.reduce((s, t) => s + t.thanhTien, 0);
+    const waterMoney = waterDays * 10_000;
+    const grandTotal = luaMoney + trauMoney + waterMoney;
+    const advance = workers.reduce((s, w) => s + (w.advanceSalary || 0), 0);
+    const netRemaining = grandTotal - advance;
+    return {
+      batchesCount: batches.length,
+      dryKg,
+      tons,
+      luaMoney,
+      trauCount: trauItems.length,
+      trauTons,
+      trauMoney,
+      tonsTrauOng5,
+      moneyTrauOng5,
+      tonsTrauNgoai,
+      moneyTrauNgoai,
+      waterMoney,
+      grandTotal,
+      advance,
+      netRemaining,
+    };
+  };
+
+  const statsNghi = useMemo(
+    () => buildTeamStats(batchesNghi, trauNghi, waterDaysNghi, workersNghi),
+    [batchesNghi, trauNghi, waterDaysNghi, workersNghi]
+  );
+  const statsNguyen = useMemo(
+    () => buildTeamStats(batchesNguyen, trauNguyen, waterDaysNguyen, workersNguyen),
+    [batchesNguyen, trauNguyen, waterDaysNguyen, workersNguyen]
+  );
+
   const activeBatches = currentBatches;
-  const totalDryKg = useMemo(() => activeBatches.reduce((s, b) => s + b.dryWeightKg, 0), [activeBatches]);
-  const totalTons = useMemo(() => activeBatches.reduce((s, b) => s + b.roundedTons, 0), [activeBatches]);
-  const totalMoneyLua = useMemo(() => activeBatches.reduce((s, b) => s + b.thanhTien, 0), [activeBatches]);
+  const totalDryKg = viewMode === 'NGHỊ' ? statsNghi.dryKg : viewMode === 'NGUYÊN' ? statsNguyen.dryKg : statsNghi.dryKg + statsNguyen.dryKg;
+  const totalTons = viewMode === 'NGHỊ' ? statsNghi.tons : viewMode === 'NGUYÊN' ? statsNguyen.tons : statsNghi.tons + statsNguyen.tons;
+  const totalMoneyLua = viewMode === 'NGHỊ' ? statsNghi.luaMoney : viewMode === 'NGUYÊN' ? statsNguyen.luaMoney : statsNghi.luaMoney + statsNguyen.luaMoney;
 
   const currentTrauItems = viewMode === 'NGHỊ' ? trauNghi : viewMode === 'NGUYÊN' ? trauNguyen : [...trauNghi, ...trauNguyen];
-  const totalMoneyTrau = useMemo(() => currentTrauItems.reduce((s, t) => s + t.thanhTien, 0), [currentTrauItems]);
+  const totalMoneyTrau = viewMode === 'NGHỊ' ? statsNghi.trauMoney : viewMode === 'NGUYÊN' ? statsNguyen.trauMoney : statsNghi.trauMoney + statsNguyen.trauMoney;
+  const currentTonsTrauOng5 = viewMode === 'NGHỊ' ? statsNghi.tonsTrauOng5 : viewMode === 'NGUYÊN' ? statsNguyen.tonsTrauOng5 : statsNghi.tonsTrauOng5 + statsNguyen.tonsTrauOng5;
+  const currentMoneyTrauOng5 = viewMode === 'NGHỊ' ? statsNghi.moneyTrauOng5 : viewMode === 'NGUYÊN' ? statsNguyen.moneyTrauOng5 : statsNghi.moneyTrauOng5 + statsNguyen.moneyTrauOng5;
+  const currentTonsTrauNgoai = viewMode === 'NGHỊ' ? statsNghi.tonsTrauNgoai : viewMode === 'NGUYÊN' ? statsNguyen.tonsTrauNgoai : statsNghi.tonsTrauNgoai + statsNguyen.tonsTrauNgoai;
+  const currentMoneyTrauNgoai = viewMode === 'NGHỊ' ? statsNghi.moneyTrauNgoai : viewMode === 'NGUYÊN' ? statsNguyen.moneyTrauNgoai : statsNghi.moneyTrauNgoai + statsNguyen.moneyTrauNgoai;
 
-  const currentWaterMoney = viewMode === 'NGHỊ'
-    ? waterDaysNghi * 10_000
-    : viewMode === 'NGUYÊN'
-    ? waterDaysNguyen * 10_000
-    : (waterDaysNghi + waterDaysNguyen) * 10_000;
-
+  const currentWaterMoney = viewMode === 'NGHỊ' ? statsNghi.waterMoney : viewMode === 'NGUYÊN' ? statsNguyen.waterMoney : statsNghi.waterMoney + statsNguyen.waterMoney;
   const grandTotalMoney = totalMoneyLua + totalMoneyTrau + currentWaterMoney;
-
-  const currentWorkers = viewMode === 'NGHỊ' ? workersNghi : viewMode === 'NGUYÊN' ? workersNguyen : [...workersNghi, ...workersNguyen];
-  const totalAdvance = useMemo(() => currentWorkers.reduce((s, w) => s + (w.advanceSalary || 0), 0), [currentWorkers]);
+  const totalAdvance = viewMode === 'NGHỊ' ? statsNghi.advance : viewMode === 'NGUYÊN' ? statsNguyen.advance : statsNghi.advance + statsNguyen.advance;
   const netRemaining = grandTotalMoney - totalAdvance;
 
   // ─── Quản lý công nhân ─────────────────────────────────────────────────
@@ -1261,10 +1354,11 @@ export default function RiceNhapCS1View() {
             </div>
 
             {/* 3 Chế độ xem Đội */}
-            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
               <button
+                type="button"
                 onClick={() => setViewMode('ALL')}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${
+                className={`whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                   viewMode === 'ALL'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1273,26 +1367,28 @@ export default function RiceNhapCS1View() {
                 📊 Toàn bộ CS1 ({rawMonthBatches.length})
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('NGHỊ')}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 ${
+                className={`whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                   viewMode === 'NGHỊ'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-blue-700 hover:bg-blue-50'
                 }`}
               >
                 <span>🔵</span>
-                <span>Đội Anh Nghị ({batchesNghi.length})</span>
+                <span>Chỉ xem Đội Nghị ({batchesNghi.length})</span>
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('NGUYÊN')}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 ${
+                className={`whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                   viewMode === 'NGUYÊN'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-emerald-700 hover:bg-emerald-50'
                 }`}
               >
                 <span>🟢</span>
-                <span>Đội Anh Nguyên ({batchesNguyen.length})</span>
+                <span>Chỉ xem Đội Nguyên ({batchesNguyen.length})</span>
               </button>
             </div>
 
@@ -1526,51 +1622,371 @@ export default function RiceNhapCS1View() {
         </div>
       )}
 
-      {/* ─── KPI Cards ──────────────────────────────────────────────────── */}
+      {/* ─── KPI Cards & Tổng Hợp Từng Đội ────────────────────────────────── */}
       {selectedMonthKey && (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              {viewMode === 'ALL' ? 'Toàn bộ mẻ sấy CS1' : `Mẻ sấy ${viewMode === 'NGHỊ' ? 'Đội Nghị' : 'Đội Nguyên'}`}
-            </span>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tracking-tight text-slate-900">{activeBatches.length}</span>
-              <span className="text-xs text-slate-500">mẻ</span>
+        <div className="space-y-3">
+          {viewMode !== 'ALL' && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2 text-xs font-bold ${
+                viewMode === 'NGHỊ'
+                  ? 'border-blue-200 bg-blue-50 text-blue-900'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              }`}
+            >
+              <span>
+                {viewMode === 'NGHỊ' ? '🔵' : '🟢'} Đang lọc chỉ xem riêng:{' '}
+                <strong>{viewMode === 'NGHỊ' ? 'Đội Anh Nghị' : 'Đội Anh Nguyên'}</strong> — Toàn bộ bảng kê, sản lượng, trấu và quyết toán dưới đây là của riêng đội này.
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewMode('ALL')}
+                className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer"
+              >
+                Xem cả 2 đội
+              </button>
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">Tổng kg: {formatMoney(totalDryKg)} kg</div>
+          )}
+
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                {viewMode === 'ALL' ? 'Toàn bộ mẻ sấy CS1' : `Mẻ sấy ${viewMode === 'NGHỊ' ? 'Đội Nghị' : 'Đội Nguyên'}`}
+              </span>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tracking-tight text-slate-900">{activeBatches.length}</span>
+                <span className="text-xs text-slate-500">mẻ</span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {viewMode === 'ALL'
+                  ? `🔵 Nghị: ${statsNghi.batchesCount} mẻ · 🟢 Nguyên: ${statsNguyen.batchesCount} mẻ`
+                  : `Tổng kg: ${formatMoney(totalDryKg)} kg`}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Sản lượng quy đổi
+              </span>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tracking-tight text-orange-600">{totalTons}</span>
+                <span className="text-xs font-semibold text-orange-600">tấn</span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {viewMode === 'ALL'
+                  ? `🔵 Nghị: ${statsNghi.tons}t · 🟢 Nguyên: ${statsNguyen.tons}t`
+                  : `Tiền lúa: ${formatMoney(totalMoneyLua)} đ`}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Tổng tiền quyết toán
+              </span>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tracking-tight text-emerald-700">{formatMoney(grandTotalMoney)}</span>
+                <span className="text-xs font-bold text-emerald-600">đ</span>
+              </div>
+              <div className="mt-1 text-[11px] font-semibold text-emerald-700">
+                {viewMode === 'ALL'
+                  ? `🔵 Nghị: ${formatMoney(statsNghi.grandTotal)}đ · 🟢 Nguyên: ${formatMoney(statsNguyen.grandTotal)}đ`
+                  : `Lúa ${formatMoney(totalMoneyLua)} + Trấu ${formatMoney(totalMoneyTrau)} + Nước ${formatMoney(currentWaterMoney)}`}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Thực nhận còn lại
+              </span>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold tracking-tight text-blue-700">{formatMoney(netRemaining)}</span>
+                <span className="text-xs font-bold text-blue-600">đ</span>
+              </div>
+              <div className="mt-1 text-[11px] font-semibold text-blue-700">
+                {viewMode === 'ALL'
+                  ? `🔵 Nghị: ${formatMoney(statsNghi.netRemaining)}đ · 🟢 Nguyên: ${formatMoney(statsNguyen.netRemaining)}đ`
+                  : `Đã trừ tạm ứng: ${formatMoney(totalAdvance)} đ`}
+              </div>
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Sản lượng quy đổi
-            </span>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tracking-tight text-orange-600">{totalTons}</span>
-              <span className="text-xs font-semibold text-orange-600">tấn</span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-400">Tiền lúa: {formatMoney(totalMoneyLua)} đ</div>
-          </div>
+          {/* ─── Panel Quản Lý Nhập Trấu CS1 (Kiểu CS2 + Phân loại Đội Nghị / Nguyên) ─── */}
+          <div id="cs1-trau-panel" className="rounded-2xl border border-yellow-300 bg-white shadow-xs overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowTrauPanel((v) => !v)}
+              className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-yellow-50/70 border-b border-yellow-100 hover:bg-yellow-100/60 transition-colors cursor-pointer"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-amber-950">
+                  🌾 Quản Lý Nhập Trấu CS1 (Phân Loại Đội)
+                </h3>
+                <span className="rounded-full bg-yellow-200 text-yellow-950 text-[11px] font-black px-2.5 py-0.5">
+                  Tổng: {statsNghi.trauTons + statsNguyen.trauTons}t = {formatMoney(statsNghi.trauMoney + statsNguyen.trauMoney)}đ
+                </span>
+                <span className="rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold px-2 py-0.5">
+                  🔵 Nghị: {statsNghi.trauTons}t ({formatMoney(statsNghi.trauMoney)}đ)
+                </span>
+                <span className="rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold px-2 py-0.5">
+                  🟢 Nguyên: {statsNguyen.trauTons}t ({formatMoney(statsNguyen.trauMoney)}đ)
+                </span>
+              </div>
+              <span className="text-xs font-bold text-amber-800">
+                {showTrauPanel ? '▲ Thu gọn' : '▼ Mở nhập / phân loại trấu'}
+              </span>
+            </button>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Tổng tiền quyết toán
-            </span>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tracking-tight text-emerald-700">{formatMoney(grandTotalMoney)}</span>
-              <span className="text-xs font-bold text-emerald-600">đ</span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-400">Gồm: Lúa + Trấu + Nước đá</div>
-          </div>
+            {showTrauPanel && (
+              <div className="p-4 space-y-3">
+                {/* Bộ lọc xem trấu theo đội */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setTrauFilterTeam('ALL')}
+                      className={`rounded-lg px-3 py-1 text-xs font-bold cursor-pointer ${
+                        trauFilterTeam === 'ALL' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                      }`}
+                    >
+                      Tất cả ({trauNghi.length + trauNguyen.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setTrauFilterTeam('NGHỊ'); if (!editingTrauId) setTrauFormTeam('NGHỊ'); }}
+                      className={`rounded-lg px-3 py-1 text-xs font-bold cursor-pointer ${
+                        trauFilterTeam === 'NGHỊ' ? 'bg-blue-600 text-white shadow-xs' : 'text-blue-700'
+                      }`}
+                    >
+                      🔵 Đội Nghị ({trauNghi.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setTrauFilterTeam('NGUYÊN'); if (!editingTrauId) setTrauFormTeam('NGUYÊN'); }}
+                      className={`rounded-lg px-3 py-1 text-xs font-bold cursor-pointer ${
+                        trauFilterTeam === 'NGUYÊN' ? 'bg-emerald-600 text-white shadow-xs' : 'text-emerald-700'
+                      }`}
+                    >
+                      🟢 Đội Nguyên ({trauNguyen.length})
+                    </button>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    Xe <strong>Ông 5</strong>: 27.273đ/tấn (11t = 300k · 22t = 600k) · Ghe ngoài: 27.000đ/tấn
+                  </span>
+                </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Thực nhận còn lại
-            </span>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tracking-tight text-blue-700">{formatMoney(netRemaining)}</span>
-              <span className="text-xs font-bold text-blue-600">đ</span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-400">Đã trừ tạm ứng: {formatMoney(totalAdvance)} đ</div>
+                {/* Danh sách chuyến trấu (kèm nút đổi đội 1-click) */}
+                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {[
+                    ...(trauFilterTeam !== 'NGUYÊN' ? trauNghi.map((t) => ({ item: t, team: 'NGHỊ' as CS1TeamKey })) : []),
+                    ...(trauFilterTeam !== 'NGHỊ' ? trauNguyen.map((t) => ({ item: t, team: 'NGUYÊN' as CS1TeamKey })) : []),
+                  ].length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-amber-200 bg-amber-50/30 p-4 text-center text-xs text-slate-500">
+                      Chưa có chuyến trấu nào trong tháng {selectedMonthKey}. Dùng nút điền nhanh hoặc form bên dưới để thêm chuyến mới.
+                    </div>
+                  ) : (
+                    [
+                      ...(trauFilterTeam !== 'NGUYÊN' ? trauNghi.map((t) => ({ item: t, team: 'NGHỊ' as CS1TeamKey })) : []),
+                      ...(trauFilterTeam !== 'NGHỊ' ? trauNguyen.map((t) => ({ item: t, team: 'NGUYÊN' as CS1TeamKey })) : []),
+                    ].map(({ item: t, team }) => {
+                      const isOng5 = (t.phuongTien || '').toUpperCase().includes('ÔNG 5');
+                      const isTeamNghi = team === 'NGHỊ';
+                      return (
+                        <div
+                          key={t.id}
+                          className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-yellow-50/50 border border-yellow-200 text-xs"
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleTrauTeam(t, team)}
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-black cursor-pointer transition-all ${
+                                  isTeamNghi
+                                    ? 'bg-blue-100 text-blue-800 hover:bg-blue-200 ring-1 ring-blue-300'
+                                    : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 ring-1 ring-emerald-300'
+                                }`}
+                                title="Bấm để chuyển chuyến trấu sang đội kia"
+                              >
+                                {isTeamNghi ? '🔵 ĐỘI NGHỊ' : '🟢 ĐỘI NGUYÊN'} ⮂
+                              </button>
+                              <span className="font-bold text-slate-800">{t.phuongTien}</span>
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                  isOng5 ? 'bg-amber-100 text-amber-800' : 'bg-teal-100 text-teal-800'
+                                }`}
+                              >
+                                {isOng5 ? 'Xe Ông 5 (27.273đ)' : `Ghe ngoài (${formatMoney(t.donGia)}đ)`}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              📅 {t.date} · ⚖️ <strong className="text-slate-700">{t.soLuong} tấn</strong> · Đơn giá:{' '}
+                              <strong className="text-amber-900">{formatMoney(t.donGia)}đ</strong>/tấn
+                            </div>
+                          </div>
+                          <div className="text-right flex items-center gap-2">
+                            <span className="font-extrabold text-amber-900">{formatMoney(t.thanhTien)}đ</span>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditTrau(t, team)}
+                              className="px-2 py-1 rounded bg-amber-100 text-amber-800 text-[11px] font-bold cursor-pointer hover:bg-amber-200"
+                            >
+                              Sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (team === 'NGUYÊN') {
+                                  setTrauNguyen((prev) => prev.filter((x) => x.id !== t.id));
+                                } else {
+                                  setTrauNghi((prev) => prev.filter((x) => x.id !== t.id));
+                                }
+                              }}
+                              className="px-2 py-1 rounded bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer hover:bg-rose-200"
+                            >
+                              Xóa
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Nút chọn nhanh mẫu xe/ghe trấu (giống CS2) */}
+                <div className="pt-2 border-t border-yellow-200 space-y-1.5">
+                  <span className="text-[11px] font-bold text-slate-600 block">⚡ Điền nhanh chuyến trấu:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTrauPreset('ÔNG 5', 11, 27273, 300000)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold border border-amber-300 transition-colors cursor-pointer"
+                    >
+                      🚐 Nửa xe Ông 5 (11t = 300k · 27.273đ)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTrauPreset('ÔNG 5', 22, 27273, 600000)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold border border-amber-300 transition-colors cursor-pointer"
+                    >
+                      🚛 Nguyên xe Ông 5 (22t = 600k · 27.273đ)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTrauPreset('TÀU ĐÔ 49', 19, 27000, 513000)}
+                      className="px-2.5 py-1 rounded-lg bg-teal-100 hover:bg-teal-200 text-teal-900 text-[11px] font-bold border border-teal-300 transition-colors cursor-pointer"
+                    >
+                      🚤 Tàu Đô 49 (19t = 513k · 27.000đ)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTrauPreset('GHE NGOÀI', 20, 27000, 540000)}
+                      className="px-2.5 py-1 rounded-lg bg-teal-100 hover:bg-teal-200 text-teal-900 text-[11px] font-bold border border-teal-300 transition-colors cursor-pointer"
+                    >
+                      🚤 Ghe ngoài (20t = 540k · 27.000đ)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Form thêm / sửa chuyến trấu (có chọn Phân loại Đội) */}
+                <div className="pt-2 border-t border-yellow-200 space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Phân loại Đội:</label>
+                      <select
+                        value={trauFormTeam}
+                        onChange={(e) => setTrauFormTeam(e.target.value as CS1TeamKey)}
+                        className="w-full rounded-lg border border-amber-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-900"
+                      >
+                        <option value="NGHỊ">🔵 Đội Anh Nghị</option>
+                        <option value="NGUYÊN">🟢 Đội Anh Nguyên</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Ngày nhập:</label>
+                      <input
+                        type="text"
+                        placeholder="dd/mm/yyyy"
+                        value={newTrauDate}
+                        onChange={(e) => setNewTrauDate(e.target.value)}
+                        className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Xe / Ghe:</label>
+                      <input
+                        type="text"
+                        placeholder="vd: ÔNG 5"
+                        value={newTrauVehicle}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setNewTrauVehicle(val);
+                          const isO5 = val.toUpperCase().includes('ÔNG 5');
+                          const p = isO5 ? 27273 : 27000;
+                          setNewTrauPrice(String(p));
+                          const tons = parseFloat(newTrauQty);
+                          if (!isNaN(tons) && tons > 0) {
+                            const m = computeTrauMoney(val, tons, p);
+                            setNewTrauMoney(m > 0 ? String(m) : '');
+                          }
+                        }}
+                        className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-bold uppercase"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Số lượng (tấn):</label>
+                      <input
+                        type="number"
+                        step="any"
+                        placeholder="vd: 11 hoặc 20"
+                        value={newTrauQty}
+                        onChange={(e) => handleTrauTonsChange(e.target.value)}
+                        className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-black text-amber-800 text-right"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Đơn giá (đ/tấn):</label>
+                      <input
+                        type="number"
+                        step={500}
+                        placeholder="vd: 27273 hoặc 27000"
+                        value={newTrauPrice}
+                        onChange={(e) => handleTrauPriceChange(e.target.value)}
+                        className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-bold text-slate-800 text-right"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <div className="flex-1 min-w-[200px] flex items-center gap-1.5">
+                      <label className="text-[11px] font-bold text-slate-600 whitespace-nowrap">Thành tiền:</label>
+                      <input
+                        type="text"
+                        placeholder="Thành tiền VNĐ"
+                        value={newTrauMoney ? parseInt(newTrauMoney, 10).toLocaleString('vi-VN') : ''}
+                        onChange={(e) => setNewTrauMoney(e.target.value.replace(/\D/g, ''))}
+                        className="flex-1 rounded-lg border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-xs font-black text-amber-900"
+                      />
+                      <span className="text-xs text-slate-500 font-bold">đ</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveTrauItem}
+                      disabled={!newTrauDate.trim() || !newTrauQty}
+                      className="rounded-lg bg-amber-600 px-4 py-1.5 font-bold text-xs text-white hover:bg-amber-700 disabled:opacity-40 cursor-pointer shadow-2xs"
+                    >
+                      {editingTrauId ? '✓ Lưu sửa' : '+ Thêm chuyến'}
+                    </button>
+                    {editingTrauId && (
+                      <button
+                        type="button"
+                        onClick={handleCancelEditTrau}
+                        className="rounded-lg bg-slate-200 px-3 py-1.5 font-bold text-xs text-slate-700 hover:bg-slate-300 cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1975,38 +2391,77 @@ export default function RiceNhapCS1View() {
 
           {/* Cột phải 1/3: Quyết toán chi lương */}
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-4">
-            <div className="border-b border-slate-100 pb-3">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                Bảng Kê Quyết Toán Lương CS1
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                Đang xem: <strong className="text-orange-700">{viewMode === 'ALL' ? 'Toàn bộ CS1' : `Đội ${viewMode}`}</strong>
-              </p>
+            <div className="border-b border-slate-100 pb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  Bảng Kê Quyết Toán Lương CS1
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Đang xem: <strong className="text-orange-700">{viewMode === 'ALL' ? 'Toàn bộ CS1 (2 đội)' : `Chỉ Đội ${viewMode}`}</strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('ALL')}
+                  className={`rounded px-2 py-1 cursor-pointer ${viewMode === 'ALL' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'}`}
+                >
+                  2 đội
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('NGHỊ')}
+                  className={`rounded px-2 py-1 cursor-pointer ${viewMode === 'NGHỊ' ? 'bg-blue-600 text-white' : 'text-blue-700'}`}
+                >
+                  Nghị
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('NGUYÊN')}
+                  className={`rounded px-2 py-1 cursor-pointer ${viewMode === 'NGUYÊN' ? 'bg-emerald-600 text-white' : 'text-emerald-700'}`}
+                >
+                  Nguyên
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="space-y-2.5 text-xs">
               <div className="flex items-center justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-600">Tiền lúa nhập sấy:</span>
+                <span className="text-slate-600">1. Tiền lúa nhập sấy:</span>
                 <span className="font-bold font-mono text-slate-900">{formatMoney(totalMoneyLua)} đ</span>
               </div>
 
               <div className="flex items-center justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-600 flex items-center gap-1.5">
-                  <span>Tiền nhập trấu ({currentTrauItems.length} chuyến):</span>
+                  <span>2. Nhập trấu ({currentTrauItems.length} chuyến):</span>
                   <button
                     type="button"
-                    onClick={() => setShowTrauPanel((prev) => !prev)}
+                    onClick={() => {
+                      setShowTrauPanel(true);
+                      document.getElementById('cs1-trau-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
                     className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200 cursor-pointer"
                   >
-                    {showTrauPanel ? 'Ẩn bảng trấu' : '👁️ Xem/Sửa'}
+                    👁️ Xem/Sửa
                   </button>
                 </span>
                 <span className="font-bold font-mono text-slate-900">{formatMoney(totalMoneyTrau)} đ</span>
               </div>
 
+              <div className="pl-3 space-y-1 text-[11px] text-slate-500">
+                <div className="flex justify-between">
+                  <span>• Trấu xe Ông 5 ({currentTonsTrauOng5}t):</span>
+                  <span className="font-mono font-semibold text-slate-700">{formatMoney(currentMoneyTrauOng5)} đ</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>• Trấu ghe ngoài ({currentTonsTrauNgoai}t):</span>
+                  <span className="font-mono font-semibold text-slate-700">{formatMoney(currentMoneyTrauNgoai)} đ</span>
+                </div>
+              </div>
+
               <div className="flex items-center justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-600">
-                  Tiền nước đá (
+                  3. Tiền nước đá (
                   {viewMode === 'NGHỊ' ? `${waterDaysNghi} ngày` : viewMode === 'NGUYÊN' ? `${waterDaysNguyen} ngày` : 'cả 2 đội'}
                   ):
                 </span>
@@ -2025,12 +2480,35 @@ export default function RiceNhapCS1View() {
                 <span className="font-bold text-rose-600 font-mono">- {formatMoney(totalAdvance)} đ</span>
               </div>
 
-              <div className="flex items-center justify-between py-2 border-t-2 border-slate-900 bg-amber-50 px-3 rounded-xl mt-4">
+              <div className="flex items-center justify-between py-2 border-t-2 border-slate-900 bg-amber-50 px-3 rounded-xl mt-2">
                 <span className="font-bold text-slate-900 uppercase tracking-wide">Còn lại thực chi:</span>
                 <span className="font-black text-rose-700 font-mono text-base">
                   {formatMoney(netRemaining)} đ
                 </span>
               </div>
+
+              {viewMode === 'ALL' && (
+                <div className="grid grid-cols-2 gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('NGHỊ')}
+                    className="rounded-xl border border-blue-200 bg-blue-50/70 p-2 text-left hover:bg-blue-100/70 transition cursor-pointer"
+                  >
+                    <div className="text-[10px] font-black text-blue-800">🔵 ĐỘI NGHỊ</div>
+                    <div className="text-xs font-black text-slate-900 font-mono">{formatMoney(statsNghi.grandTotal)} đ</div>
+                    <div className="text-[10px] text-blue-700">Còn lại: {formatMoney(statsNghi.netRemaining)} đ</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('NGUYÊN')}
+                    className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2 text-left hover:bg-emerald-100/70 transition cursor-pointer"
+                  >
+                    <div className="text-[10px] font-black text-emerald-800">🟢 ĐỘI NGUYÊN</div>
+                    <div className="text-xs font-black text-slate-900 font-mono">{formatMoney(statsNguyen.grandTotal)} đ</div>
+                    <div className="text-[10px] text-emerald-700">Còn lại: {formatMoney(statsNguyen.netRemaining)} đ</div>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="pt-2 space-y-2">
@@ -2066,231 +2544,6 @@ export default function RiceNhapCS1View() {
                   📄 File Đội Nguyên
                 </button>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── Bảng Chi Tiết Nhập Trấu CS1 (Đội Nghị & Đội Nguyên - Giống CS2) ── */}
-      {selectedMonthKey && showTrauPanel && (
-        <div className="rounded-2xl border-2 border-yellow-300 bg-white p-5 shadow-md space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-yellow-100 pb-3">
-            <div>
-              <h3 className="text-sm font-black uppercase tracking-wider text-amber-950 flex items-center gap-2">
-                <span>🌾</span>
-                <span>
-                  Quản Lý Nhập Trấu CS1 — {workerTab === 'NGUYÊN' ? 'Đội Anh Nguyên' : 'Đội Anh Nghị'}
-                </span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Xe <strong>Ông 5</strong> mặc định <strong>27.273đ/tấn</strong> (11t = 300k · 22t = 600k), ghe/xe ngoài mặc định <strong>27.000đ/tấn</strong>. Tự động cộng vào lương &amp; xuất sheet Nhập Trấu.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => { setWorkerTab('NGHỊ'); handleCancelEditTrau(); }}
-                  className={`rounded-lg px-3 py-1 text-xs font-bold cursor-pointer ${
-                    workerTab === 'NGHỊ' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  Đội Nghị ({trauNghi.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setWorkerTab('NGUYÊN'); handleCancelEditTrau(); }}
-                  className={`rounded-lg px-3 py-1 text-xs font-bold cursor-pointer ${
-                    workerTab === 'NGUYÊN' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  Đội Nguyên ({trauNguyen.length})
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowTrauPanel(false)}
-                className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
-              >
-                ✕ Đóng
-              </button>
-            </div>
-          </div>
-
-          {/* Danh sách chuyến trấu */}
-          <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-            {(workerTab === 'NGUYÊN' ? trauNguyen : trauNghi).map((t) => {
-              const isOng5 = (t.phuongTien || '').toUpperCase().includes('ÔNG 5');
-              return (
-                <div
-                  key={t.id}
-                  className="flex items-center justify-between p-2.5 rounded-xl bg-yellow-50/50 border border-yellow-200 text-xs"
-                >
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-slate-800">{t.phuongTien}</span>
-                      <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                          isOng5 ? 'bg-amber-100 text-amber-800' : 'bg-teal-100 text-teal-800'
-                        }`}
-                      >
-                        {isOng5 ? 'Xe Ông 5 (27.273đ)' : `Ghe ngoài (${formatMoney(t.donGia)}đ)`}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      📅 {t.date} · ⚖️ <strong className="text-slate-700">{t.soLuong} tấn</strong> · Đơn giá:{' '}
-                      <strong className="text-amber-900">{formatMoney(t.donGia)}đ</strong>/tấn
-                    </div>
-                  </div>
-                  <div className="text-right flex items-center gap-2">
-                    <span className="font-extrabold text-amber-900">{formatMoney(t.thanhTien)}đ</span>
-                    <button
-                      type="button"
-                      onClick={() => handleStartEditTrau(t)}
-                      className="px-2 py-1 rounded bg-amber-100 text-amber-800 text-[11px] font-bold cursor-pointer hover:bg-amber-200"
-                    >
-                      Sửa
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (workerTab === 'NGUYÊN') {
-                          setTrauNguyen((prev) => prev.filter((x) => x.id !== t.id));
-                        } else {
-                          setTrauNghi((prev) => prev.filter((x) => x.id !== t.id));
-                        }
-                      }}
-                      className="px-2 py-1 rounded bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer hover:bg-rose-200"
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Nút chọn nhanh mẫu xe/ghe trấu (giống CS2) */}
-          <div className="pt-2 border-t border-yellow-200 space-y-1.5">
-            <span className="text-[11px] font-bold text-slate-600 block">⚡ Điền nhanh chuyến trấu:</span>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleSelectTrauPreset('ÔNG 5', 11, 27273, 300000)}
-                className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold border border-amber-300 transition-colors cursor-pointer"
-              >
-                🚐 Nửa xe Ông 5 (11t = 300k · 27.273đ)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectTrauPreset('ÔNG 5', 22, 27273, 600000)}
-                className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold border border-amber-300 transition-colors cursor-pointer"
-              >
-                🚛 Nguyên xe Ông 5 (22t = 600k · 27.273đ)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectTrauPreset('TÀU ĐÔ 49', 19, 27000, 513000)}
-                className="px-2.5 py-1 rounded-lg bg-teal-100 hover:bg-teal-200 text-teal-900 text-[11px] font-bold border border-teal-300 transition-colors cursor-pointer"
-              >
-                🚤 Tàu Đô 49 (19t = 513k · 27.000đ)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectTrauPreset('GHE NGOÀI', 20, 27000, 540000)}
-                className="px-2.5 py-1 rounded-lg bg-teal-100 hover:bg-teal-200 text-teal-900 text-[11px] font-bold border border-teal-300 transition-colors cursor-pointer"
-              >
-                🚤 Ghe ngoài (20t = 540k · 27.000đ)
-              </button>
-            </div>
-          </div>
-
-          {/* Form thêm / sửa chuyến trấu */}
-          <div className="pt-2 border-t border-yellow-200 space-y-2.5 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div>
-                <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Ngày nhập:</label>
-                <input
-                  type="text"
-                  placeholder="dd/mm/yyyy"
-                  value={newTrauDate}
-                  onChange={(e) => setNewTrauDate(e.target.value)}
-                  className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Xe / Ghe:</label>
-                <input
-                  type="text"
-                  placeholder="vd: ÔNG 5"
-                  value={newTrauVehicle}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNewTrauVehicle(val);
-                    const isO5 = val.toUpperCase().includes('ÔNG 5');
-                    const p = isO5 ? 27273 : 27000;
-                    setNewTrauPrice(String(p));
-                    const tons = parseFloat(newTrauQty);
-                    if (!isNaN(tons) && tons > 0) {
-                      const m = computeTrauMoney(val, tons, p);
-                      setNewTrauMoney(m > 0 ? String(m) : '');
-                    }
-                  }}
-                  className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-bold uppercase"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Số lượng (tấn):</label>
-                <input
-                  type="number"
-                  step="any"
-                  placeholder="vd: 11 hoặc 20"
-                  value={newTrauQty}
-                  onChange={(e) => handleTrauTonsChange(e.target.value)}
-                  className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-black text-amber-800 text-right"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Đơn giá (đ/tấn):</label>
-                <input
-                  type="number"
-                  step={500}
-                  placeholder="vd: 27273 hoặc 27000"
-                  value={newTrauPrice}
-                  onChange={(e) => handleTrauPriceChange(e.target.value)}
-                  className="w-full rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-bold text-slate-800 text-right"
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 items-center">
-              <div className="flex-1 min-w-[200px] flex items-center gap-1.5">
-                <label className="text-[11px] font-bold text-slate-600 whitespace-nowrap">Thành tiền:</label>
-                <input
-                  type="text"
-                  placeholder="Thành tiền VNĐ"
-                  value={newTrauMoney ? parseInt(newTrauMoney, 10).toLocaleString('vi-VN') : ''}
-                  onChange={(e) => setNewTrauMoney(e.target.value.replace(/\D/g, ''))}
-                  className="flex-1 rounded-lg border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-xs font-black text-amber-900"
-                />
-                <span className="text-xs text-slate-500 font-bold">đ</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleSaveTrauItem}
-                disabled={!newTrauDate.trim() || !newTrauQty}
-                className="rounded-lg bg-amber-600 px-4 py-1.5 font-bold text-xs text-white hover:bg-amber-700 disabled:opacity-40 cursor-pointer shadow-2xs"
-              >
-                {editingTrauId ? '✓ Lưu sửa' : '+ Thêm chuyến'}
-              </button>
-              {editingTrauId && (
-                <button
-                  type="button"
-                  onClick={handleCancelEditTrau}
-                  className="rounded-lg bg-slate-200 px-3 py-1.5 font-bold text-xs text-slate-700 hover:bg-slate-300 cursor-pointer"
-                >
-                  Hủy
-                </button>
-              )}
             </div>
           </div>
         </div>
