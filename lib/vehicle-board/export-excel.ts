@@ -151,7 +151,7 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
       if (item) {
         const isNN = item.group === 'nguyen_nguyen';
         const displayIdx = isNN ? r + 1 : r - colData.nn.length + 1;
-        const nameColor = onLeave ? 'FF6B7280' : isNN ? 'FFC00000' : 'FF000000';
+        const nameColor = onLeave ? 'FF6B7280' : 'FF000000';
         const noteColor = onLeave ? 'FF6B7280' : 'FFC00000';
         if (item.note) {
           rowHasNote = true;
