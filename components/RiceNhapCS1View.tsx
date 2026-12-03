@@ -62,6 +62,9 @@ export default function RiceNhapCS1View() {
   // ── State: Tùy chỉnh số Tấn thủ công (key = batchId) ───────────────────
   const [customTonsMap, setCustomTonsMap] = useState<Record<string, number>>({});
 
+  // ── State: Tùy chỉnh Phương tiện Tăng Bo (lúa xe) (key = batchId) ──────
+  const [customBoVehicleMap, setCustomBoVehicleMap] = useState<Record<string, string>>({});
+
   // ── State: Bảng giá loại lúa ────────────────────────────────────────────
   const [ricePrices, setRicePrices] = useState<RiceTypePrice[]>(DEFAULT_CS1_RICE_PRICES);
   const [showPricePanel, setShowPricePanel] = useState(false);
@@ -235,6 +238,7 @@ export default function RiceNhapCS1View() {
     customerName: string;
     riceType: string;
     vehicleName: string;
+    freshBoVehicle: string;
     tons: string;
     kg: string;
     pricePerTon: string;
@@ -248,6 +252,7 @@ export default function RiceNhapCS1View() {
     customerName: '',
     riceType: 'L5451',
     vehicleName: '',
+    freshBoVehicle: '',
     tons: '',
     kg: '',
     pricePerTon: '20000',
@@ -520,6 +525,7 @@ export default function RiceNhapCS1View() {
   interface NhapCS1SavedPayload {
     teamAssignmentMap: Record<string, CS1TeamKey>;
     customTonsMap: Record<string, number>;
+    customBoVehicleMap?: Record<string, string>;
     ricePrices: RiceTypePrice[];
     workersNghi: CS1Worker[];
     workersNguyen: CS1Worker[];
@@ -533,6 +539,7 @@ export default function RiceNhapCS1View() {
     () => ({
       teamAssignmentMap,
       customTonsMap,
+      customBoVehicleMap,
       ricePrices,
       workersNghi,
       workersNguyen,
@@ -544,6 +551,7 @@ export default function RiceNhapCS1View() {
     [
       teamAssignmentMap,
       customTonsMap,
+      customBoVehicleMap,
       ricePrices,
       workersNghi,
       workersNguyen,
@@ -579,6 +587,7 @@ export default function RiceNhapCS1View() {
     if (saved) {
       setTeamAssignmentMap(saved.teamAssignmentMap || {});
       setCustomTonsMap(saved.customTonsMap || {});
+      setCustomBoVehicleMap(saved.customBoVehicleMap || {});
       if (Array.isArray(saved.ricePrices) && saved.ricePrices.length > 0) {
         setRicePrices(saved.ricePrices);
       }
@@ -595,6 +604,7 @@ export default function RiceNhapCS1View() {
     } else {
       setTeamAssignmentMap({});
       setCustomTonsMap({});
+      setCustomBoVehicleMap({});
       setRicePrices(DEFAULT_CS1_RICE_PRICES);
       setWorkersNghi(DEFAULT_DOI_NGHI_WORKERS);
       setWorkersNguyen(DEFAULT_DOI_NGUYEN_WORKERS);
@@ -624,6 +634,7 @@ export default function RiceNhapCS1View() {
     await resetSavedState();
     setTeamAssignmentMap({});
     setCustomTonsMap({});
+    setCustomBoVehicleMap({});
     setRicePrices(DEFAULT_CS1_RICE_PRICES);
     setWorkersNghi(DEFAULT_DOI_NGHI_WORKERS);
     setWorkersNguyen(DEFAULT_DOI_NGUYEN_WORKERS);
@@ -647,6 +658,8 @@ export default function RiceNhapCS1View() {
         const batchId = b.id || `cs1-${idx}`;
         const autoTons = roundRiceTons(b.dryWeightKg);
         const tons = customTonsMap[batchId] !== undefined ? customTonsMap[batchId] : autoTons;
+        const boVehicle =
+          customBoVehicleMap[batchId] !== undefined ? customBoVehicleMap[batchId] : b.freshBoVehicle;
         const price = getPriceForRice(b.riceType);
         const thanhTien = tons * price;
 
@@ -667,7 +680,7 @@ export default function RiceNhapCS1View() {
           vehicleName: b.vehicleName,
           riceType: b.riceType,
           freshWeightKg: b.freshWeightKg,
-          freshBoVehicle: b.freshBoVehicle,
+          freshBoVehicle: boVehicle,
           dryDate: b.dryDate,
           dryFacility: b.dryFacility || 'CƠ SỞ I',
           dryWeightKg: b.dryWeightKg,
@@ -682,6 +695,8 @@ export default function RiceNhapCS1View() {
       .filter((b) => b.dryDate && getMonthKeyFromDate(b.dryDate) === selectedMonthKey)
       .map((b, idx) => {
         const tons = customTonsMap[b.id] !== undefined ? customTonsMap[b.id] : b.roundedTons;
+        const boVehicle =
+          customBoVehicleMap[b.id] !== undefined ? customBoVehicleMap[b.id] : b.freshBoVehicle;
         const team = teamAssignmentMap[b.id] || b.doiNhap;
         const price = b.pricePerTon || getPriceForRice(b.riceType);
         const thanhTien = tons * price;
@@ -689,6 +704,7 @@ export default function RiceNhapCS1View() {
           ...b,
           contractNo: b.contractNo || `+${idx + 1}`,
           doiNhap: team,
+          freshBoVehicle: boVehicle,
           roundedTons: tons,
           pricePerTon: price,
           thanhTien,
@@ -714,7 +730,37 @@ export default function RiceNhapCS1View() {
       const kB = parseDateKey(b.dryDate || b.weighDate);
       return kA - kB;
     });
-  }, [allBatches, selectedMonthKey, customTonsMap, getPriceForRice, teamAssignmentMap, manualBatches]);
+  }, [allBatches, selectedMonthKey, customTonsMap, customBoVehicleMap, getPriceForRice, teamAssignmentMap, manualBatches]);
+
+  const boVehicleSuggestions = useMemo(() => {
+    const set = new Set<string>([
+      'ĐỜI TỈA',
+      'NGUYÊN NGUYÊN 08',
+      'NGUYÊN NGUYÊN 16',
+      'NGUYÊN NGUYÊN 19',
+      'NGUYÊN NGUYÊN 21',
+      'NGUYÊN NGUYÊN 24',
+    ]);
+    for (const b of rawMonthBatches) {
+      if (b.freshBoVehicle?.trim()) set.add(b.freshBoVehicle.trim().toUpperCase());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [rawMonthBatches]);
+
+  const handleUpdateBoVehicle = (batchId: string, value: string) => {
+    setCustomBoVehicleMap((prev) => ({
+      ...prev,
+      [batchId]: value.toUpperCase(),
+    }));
+  };
+
+  const handleResetBoVehicle = (batchId: string) => {
+    setCustomBoVehicleMap((prev) => {
+      const next = { ...prev };
+      delete next[batchId];
+      return next;
+    });
+  };
 
   // Lọc theo chế độ xem (ALL / NGHỊ / NGUYÊN)
   const currentBatches = useMemo(() => {
@@ -804,7 +850,8 @@ export default function RiceNhapCS1View() {
       team: otherTeam,
       customerName: batch.customerName || '',
       riceType: batch.riceType || '',
-      vehicleName: batch.vehicleName || batch.freshBoVehicle || '',
+      vehicleName: batch.vehicleName || '',
+      freshBoVehicle: batch.freshBoVehicle || '',
       tons: '',
       kg: '',
       pricePerTon: String(price),
@@ -824,6 +871,7 @@ export default function RiceNhapCS1View() {
       customerName: '',
       riceType: 'L5451',
       vehicleName: '',
+      freshBoVehicle: '',
       tons: '',
       kg: '',
       pricePerTon: '20000',
@@ -891,6 +939,7 @@ export default function RiceNhapCS1View() {
         doiNhap: splitModal.team,
         customerName: splitModal.customerName.trim() || src.customerName,
         vehicleName: splitModal.vehicleName.trim() || src.vehicleName,
+        freshBoVehicle: splitModal.freshBoVehicle.trim() || src.freshBoVehicle || undefined,
         riceType: splitModal.riceType.trim() || src.riceType,
         freshWeightKg: 0,
         dryDate: splitModal.date.trim(),
@@ -915,6 +964,7 @@ export default function RiceNhapCS1View() {
         doiNhap: splitModal.team,
         customerName: splitModal.customerName.trim() || 'Khách thêm ngoài',
         vehicleName: splitModal.vehicleName.trim(),
+        freshBoVehicle: splitModal.freshBoVehicle.trim() || undefined,
         riceType: splitModal.riceType.trim() || 'L5451',
         freshWeightKg: 0,
         dryDate: splitModal.date.trim(),
@@ -1590,6 +1640,11 @@ export default function RiceNhapCS1View() {
           </div>
 
           <div className="overflow-x-auto">
+            <datalist id="cs1-bo-vehicles-datalist">
+              {boVehicleSuggestions.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-100/70 text-slate-700 font-bold">
@@ -1599,6 +1654,7 @@ export default function RiceNhapCS1View() {
                   <th className="px-3 py-2.5">Khách hàng</th>
                   <th className="px-3 py-2.5">Loại lúa</th>
                   <th className="px-3 py-2.5">Phương tiện</th>
+                  <th className="px-3 py-2.5 min-w-[140px]">PT Tăng Bo (Lúa xe)</th>
                   <th className="px-3 py-2.5 text-center">Ngày nhập sấy</th>
                   <th className="px-3 py-2.5 text-right">Cân sấy (kg)</th>
                   <th className="px-3 py-2.5 text-center font-bold text-rose-700 bg-rose-50/50 min-w-[75px]">Tấn (✏️)</th>
@@ -1632,7 +1688,7 @@ export default function RiceNhapCS1View() {
                               </span>
                             </div>
                           </td>
-                          <td colSpan={5} className="px-3 py-1.5 text-right">
+                          <td colSpan={6} className="px-3 py-1.5 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               <span className="text-[11px] text-slate-500 mr-1">Gán cả ngày:</span>
                               <button
@@ -1717,7 +1773,36 @@ export default function RiceNhapCS1View() {
                                 </div>
                               </td>
                               <td className="px-3 py-2 font-semibold text-slate-700">{b.riceType || '-'}</td>
-                              <td className="px-3 py-2 text-slate-600">{b.vehicleName || b.freshBoVehicle || '-'}</td>
+                              <td className="px-3 py-2 text-slate-600">{b.vehicleName || '-'}</td>
+                              <td className="px-2 py-1">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    list="cs1-bo-vehicles-datalist"
+                                    value={b.freshBoVehicle || ''}
+                                    onChange={(e) => handleUpdateBoVehicle(b.id, e.target.value)}
+                                    placeholder="Chọn / nhập PT..."
+                                    className={`w-32 rounded border px-1.5 py-0.5 text-[11px] font-semibold uppercase transition-all focus:outline-none focus:ring-2 focus:ring-teal-500 ${
+                                      customBoVehicleMap[b.id] !== undefined
+                                        ? 'bg-teal-50 text-teal-900 border-teal-400 font-bold'
+                                        : b.freshBoVehicle
+                                        ? 'bg-white text-slate-800 border-slate-200'
+                                        : 'bg-slate-50/70 text-slate-700 border-slate-200 hover:border-slate-300'
+                                    }`}
+                                    title="Phương tiện tăng bo (dùng cho lúa xe hoặc tăng bo từ ghe khác)"
+                                  />
+                                  {customBoVehicleMap[b.id] !== undefined && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResetBoVehicle(b.id)}
+                                      className="text-[11px] text-slate-400 hover:text-rose-600 transition-colors p-0.5 cursor-pointer"
+                                      title="Khôi phục PT tăng bo gốc"
+                                    >
+                                      ↺
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
                               <td className="px-3 py-2 text-center text-orange-700 font-medium">
                                 <div className="inline-flex items-center justify-center gap-1.5">
                                   <button
@@ -1774,7 +1859,7 @@ export default function RiceNhapCS1View() {
                   })
                 ) : (
                   <tr>
-                    <td colSpan={11} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={12} className="px-4 py-8 text-center text-slate-400">
                       Không có mẻ sấy nào trong tháng {selectedMonthKey} với bộ lọc hiện tại
                     </td>
                   </tr>
@@ -1783,7 +1868,7 @@ export default function RiceNhapCS1View() {
               {currentBatches.length > 0 && (
                 <tfoot>
                   <tr className="border-t-2 border-slate-300 bg-amber-50/70 font-bold text-slate-900">
-                    <td colSpan={7} className="px-3 py-2.5 text-center uppercase tracking-wide">
+                    <td colSpan={8} className="px-3 py-2.5 text-center uppercase tracking-wide">
                       Tổng cộng ({viewMode === 'ALL' ? 'Toàn bộ CS1' : `Đội ${viewMode}`})
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono text-slate-900">{formatMoney(totalDryKg)}</td>
@@ -2533,8 +2618,8 @@ export default function RiceNhapCS1View() {
                 );
               })()}
 
-              {/* Hàng 3: Khách hàng & Loại lúa & Phương tiện */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* Hàng 3: Khách hàng & Loại lúa & Phương tiện & PT Tăng Bo */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Khách hàng:</label>
                   <input
@@ -2568,6 +2653,17 @@ export default function RiceNhapCS1View() {
                     value={splitModal.vehicleName}
                     onChange={(e) => setSplitModal((prev) => ({ ...prev, vehicleName: e.target.value }))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-slate-800 focus:border-orange-500 focus:outline-none uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">PT Tăng Bo (Lúa xe):</label>
+                  <input
+                    type="text"
+                    list="cs1-bo-vehicles-datalist"
+                    placeholder="VD: ĐỜI TỈA, NGUYÊN NGUYÊN 16..."
+                    value={splitModal.freshBoVehicle}
+                    onChange={(e) => setSplitModal((prev) => ({ ...prev, freshBoVehicle: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-slate-800 focus:border-teal-500 focus:outline-none uppercase"
                   />
                 </div>
               </div>
