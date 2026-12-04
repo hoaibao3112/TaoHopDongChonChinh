@@ -132,6 +132,12 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         icon: '⚙️',
         description: 'Tổng hợp Lức 1, Lức 2 & Lức NSX theo ngày xay & tháng',
       },
+      {
+        label: 'Báo Cáo Hợp Đồng',
+        href: '/bao-cao-hop-dong',
+        icon: '📑',
+        description: 'Định dạng tự động báo cáo kế hoạch nhận lúa theo hợp đồng gửi Zalo',
+      },
     ],
   },
   {
