@@ -3,6 +3,7 @@ import path from 'path';
 import {
   deletePayrollTabStateFromDb,
   getPayrollTabStateFromDb,
+  listSavedMonthsByTabFromDb,
   savePayrollTabStateToDb,
 } from '@/lib/db';
 
@@ -12,8 +13,11 @@ export const ALLOWED_PAYROLL_TAB_KEYS = [
   'cs2_duong',
   'nhap_nsx_tm',
   'xuat_nsx_tm',
+  'xuat_nsx_tm_source',
   'chum_lo',
   'husk_draft',
+  'master_batches',
+  'tab_preferences',
 ] as const;
 
 export type PayrollTabKey = (typeof ALLOWED_PAYROLL_TAB_KEYS)[number];
@@ -210,5 +214,34 @@ export async function deletePayrollTabState(
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
   } catch (err) {
     console.warn('[PayrollState] File delete warning:', err);
+  }
+}
+
+export async function listSavedMonthsForTab(tabKey: PayrollTabKey): Promise<string[]> {
+  const fromDb = await listSavedMonthsByTabFromDb(tabKey);
+  if (fromDb && fromDb.length > 0) {
+    return Array.from(
+      new Set(
+        fromDb.map((m) => (/^\d{2}_\d{4}$/.test(m) ? m.replace('_', '/') : m))
+      )
+    );
+  }
+
+  // Fallback quét file JSON cục bộ
+  try {
+    const dir = path.join(process.cwd(), 'data', 'payroll-state');
+    if (!fs.existsSync(dir)) return [];
+    const prefix = `${tabKey}__`;
+    const files = fs.readdirSync(dir).filter((f) => f.startsWith(prefix) && f.endsWith('.json'));
+    const months: string[] = [];
+    for (const f of files) {
+      const mk = f.slice(prefix.length, -5);
+      if (mk && mk !== 'global') {
+        months.push(/^\d{2}_\d{4}$/.test(mk) ? mk.replace('_', '/') : mk);
+      }
+    }
+    return Array.from(new Set(months));
+  } catch {
+    return [];
   }
 }

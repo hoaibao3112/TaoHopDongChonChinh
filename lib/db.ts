@@ -121,6 +121,21 @@ export async function ensureTables(): Promise<void> {
         payload JSONB NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS payroll_export_history (
+        id VARCHAR(80) PRIMARY KEY,
+        tab_key VARCHAR(40) NOT NULL,
+        month_key VARCHAR(32) NOT NULL,
+        facility_key VARCHAR(20) NOT NULL DEFAULT '',
+        file_name VARCHAR(255) NOT NULL,
+        source_file_name VARCHAR(255) NOT NULL DEFAULT '',
+        summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+        state_snapshot JSONB NOT NULL,
+        export_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+        exported_by VARCHAR(64) NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_payroll_export_history_tab_created
+        ON payroll_export_history (tab_key, created_at DESC);
     `);
     tablesEnsured = true;
   } catch (err) {
@@ -798,6 +813,172 @@ export async function deletePayrollTabStateFromDb(stateKey: string): Promise<boo
     return true;
   } catch (err) {
     console.warn('[DB deletePayrollTabState Warning]:', err);
+    return false;
+  }
+}
+
+export async function listSavedMonthsByTabFromDb(tabKey: string): Promise<string[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT month_key FROM payroll_tab_states
+       WHERE tab_key = $1 AND month_key <> 'global'
+       ORDER BY updated_at DESC`,
+      [tabKey]
+    );
+    return (res.rows || [])
+      .map((r) => String(r.month_key || '').trim())
+      .filter(Boolean);
+  } catch (err) {
+    console.warn('[DB listSavedMonthsByTab Warning]:', err);
+    return null;
+  }
+}
+
+export interface DbPayrollExportHistoryRow {
+  id: string;
+  tab_key: string;
+  month_key: string;
+  facility_key: string;
+  file_name: string;
+  source_file_name: string;
+  summary: Record<string, unknown>;
+  state_snapshot?: unknown;
+  export_payload?: unknown;
+  exported_by: string;
+  created_at: string;
+}
+
+export async function insertPayrollExportHistoryToDb(record: {
+  id: string;
+  tabKey: string;
+  monthKey: string;
+  facilityKey: string;
+  fileName: string;
+  sourceFileName: string;
+  summary: Record<string, unknown>;
+  stateSnapshot: unknown;
+  exportPayload: unknown;
+  exportedBy: string;
+}): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query(
+      `INSERT INTO payroll_export_history
+        (id, tab_key, month_key, facility_key, file_name, source_file_name, summary, state_snapshot, export_payload, exported_by, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         summary = EXCLUDED.summary,
+         state_snapshot = EXCLUDED.state_snapshot,
+         export_payload = EXCLUDED.export_payload`,
+      [
+        record.id,
+        record.tabKey,
+        record.monthKey,
+        record.facilityKey,
+        record.fileName,
+        record.sourceFileName,
+        JSON.stringify(record.summary || {}),
+        JSON.stringify(record.stateSnapshot ?? {}),
+        JSON.stringify(record.exportPayload ?? {}),
+        record.exportedBy || '',
+      ]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB insertPayrollExportHistory Warning]:', err);
+    return false;
+  }
+}
+
+export async function listPayrollExportHistoryFromDb(
+  tabKey: string,
+  monthKey?: string,
+  limit = 40
+): Promise<DbPayrollExportHistoryRow[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const params: unknown[] = [tabKey];
+    let sql = `
+      SELECT id, tab_key, month_key, facility_key, file_name, source_file_name, summary, exported_by, created_at
+      FROM payroll_export_history
+      WHERE tab_key = $1
+    `;
+    if (monthKey && monthKey.trim()) {
+      params.push(monthKey.trim());
+      sql += ` AND month_key = $${params.length}`;
+    }
+    params.push(Math.min(100, Math.max(1, limit)));
+    sql += ` ORDER BY created_at DESC LIMIT $${params.length}`;
+
+    const res = await db.query(sql, params);
+    return (res.rows || []).map((r) => ({
+      id: String(r.id),
+      tab_key: String(r.tab_key),
+      month_key: String(r.month_key),
+      facility_key: String(r.facility_key || ''),
+      file_name: String(r.file_name),
+      source_file_name: String(r.source_file_name || ''),
+      summary: (r.summary || {}) as Record<string, unknown>,
+      exported_by: String(r.exported_by || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[DB listPayrollExportHistory Warning]:', err);
+    return null;
+  }
+}
+
+export async function getPayrollExportHistoryByIdFromDb(
+  id: string
+): Promise<DbPayrollExportHistoryRow | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT id, tab_key, month_key, facility_key, file_name, source_file_name, summary, state_snapshot, export_payload, exported_by, created_at
+       FROM payroll_export_history
+       WHERE id = $1
+       LIMIT 1`,
+      [id]
+    );
+    if (!res.rows || res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: String(r.id),
+      tab_key: String(r.tab_key),
+      month_key: String(r.month_key),
+      facility_key: String(r.facility_key || ''),
+      file_name: String(r.file_name),
+      source_file_name: String(r.source_file_name || ''),
+      summary: (r.summary || {}) as Record<string, unknown>,
+      state_snapshot: r.state_snapshot ?? null,
+      export_payload: r.export_payload ?? null,
+      exported_by: String(r.exported_by || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn('[DB getPayrollExportHistoryById Warning]:', err);
+    return null;
+  }
+}
+
+export async function deletePayrollExportHistoryFromDb(id: string): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query('DELETE FROM payroll_export_history WHERE id = $1', [id]);
+    return true;
+  } catch (err) {
+    console.warn('[DB deletePayrollExportHistory Warning]:', err);
     return false;
   }
 }

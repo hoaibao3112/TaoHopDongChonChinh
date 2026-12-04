@@ -32,6 +32,12 @@ import { getDefaultClassification, getDefaultTons } from '@/lib/rice-payroll/sam
 import { DOI_DUONG_WORKERS } from '@/lib/rice-payroll/team-duong-workers';
 import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
+import {
+  loadTabPreference,
+  recordPayrollExportHistory,
+  redownloadExcelPost,
+  saveTabPreference,
+} from '@/lib/rice-payroll/client-history';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -130,8 +136,11 @@ export default function RiceNhapCS2View() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  const [masterSourceType, setMasterSourceType] = useState<'db' | 'sample'>('sample');
+  const [loadedFileName, setLoadedFileName] = useState('');
+
   // ─── Parse file Excel (hoặc nạp dữ liệu mẫu) ────────────────────────────
-  const applyParsedBatches = useCallback((batches: RiceBatch[]) => {
+  const applyParsedBatches = useCallback(async (batches: RiceBatch[]) => {
     setAllBatches(batches);
     // Lấy tháng từ cả ngày nhập (dryDate) và ngày xuất (dischargeDate) của CS2
     const cs2Dates: string[] = [];
@@ -143,9 +152,14 @@ export default function RiceNhapCS2View() {
     });
     const cs2Months = getSortedMonthKeysFromDates(cs2Dates);
     let savedMonth = '';
-    try {
-      savedMonth = localStorage.getItem('cs2_selected_month') || '';
-    } catch {}
+    const dbPref = await loadTabPreference<{ monthKey?: string }>('cs2_duong');
+    if (dbPref?.monthKey) {
+      savedMonth = dbPref.monthKey;
+    } else {
+      try {
+        savedMonth = localStorage.getItem('cs2_selected_month') || '';
+      } catch {}
+    }
     if (savedMonth && cs2Months.includes(savedMonth)) {
       setSelectedMonthKey(savedMonth);
     } else {
@@ -166,8 +180,14 @@ export default function RiceNhapCS2View() {
         const err = await res.json().catch(() => ({ error: 'Lỗi không xác định' }));
         throw new Error(err.error ?? 'Lỗi nạp dữ liệu mẫu');
       }
-      const data = (await res.json()) as { batches: RiceBatch[] };
-      applyParsedBatches(data.batches ?? []);
+      const data = (await res.json()) as {
+        batches: RiceBatch[];
+        fileName?: string;
+        source?: 'db' | 'sample';
+      };
+      setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
+      setLoadedFileName(data.fileName || '');
+      await applyParsedBatches(data.batches ?? []);
     } catch (err) {
       setParseError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -184,6 +204,7 @@ export default function RiceNhapCS2View() {
       try {
         localStorage.setItem('cs2_selected_month', selectedMonthKey);
       } catch {}
+      void saveTabPreference('cs2_duong', { monthKey: selectedMonthKey });
     }
   }, [selectedMonthKey]);
 
@@ -304,6 +325,7 @@ export default function RiceNhapCS2View() {
     saveStatus,
     lastSavedAt,
     saveError,
+    flushNow,
     retrySave,
     resetSavedState,
   } = usePayrollAutoSave<CS2SavedPayload>({
@@ -313,6 +335,26 @@ export default function RiceNhapCS2View() {
     enabled: Boolean(selectedMonthKey),
     onHydrate: handleHydrateCS2,
   });
+
+  const handleResetToSampleMaster = async () => {
+    setIsParsing(true);
+    try {
+      const res = await fetch('/api/rice-payroll/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resetMasterToSample: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Không thể khôi phục file mẫu');
+      setMasterSourceType('sample');
+      setLoadedFileName(data.fileName || '');
+      await applyParsedBatches(data.batches || []);
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsParsing(false);
+    }
+  };
 
   const handleResetCS2Month = async () => {
     await resetSavedState();
@@ -343,8 +385,14 @@ export default function RiceNhapCS2View() {
           throw new Error(err.error ?? 'Lỗi parse file');
         }
 
-        const data = (await res.json()) as { batches: RiceBatch[] };
-        applyParsedBatches(data.batches ?? []);
+        const data = (await res.json()) as {
+          batches: RiceBatch[];
+          fileName?: string;
+          source?: 'db' | 'sample';
+        };
+        setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
+        setLoadedFileName(data.fileName || file.name);
+        await applyParsedBatches(data.batches ?? []);
       } catch (err) {
         setParseError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -868,6 +916,7 @@ export default function RiceNhapCS2View() {
     setExportError(null);
 
     try {
+      await flushNow();
       const [mm, yyyy] = selectedMonthKey.split('/').map(Number);
       const payload = {
         month: mm,
@@ -896,13 +945,29 @@ export default function RiceNhapCS2View() {
         throw new Error(err.error ?? 'Xuất thất bại');
       }
 
+      const downloadFileName = `TONG_HOP_DOI_DUONG_CS2_T${String(mm).padStart(2, '0')}_${yyyy}_HOAN_CHINH.xlsx`;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `TONG_HOP_DOI_DUONG_CS2_T${String(mm).padStart(2, '0')}_${yyyy}_HOAN_CHINH.xlsx`;
+      a.download = downloadFileName;
       a.click();
       URL.revokeObjectURL(url);
+
+      void recordPayrollExportHistory({
+        tabKey: 'cs2_duong',
+        monthKey: selectedMonthKey,
+        facilityKey: 'CS2',
+        fileName: downloadFileName,
+        sourceFileName: loadedFileName,
+        summary: {
+          totalBatches: nhapBatches.length + xuatBatches.length,
+          totalTons: nhapBatches.reduce((s, b) => s + (b.roundedTons || 0), 0) + xuatSummary.totalTons,
+          totalAmount: totalTienCanChi,
+        },
+        stateSnapshot: cs2AutoSavePayload,
+        exportPayload: payload,
+      });
     } catch (err) {
       setExportError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -942,6 +1007,18 @@ export default function RiceNhapCS2View() {
               error={saveError}
               onRetry={retrySave}
               onReset={selectedMonthKey ? handleResetCS2Month : undefined}
+              tabKey="cs2_duong"
+              monthKey={selectedMonthKey}
+              sourceType={masterSourceType}
+              sourceFileName={loadedFileName}
+              onResetToSampleMaster={handleResetToSampleMaster}
+              onRestoreSnapshot={(snap, rec) => {
+                if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
+                handleHydrateCS2((snap as CS2SavedPayload) || null);
+              }}
+              onRedownloadExport={async (payload, rec) => {
+                await redownloadExcelPost('/api/rice-payroll/cs2-unified-export', payload, rec.fileName);
+              }}
             />
             <button
               onClick={handleExportUnifiedExcel}

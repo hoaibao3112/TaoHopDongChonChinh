@@ -1,7 +1,10 @@
 'use client';
 
-import React, { useState, useRef, useMemo, ChangeEvent } from 'react';
+import React, { useState, useRef, useMemo, useCallback, ChangeEvent } from 'react';
 import ExcelJS from 'exceljs';
+import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
+import { recordPayrollExportHistory } from '@/lib/rice-payroll/client-history';
 import {
   ShipmentEntry,
   WorkbookMetadata,
@@ -77,6 +80,56 @@ export default function NhapTrauView({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  interface HuskDraftPayload {
+    entries: ShipmentEntry[];
+    reportDate: string;
+    defaultDate: string;
+    defaultTeam: string;
+    defaultType: VehicleType;
+    defaultNote: NoteType;
+    fileName: string;
+  }
+
+  const huskAutoSavePayload = useMemo<HuskDraftPayload>(
+    () => ({
+      entries,
+      reportDate,
+      defaultDate,
+      defaultTeam,
+      defaultType,
+      defaultNote,
+      fileName: excelFile?.name || '',
+    }),
+    [entries, reportDate, defaultDate, defaultTeam, defaultType, defaultNote, excelFile]
+  );
+
+  const handleHydrateHuskDraft = useCallback((saved: HuskDraftPayload | null) => {
+    if (!saved) return;
+    if (Array.isArray(saved.entries) && saved.entries.length > 0) {
+      setEntries(saved.entries);
+    }
+    if (typeof saved.reportDate === 'string' && saved.reportDate) setReportDate(saved.reportDate);
+    if (typeof saved.defaultDate === 'string' && saved.defaultDate) setDefaultDate(saved.defaultDate);
+    if (typeof saved.defaultTeam === 'string' && saved.defaultTeam) setDefaultTeam(saved.defaultTeam);
+    if (saved.defaultType === 'Xe' || saved.defaultType === 'Ghe') setDefaultType(saved.defaultType);
+    if (saved.defaultNote) setDefaultNote(saved.defaultNote);
+  }, []);
+
+  const {
+    saveStatus,
+    lastSavedAt,
+    saveError,
+    flushNow,
+    retrySave,
+    resetSavedState,
+  } = usePayrollAutoSave<HuskDraftPayload>({
+    tabKey: 'husk_draft',
+    monthKey: 'global',
+    payload: huskAutoSavePayload,
+    enabled: true,
+    onHydrate: handleHydrateHuskDraft,
+  });
 
   // ─── Step 1: Handle Excel Upload & Scan ──────────────────────────────────────
   const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -318,6 +371,7 @@ export default function NhapTrauView({
     });
 
     try {
+      await flushNow();
       const res = await fetch('/api/husk/monthly', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -325,6 +379,20 @@ export default function NhapTrauView({
       });
       if (!res.ok) throw new Error('Không thể lưu vào CSDL');
       const data = await res.json();
+      void recordPayrollExportHistory({
+        tabKey: 'husk_draft',
+        monthKey: extractMonthKey(effectiveReportDate) || 'global',
+        facilityKey: defaultTeam,
+        fileName: `CSDL_TRẤU_${effectiveReportDate}.json`,
+        sourceFileName: excelFile?.name || '',
+        summary: {
+          totalBatches: validEntries.length,
+          totalTons: payload.reduce((s, x) => s + (x.tons || 0), 0),
+          totalAmount: payload.reduce((s, x) => s + (x.amount || 0), 0),
+        },
+        stateSnapshot: huskAutoSavePayload,
+        exportPayload: payload,
+      });
       if (showSuccessToast) {
         setSuccessMessage(
           `✅ Đã lưu thành công ${validEntries.length} mẻ xuất trấu vào CSDL (tháng: ${data.savedMonths?.join(', ')})! Phân hệ Nhập Sấy NSX TM sẽ tự động điền các mẻ này để tính lương.`
@@ -356,6 +424,7 @@ export default function NhapTrauView({
     setSuccessMessage(null);
 
     try {
+      await flushNow();
       // Nạp mới từ buffer gốc để đảm bảo mọi lần xuất đều sạch sẽ, không cộng dồn
       const freshWorkbook = new ExcelJS.Workbook();
       await freshWorkbook.xlsx.load(rawFileBuffer);
@@ -386,6 +455,21 @@ export default function NhapTrauView({
 
         // Tự động đồng bộ số liệu vào CSDL tháng cho Nhập Sấy NSX TM
         handleSaveToMonthlyDb(false).catch(() => {});
+
+        void recordPayrollExportHistory({
+          tabKey: 'husk_draft',
+          monthKey: extractMonthKey(effectiveReportDate) || 'global',
+          facilityKey: defaultTeam,
+          fileName: `BÁO_CÁO_TRẤU_ĐÃ_CẬP_NHẬT_${nowStr}.xlsx`,
+          sourceFileName: excelFile?.name || '',
+          summary: {
+            totalBatches: entries.filter((e) => e.weightKg > 0).length,
+            totalTons: summary.totalKg / 1000,
+            totalAmount: summary.totalWage,
+          },
+          stateSnapshot: huskAutoSavePayload,
+          exportPayload: { reportDate: effectiveReportDate, entries },
+        });
       }
     } catch (err) {
       console.error('[Export Error]:', err);
@@ -467,6 +551,18 @@ export default function NhapTrauView({
               <span>Lưu &amp; Tải Về</span>
             </button>
           </div>
+          <PayrollSaveStatusBadge
+            status={saveStatus}
+            lastSavedAt={lastSavedAt}
+            error={saveError}
+            onRetry={retrySave}
+            onReset={resetSavedState}
+            tabKey="husk_draft"
+            monthKey={extractMonthKey(effectiveReportDate) || 'global'}
+            onRestoreSnapshot={(snap) => {
+              handleHydrateHuskDraft((snap as HuskDraftPayload) || null);
+            }}
+          />
         </div>
       </div>
 

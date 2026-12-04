@@ -94,6 +94,7 @@ export function usePayrollAutoSave<T>({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('hydrating');
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedMonths, setSavedMonths] = useState<string[]>([]);
 
   const isHydratedRef = useRef(false);
   const skipNextSaveRef = useRef(false);
@@ -141,6 +142,11 @@ export function usePayrollAutoSave<T>({
         setSaveError(null);
         setLastSavedAt(json.updatedAt || updatedAt);
         setSaveStatus('saved');
+        if (targetMonth && targetMonth !== 'global') {
+          setSavedMonths((prev) =>
+            prev.includes(targetMonth) ? prev : [targetMonth, ...prev]
+          );
+        }
       } catch (err) {
         setSaveStatus('error');
         setSaveError(err instanceof Error ? err.message : 'Không thể đồng bộ lên server');
@@ -200,6 +206,25 @@ export function usePayrollAutoSave<T>({
       flushPendingNow();
     };
   }, [flushPendingNow]);
+
+  // Tải danh sách tháng đã có dữ liệu trong DB cho tab hiện tại
+  useEffect(() => {
+    if (!tabKey || tabKey === 'master_batches' || tabKey === 'tab_preferences') return;
+    let cancelled = false;
+    fetch(`/api/rice-payroll/history?tab=${encodeURIComponent(tabKey)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { savedMonths?: string[] } | null) => {
+        if (!cancelled && data && Array.isArray(data.savedMonths)) {
+          setSavedMonths(data.savedMonths);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [tabKey]);
 
   // Nạp dữ liệu đã lưu mỗi khi mở tab hoặc đổi monthKey
   useEffect(() => {
@@ -388,10 +413,25 @@ export function usePayrollAutoSave<T>({
     }
   }, [tabKey, monthKey]);
 
+  const flushNow = useCallback(async (): Promise<void> => {
+    if (!enabled || !monthKey || !isHydratedRef.current) return;
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+    const pending = pendingFlushRef.current;
+    if (pending) {
+      setSaveStatus('saving');
+      await pushToServer(pending.tabKey, pending.monthKey, pending.payload, pending.updatedAt);
+    }
+  }, [enabled, monthKey, pushToServer]);
+
   return {
     saveStatus,
     lastSavedAt,
     saveError,
+    savedMonths,
+    flushNow,
     retrySave,
     resetSavedState,
   };

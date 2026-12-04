@@ -44,6 +44,12 @@ import {
 } from '@/lib/rice-payroll/month-utils';
 import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
+import {
+  loadTabPreference,
+  recordPayrollExportHistory,
+  redownloadExcelPost,
+  saveTabPreference,
+} from '@/lib/rice-payroll/client-history';
 
 function formatVND(val: number | null | undefined): string {
   if (val === null || val === undefined || isNaN(val)) return '0';
@@ -199,6 +205,8 @@ export default function RiceXuatNSXTMView() {
     []
   );
 
+  const [masterSourceType, setMasterSourceType] = useState<'db' | 'sample'>('sample');
+
   // ─── 1. TỰ ĐỘNG NẠP DỮ LIỆU NỀN TỪ MASTER EXCEL FILE ─────────────────────
   useEffect(() => {
     let isMounted = true;
@@ -220,6 +228,7 @@ export default function RiceXuatNSXTMView() {
         if (!isMounted) return;
 
         const loadedBatches: RiceBatch[] = data.batches || [];
+        setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
         setLoadedFileName(data.fileName || 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026');
         setAllBatches(loadedBatches);
 
@@ -231,9 +240,14 @@ export default function RiceXuatNSXTMView() {
         );
 
         let savedMonth = '';
-        try {
-          savedMonth = localStorage.getItem('xuat_nsx_tm_selected_month') || '';
-        } catch {}
+        const dbPref = await loadTabPreference<{ monthKey?: string }>('xuat_nsx_tm');
+        if (dbPref?.monthKey) {
+          savedMonth = dbPref.monthKey;
+        } else {
+          try {
+            savedMonth = localStorage.getItem('xuat_nsx_tm_selected_month') || '';
+          } catch {}
+        }
 
         const initialMonth =
           savedMonth && tmMonths.includes(savedMonth)
@@ -357,6 +371,7 @@ export default function RiceXuatNSXTMView() {
     saveStatus,
     lastSavedAt,
     saveError,
+    flushNow,
     retrySave,
     resetSavedState,
   } = usePayrollAutoSave<XuatNSXTMSavedPayload>({
@@ -367,6 +382,33 @@ export default function RiceXuatNSXTMView() {
     legacyLocalStorageReader: readLegacyXuatNSXTM,
     onHydrate: handleHydrateXuatNSXTM,
   });
+
+  useEffect(() => {
+    if (isLoadingFile || !selectedMonthKey) return;
+    void saveTabPreference('xuat_nsx_tm', { monthKey: selectedMonthKey });
+  }, [isLoadingFile, selectedMonthKey]);
+
+  const handleResetToSampleMaster = async () => {
+    setIsLoadingFile(true);
+    try {
+      const res = await fetch('/api/rice-payroll/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resetMasterToSample: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Không thể khôi phục file mẫu');
+      setMasterSourceType('sample');
+      setLoadedFileName(data.fileName || '');
+      const loadedBatches: RiceBatch[] = data.batches || [];
+      setAllBatches(loadedBatches);
+      populateMonthDays(selectedMonthKey, loadedBatches, unitPrices);
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : 'Lỗi khôi phục file mẫu');
+    } finally {
+      setIsLoadingFile(false);
+    }
+  };
 
   const handleResetXuatNSXTMMonth = async () => {
     await resetSavedState();
@@ -802,6 +844,7 @@ export default function RiceXuatNSXTMView() {
     };
 
     try {
+      await flushNow();
       const res = await fetch('/api/rice-payroll/xuat-nsx-tm-export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -818,11 +861,28 @@ export default function RiceXuatNSXTMView() {
       const a = document.createElement('a');
       a.href = url;
       const [m, y] = selectedMonthKey.split('/');
-      a.download = `LUONG_DOI_NAM-XUAT_NSX_DTM_T${m.padStart(2, '0')}_${y}.xlsx`;
+      const downloadFileName = `LUONG_DOI_NAM-XUAT_NSX_DTM_T${m.padStart(2, '0')}_${y}.xlsx`;
+      a.download = downloadFileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
+
+      void recordPayrollExportHistory({
+        tabKey: 'xuat_nsx_tm',
+        monthKey: selectedMonthKey,
+        facilityKey: 'NSX_TM',
+        fileName: downloadFileName,
+        sourceFileName: loadedFileName,
+        summary: {
+          totalBatches: exportEntries.length,
+          totalTons: summary.totalTons,
+          totalAmount: summary.tongCong,
+          rowCount: rows.length,
+        },
+        stateSnapshot: xuatNsxAutoSavePayload,
+        exportPayload: payload,
+      });
 
       showToast(`Đã xuất file Excel Tháng ${selectedMonthKey} (19 cột chuẩn) thành công!`);
     } catch (err: unknown) {
@@ -856,7 +916,8 @@ export default function RiceXuatNSXTMView() {
       }
 
       const loadedBatches: RiceBatch[] = data.batches || [];
-      setLoadedFileName(file.name);
+      setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
+      setLoadedFileName(data.fileName || file.name);
       setAllBatches(loadedBatches);
 
       const tmMonths = getSortedMonthKeysFromDates(
@@ -916,6 +977,18 @@ export default function RiceXuatNSXTMView() {
               error={saveError}
               onRetry={retrySave}
               onReset={selectedMonthKey ? handleResetXuatNSXTMMonth : undefined}
+              tabKey="xuat_nsx_tm"
+              monthKey={selectedMonthKey}
+              sourceType={masterSourceType}
+              sourceFileName={loadedFileName}
+              onResetToSampleMaster={handleResetToSampleMaster}
+              onRestoreSnapshot={(snap, rec) => {
+                if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
+                handleHydrateXuatNSXTM((snap as XuatNSXTMSavedPayload) || null);
+              }}
+              onRedownloadExport={async (payload, rec) => {
+                await redownloadExcelPost('/api/rice-payroll/xuat-nsx-tm-export', payload, rec.fileName);
+              }}
             />
             <input
               type="file"

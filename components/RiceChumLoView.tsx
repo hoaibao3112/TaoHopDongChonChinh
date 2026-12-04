@@ -20,6 +20,12 @@ import {
 } from '@/lib/rice-payroll/team-chum-lo-workers';
 import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
+import {
+  loadTabPreference,
+  recordPayrollExportHistory,
+  redownloadExcelPost,
+  saveTabPreference,
+} from '@/lib/rice-payroll/client-history';
 
 function formatMoney(n: number): string {
   return Math.round(n).toLocaleString('vi-VN');
@@ -62,16 +68,24 @@ export default function RiceChumLoView() {
     return getSortedMonthKeysFromDates(dates);
   }, [allBatches]);
 
+  const [masterSourceType, setMasterSourceType] = useState<'db' | 'sample'>('sample');
+  const [loadedFileName, setLoadedFileName] = useState('');
+
   // Cập nhật tháng mặc định khi parse xong
-  const applyParsedBatches = useCallback((batches: RiceBatch[]) => {
+  const applyParsedBatches = useCallback(async (batches: RiceBatch[]) => {
     setAllBatches(batches);
     const cs1Batches = batches.filter((b) => isCoSo1(b.dryFacility) && b.dryDate);
     const dates = cs1Batches.map((b) => b.dryDate);
     const months = getSortedMonthKeysFromDates(dates);
     let savedMonth = '';
-    try {
-      savedMonth = localStorage.getItem('chum_lo_selected_month') || '';
-    } catch {}
+    const dbPref = await loadTabPreference<{ monthKey?: string }>('chum_lo');
+    if (dbPref?.monthKey) {
+      savedMonth = dbPref.monthKey;
+    } else {
+      try {
+        savedMonth = localStorage.getItem('chum_lo_selected_month') || '';
+      } catch {}
+    }
     if (savedMonth && months.includes(savedMonth)) {
       setSelectedMonthKey(savedMonth);
     } else if (months.length > 0) {
@@ -96,7 +110,9 @@ export default function RiceChumLoView() {
         throw new Error(err.error || 'Không thể nạp dữ liệu mẫu');
       }
       const data = await res.json();
-      applyParsedBatches(data.batches || []);
+      setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
+      setLoadedFileName(data.fileName || '');
+      await applyParsedBatches(data.batches || []);
     } catch (err) {
       setParseError((err as Error).message);
     } finally {
@@ -113,6 +129,7 @@ export default function RiceChumLoView() {
       try {
         localStorage.setItem('chum_lo_selected_month', selectedMonthKey);
       } catch {}
+      void saveTabPreference('chum_lo', { monthKey: selectedMonthKey });
     }
   }, [selectedMonthKey]);
 
@@ -145,6 +162,7 @@ export default function RiceChumLoView() {
     saveStatus,
     lastSavedAt,
     saveError,
+    flushNow,
     retrySave,
     resetSavedState,
   } = usePayrollAutoSave<ChumLoSavedPayload>({
@@ -154,6 +172,26 @@ export default function RiceChumLoView() {
     enabled: Boolean(selectedMonthKey),
     onHydrate: handleHydrateChumLo,
   });
+
+  const handleResetToSampleMaster = async () => {
+    setIsParsing(true);
+    try {
+      const res = await fetch('/api/rice-payroll/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resetMasterToSample: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Không thể khôi phục file mẫu');
+      setMasterSourceType('sample');
+      setLoadedFileName(data.fileName || '');
+      await applyParsedBatches(data.batches || []);
+    } catch (err) {
+      setParseError((err as Error).message);
+    } finally {
+      setIsParsing(false);
+    }
+  };
 
   const handleResetChumLo = async () => {
     await resetSavedState();
@@ -183,7 +221,9 @@ export default function RiceChumLoView() {
           throw new Error(err.error || 'Không thể đọc file Excel');
         }
         const data = await res.json();
-        applyParsedBatches(data.batches || []);
+        setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
+        setLoadedFileName(data.fileName || file.name);
+        await applyParsedBatches(data.batches || []);
       } catch (err) {
         setParseError((err as Error).message);
       } finally {
@@ -358,6 +398,7 @@ export default function RiceChumLoView() {
     setExportError(null);
 
     try {
+      await flushNow();
       const payload = {
         month,
         year,
@@ -383,11 +424,27 @@ export default function RiceChumLoView() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `TONG_HOP_DOI_CHUM_LO_T${String(month).padStart(2, '0')}_${year}.xlsx`;
+      const downloadFileName = `TONG_HOP_DOI_CHUM_LO_T${String(month).padStart(2, '0')}_${year}.xlsx`;
+      a.download = downloadFileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
+
+      void recordPayrollExportHistory({
+        tabKey: 'chum_lo',
+        monthKey: selectedMonthKey,
+        facilityKey: 'CS1',
+        fileName: downloadFileName,
+        sourceFileName: loadedFileName,
+        summary: {
+          totalBatches: currentChumLoBatches.length,
+          totalTons: currentChumLoBatches.reduce((s, b) => s + (b.roundedTons || 0), 0),
+          totalAmount: currentChumLoBatches.reduce((s, b) => s + (b.thanhTien || 0), 0),
+        },
+        stateSnapshot: chumLoAutoSavePayload,
+        exportPayload: payload,
+      });
     } catch (err) {
       setExportError((err as Error).message);
     } finally {
@@ -423,6 +480,18 @@ export default function RiceChumLoView() {
               error={saveError}
               onRetry={retrySave}
               onReset={selectedMonthKey ? handleResetChumLo : undefined}
+              tabKey="chum_lo"
+              monthKey={selectedMonthKey}
+              sourceType={masterSourceType}
+              sourceFileName={loadedFileName}
+              onResetToSampleMaster={handleResetToSampleMaster}
+              onRestoreSnapshot={(snap, rec) => {
+                if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
+                handleHydrateChumLo((snap as ChumLoSavedPayload) || null);
+              }}
+              onRedownloadExport={async (payload, rec) => {
+                await redownloadExcelPost('/api/rice-payroll/chum-lo-export', payload, rec.fileName);
+              }}
             />
             <input
               type="file"

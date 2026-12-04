@@ -10,6 +10,12 @@ import { buildReconciledExportItems } from '@/lib/rice-payroll/reconcile-export-
 import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
+  loadTabPreference,
+  recordPayrollExportHistory,
+  redownloadExcelPost,
+  saveTabPreference,
+} from '@/lib/rice-payroll/client-history';
+import {
   compareMonthKeysDesc,
   fromHtmlMonthValue,
   getCurrentMonthKey,
@@ -119,6 +125,7 @@ export default function RicePayrollView() {
   // ── Dữ liệu nền (Tự động nạp sẵn) ──
   const [isLoadingFile, setIsLoadingFile] = useState(true);
   const [loadedFileName, setLoadedFileName] = useState<string>('');
+  const [masterSourceType, setMasterSourceType] = useState<'db' | 'sample'>('sample');
   const [allBatches, setAllBatches] = useState<RiceBatch[]>([]);
   const [allDates, setAllDates] = useState<string[]>([]);
   const [fileError, setFileError] = useState('');
@@ -270,26 +277,42 @@ export default function RicePayrollView() {
         const loadedBatches: RiceBatch[] = data.batches || [];
         let currentFacility = selectedFacilityRef.current;
 
-        // Khôi phục lựa chọn Cơ sở / Tháng gần nhất nếu chưa chỉnh
+        // Khôi phục lựa chọn Cơ sở / Tháng gần nhất từ DB (fallback localStorage)
         let savedLastMonth = '';
-        try {
-          const lastSelRaw = localStorage.getItem('xuat_cs1_last_selection');
-          if (lastSelRaw) {
-            const lastSel = JSON.parse(lastSelRaw) as {
-              facility?: 'CS1' | 'CS2';
-              monthKey?: string;
-            };
-            if (lastSel.facility === 'CS1' || lastSel.facility === 'CS2') {
-              currentFacility = lastSel.facility;
-              selectedFacilityRef.current = currentFacility;
-              setSelectedFacilityKey(currentFacility);
-            }
-            if (lastSel.monthKey) {
-              savedLastMonth = lastSel.monthKey;
-            }
+        const dbPref = await loadTabPreference<{
+          facility?: 'CS1' | 'CS2';
+          monthKey?: string;
+        }>('xuat_cs1');
+        if (dbPref) {
+          if (dbPref.facility === 'CS1' || dbPref.facility === 'CS2') {
+            currentFacility = dbPref.facility;
+            selectedFacilityRef.current = currentFacility;
+            setSelectedFacilityKey(currentFacility);
           }
-        } catch {}
+          if (dbPref.monthKey) {
+            savedLastMonth = dbPref.monthKey;
+          }
+        } else {
+          try {
+            const lastSelRaw = localStorage.getItem('xuat_cs1_last_selection');
+            if (lastSelRaw) {
+              const lastSel = JSON.parse(lastSelRaw) as {
+                facility?: 'CS1' | 'CS2';
+                monthKey?: string;
+              };
+              if (lastSel.facility === 'CS1' || lastSel.facility === 'CS2') {
+                currentFacility = lastSel.facility;
+                selectedFacilityRef.current = currentFacility;
+                setSelectedFacilityKey(currentFacility);
+              }
+              if (lastSel.monthKey) {
+                savedLastMonth = lastSel.monthKey;
+              }
+            }
+          } catch {}
+        }
 
+        setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
         setLoadedFileName(data.fileName);
         setAllBatches(loadedBatches);
         setAllDates(data.dates || []);
@@ -511,6 +534,7 @@ export default function RicePayrollView() {
     saveStatus,
     lastSavedAt,
     saveError,
+    flushNow,
     retrySave,
     resetSavedState,
   } = usePayrollAutoSave<XuatCS1SavedPayload>({
@@ -520,6 +544,35 @@ export default function RicePayrollView() {
     enabled: !isLoadingFile && Boolean(selectedMonthKey),
     onHydrate: handleHydrateXuatCS1,
   });
+
+  useEffect(() => {
+    if (isLoadingFile || !selectedMonthKey) return;
+    void saveTabPreference('xuat_cs1', {
+      facility: selectedFacilityKey,
+      monthKey: selectedMonthKey,
+    });
+  }, [isLoadingFile, selectedFacilityKey, selectedMonthKey]);
+
+  const handleResetToSampleMaster = async () => {
+    setIsLoadingFile(true);
+    try {
+      const res = await fetch('/api/rice-payroll/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resetMasterToSample: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Không thể khôi phục file mẫu');
+      setMasterSourceType('sample');
+      setLoadedFileName(data.fileName || '');
+      setAllBatches(data.batches || []);
+      setAllDates(data.dates || []);
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : 'Lỗi khôi phục file mẫu');
+    } finally {
+      setIsLoadingFile(false);
+    }
+  };
 
   const handleResetMonthToDefault = async () => {
     await resetSavedState();
@@ -1076,17 +1129,21 @@ export default function RicePayrollView() {
           ? `TONG_HOP_DOI_DUONG_CS2_XUAT_T${String(m || 10).padStart(2, '0')}_${y || 2026}_HOAN_CHINH.xlsx`
           : `DOI_THANH-XUAT_CS1_T${String(m || 10).padStart(2, '0')}_${y || 2026}_HOAN_CHINH.xlsx`;
 
+      await flushNow();
+
+      const exportPayload = {
+        month: m || 10,
+        year: y || 2026,
+        facility: selectedFacilityKey,
+        teamName: effectiveTeamName,
+        items: itemsToExport,
+        dailyLogs: effectiveLogs,
+      };
+
       const res = await fetch('/api/rice-payroll/export-monthly', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          month: m || 10,
-          year: y || 2026,
-          facility: selectedFacilityKey,
-          teamName: effectiveTeamName,
-          items: itemsToExport,
-          dailyLogs: effectiveLogs,
-        }),
+        body: JSON.stringify(exportPayload),
       });
       if (!res.ok) throw new Error('Lỗi khi xuất Excel');
       const blob = await res.blob();
@@ -1098,6 +1155,25 @@ export default function RicePayrollView() {
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+
+      void recordPayrollExportHistory({
+        tabKey: 'xuat_cs1',
+        monthKey: selectedMonthKey,
+        facilityKey: selectedFacilityKey,
+        fileName: downloadFileName,
+        sourceFileName: loadedFileName,
+        summary: {
+          totalBatches: itemsToExport.length,
+          totalTons: itemsToExport.reduce((s, it) => s + (it.roundedTons || 0), 0),
+          totalAmount: itemsToExport.reduce(
+            (s, it) => s + (it.roundedTons || 0) * (it.unitPrice || 0),
+            0
+          ),
+          rowCount: rows.length,
+        },
+        stateSnapshot: autoSavePayload,
+        exportPayload,
+      });
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Lỗi khi xuất file');
     } finally {
@@ -1253,6 +1329,22 @@ export default function RicePayrollView() {
               error={saveError}
               onRetry={retrySave}
               onReset={handleResetMonthToDefault}
+              tabKey="xuat_cs1"
+              monthKey={selectedMonthKey}
+              sourceType={masterSourceType}
+              sourceFileName={loadedFileName}
+              onResetToSampleMaster={handleResetToSampleMaster}
+              onRestoreSnapshot={(snap, rec) => {
+                if (rec.facilityKey === 'CS1' || rec.facilityKey === 'CS2') {
+                  selectedFacilityRef.current = rec.facilityKey;
+                  setSelectedFacilityKey(rec.facilityKey);
+                }
+                if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
+                handleHydrateXuatCS1((snap as XuatCS1SavedPayload) || null);
+              }}
+              onRedownloadExport={async (payload, rec) => {
+                await redownloadExcelPost('/api/rice-payroll/export-monthly', payload, rec.fileName);
+              }}
             />
 
             <button

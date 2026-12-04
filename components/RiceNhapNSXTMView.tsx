@@ -34,6 +34,10 @@ import { roundRiceTons } from '@/lib/rice-payroll/rounding';
 import { getCurrentMonthKey } from '@/lib/rice-payroll/month-utils';
 import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
+import {
+  recordPayrollExportHistory,
+  redownloadExcelPost,
+} from '@/lib/rice-payroll/client-history';
 
 function formatMoney(num: number): string {
   if (num === 0 || isNaN(num) || !num) return '0';
@@ -444,6 +448,7 @@ export default function RiceNhapNSXTMView() {
     saveStatus,
     lastSavedAt,
     saveError,
+    flushNow,
     retrySave,
     resetSavedState,
   } = usePayrollAutoSave<NhapNSXTMSavedPayload>({
@@ -1119,6 +1124,7 @@ export default function RiceNhapNSXTMView() {
 
   // ─── Xuất file Excel đơn lẻ cho 1 đội ──────────────────────────────────
   const exportSingleTeamExcel = async (team: 'ĐỨC' | 'QUÝ') => {
+    await flushNow();
     const [mStr, yStr] = selectedMonthKey.split('/');
     const month = parseInt(mStr, 10);
     const year = parseInt(yStr, 10);
@@ -1149,11 +1155,28 @@ export default function RiceNhapNSXTMView() {
     a.href = url;
     const mm = String(month).padStart(2, '0');
     const filePrefix = team === 'ĐỨC' ? 'LUONG_THANG_DOI_DUC' : 'LUONG_THANG_DOI_QUY';
-    a.download = `${filePrefix}_T${mm}_${year}.xlsx`;
+    const downloadFileName = `${filePrefix}_T${mm}_${year}.xlsx`;
+    a.download = downloadFileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.URL.revokeObjectURL(url);
+
+    const teamEntries = monthEntries.filter((e) => e.team === team);
+    void recordPayrollExportHistory({
+      tabKey: 'nhap_nsx_tm',
+      monthKey: selectedMonthKey,
+      facilityKey: team,
+      fileName: downloadFileName,
+      sourceFileName: [fileTuoiName, fileKhoName].filter(Boolean).join(' + '),
+      summary: {
+        totalBatches: teamEntries.length,
+        totalTons: teamEntries.reduce((s, e) => s + (e.roundedTons || 0), 0),
+        totalAmount: teamEntries.reduce((s, e) => s + (e.tongThanhTien || 0), 0),
+      },
+      stateSnapshot: nsxAutoSavePayload,
+      exportPayload: payload,
+    });
   };
 
   // ─── Xuất cả 2 file Excel (1 file Đội Đức, 1 file Đội Quý) ─────────────
@@ -1292,6 +1315,14 @@ export default function RiceNhapNSXTMView() {
               lastSavedAt={lastSavedAt}
               error={saveError}
               onRetry={retrySave}
+              tabKey="nhap_nsx_tm"
+              monthKey={selectedMonthKey}
+              onRestoreSnapshot={(snap) => {
+                handleHydrateNhapNSXTM((snap as NhapNSXTMSavedPayload) || null);
+              }}
+              onRedownloadExport={async (payload, rec) => {
+                await redownloadExcelPost('/api/rice-payroll/nsx-tm-export', payload, rec.fileName);
+              }}
             />
 
             {/* Liên kết nhanh sang Quét Phiếu Cân AI */}
