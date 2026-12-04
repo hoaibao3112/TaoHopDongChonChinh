@@ -132,6 +132,8 @@ describe('contractExcelToReport', () => {
       ['ĐẠT', '01/12/2026', '02/HT', 'CỐ ĐỊNH', 'ĐẤT NHÀ TAM NÔNG', 'LÚA TƯƠI', 'OM18', '05/12/2026', 36000, 0, 36000, 'ĐANG NHẬN', ''],
       ['ĐẠT', '04/12/2026', '03/HT', 'CỐ ĐỊNH', 'CHỊ B', 'LÚA KHÔ', 'OM18', '05/12/2026', 140000, 0, 140000, 'MỚI', 'LƯỢNG DỰ KIẾN'],
       ['ĐẠT', '01/12/2026', '04/HT', 'CỐ ĐỊNH', 'ĐÃ XONG', 'LÚA KHÔ', 'OM18', '05/12/2026', 999000, 999000, 0, 'HẾT HĐ', ''],
+      ['ĐẠT', '01/12/2026', '06/HT', 'CỐ ĐỊNH', 'TRỐNG TRẠNG THÁI', 'LÚA KHÔ', 'OM18', '05/12/2026', 888000, 0, 888000, '', ''],
+      ['ĐẠT', '01/12/2026', '07/HT', 'CỐ ĐỊNH', 'CHỜ DUYỆT', 'LÚA KHÔ', 'OM18', '05/12/2026', 777000, 0, 777000, 'CHỜ DUYỆT', ''],
       ['ĐẠT', '04/12/2026', '05/HT', 'CỐ ĐỊNH', 'CHỊ C', 'NẾP TƯƠI', '4625', '06/12/2026', 50000, 0, 50000, 'MỚI', 'CHƯA CHỐT LƯỢNG'],
     ];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -152,5 +154,7 @@ describe('contractExcelToReport', () => {
     expect(res.reportText).toContain('- Lúa khô OM18: 140.000 kg (dự kiến)');
     expect(res.reportText).toContain('2. Kế hoạch nhận lúa CHỦ NHẬT ngày 06/12/2026 là 50.000 kg (dự kiến)');
     expect(res.reportText).not.toContain('999.000');
+    expect(res.reportText).not.toContain('888.000');
+    expect(res.reportText).not.toContain('777.000');
   });
 });

@@ -1,5 +1,4 @@
 import * as XLSX from 'xlsx';
-import { isClosedOrCancelledStatus } from '../dang-tai/parse-contract-excel';
 
 export interface ExcelContractRow {
   rowIndex: number;
@@ -394,12 +393,14 @@ export function generateContractReportFromExcelBuffer(
     if (!supplier || supplier.toUpperCase() === 'TỔNG CỘNG') continue;
 
     const contractStatus =
-      cols.contractStatus >= 0 ? String(row[cols.contractStatus] ?? '').trim() : '';
+      cols.contractStatus >= 0
+        ? String(row[cols.contractStatus] ?? '').replace(/\s+/g, ' ').trim()
+        : '';
     const statusUp = contractStatus.toUpperCase();
 
+    // Chỉ lấy đúng các hợp đồng có trạng thái MỚI hoặc ĐANG NHẬN
     if (cols.contractStatus >= 0) {
-      if (isClosedOrCancelledStatus(statusUp)) continue;
-      if (statusUp && statusUp !== 'MỚI' && statusUp !== 'ĐANG NHẬN') continue;
+      if (statusUp !== 'MỚI' && statusUp !== 'ĐANG NHẬN') continue;
     }
 
     const expectedDate = cols.expectedDate >= 0 ? parseExcelDate(row[cols.expectedDate]) : '';
