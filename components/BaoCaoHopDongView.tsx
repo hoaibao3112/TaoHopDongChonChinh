@@ -27,6 +27,7 @@ function formatNumberVi(n: number): string {
 
 export default function BaoCaoHopDongView() {
   const todayIso = useMemo(() => getTodayVietnamIso(), []);
+  const tomorrowIso = useMemo(() => addDaysIso(todayIso, 1), [todayIso]);
   const yesterdayIso = useMemo(() => addDaysIso(todayIso, -1), [todayIso]);
   const twoDaysAgoIso = useMemo(() => addDaysIso(todayIso, -2), [todayIso]);
 
@@ -41,10 +42,10 @@ export default function BaoCaoHopDongView() {
   const [excelFileName, setExcelFileName] = useState<string>('');
   const [isLoadingSample, setIsLoadingSample] = useState<boolean>(false);
 
-  // Mặc định lùi 1 ngày theo thói quen báo cáo hằng ngày
-  const [reportDate, setReportDate] = useState<string>(yesterdayIso);
-  const [fromDate, setFromDate] = useState<string>(todayIso);
-  const [newlySignedDate, setNewlySignedDate] = useState<string>(twoDaysAgoIso);
+  // Mặc định báo cáo hôm nay: lọc kế hoạch nhận từ ngày kế tiếp (reportDate + 1) đến hết, kiểm tra HĐ ký mới hôm qua
+  const [reportDate, setReportDate] = useState<string>(todayIso);
+  const [fromDate, setFromDate] = useState<string>(tomorrowIso);
+  const [newlySignedDate, setNewlySignedDate] = useState<string>(yesterdayIso);
   const [limitBySignDate, setLimitBySignDate] = useState<boolean>(false);
   const [maxSignDate, setMaxSignDate] = useState<string>(yesterdayIso);
   const [excelSummary, setExcelSummary] =
@@ -172,7 +173,7 @@ export default function BaoCaoHopDongView() {
 
   const applyPresetYesterday = () => {
     const nextReport = yesterdayIso;
-    const nextFrom = todayIso;
+    const nextFrom = todayIso; // = reportDate + 1
     const nextSigned = twoDaysAgoIso;
     setReportDate(nextReport);
     setFromDate(nextFrom);
@@ -190,7 +191,7 @@ export default function BaoCaoHopDongView() {
 
   const applyPresetToday = () => {
     const nextReport = todayIso;
-    const nextFrom = todayIso;
+    const nextFrom = tomorrowIso; // = reportDate + 1 (vd báo cáo 04/12 -> lọc từ 05/12 đến hết)
     const nextSigned = yesterdayIso;
     setReportDate(nextReport);
     setFromDate(nextFrom);
@@ -204,6 +205,21 @@ export default function BaoCaoHopDongView() {
         maxSignDate: yesterdayIso,
       });
     }
+  };
+
+  const handleReportDateChange = (nextReport: string) => {
+    if (!nextReport) {
+      updateExcelOption({ reportDate: nextReport });
+      return;
+    }
+    const nextFrom = addDaysIso(nextReport, 1);
+    const nextSigned = addDaysIso(nextReport, -1);
+    updateExcelOption({
+      reportDate: nextReport,
+      fromDate: nextFrom,
+      newlySignedDate: nextSigned,
+      maxSignDate: nextSigned,
+    });
   };
 
   const updateExcelOption = (patch: {
@@ -377,7 +393,7 @@ export default function BaoCaoHopDongView() {
             <input
               type="date"
               value={reportDate}
-              onChange={(e) => updateExcelOption({ reportDate: e.target.value })}
+              onChange={(e) => handleReportDateChange(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
             />
           </div>
@@ -427,7 +443,7 @@ export default function BaoCaoHopDongView() {
                   ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
                   : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
               }`}
-              title={`Báo cáo ngày ${formatIsoToDmy(todayIso)}, kiểm tra HĐ ký mới hôm qua`}
+              title={`Báo cáo ngày ${formatIsoToDmy(todayIso)}, lọc kế hoạch từ ${formatIsoToDmy(tomorrowIso)}`}
             >
               🌞 Hôm nay
             </button>
