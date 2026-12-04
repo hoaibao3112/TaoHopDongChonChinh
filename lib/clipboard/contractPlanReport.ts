@@ -288,13 +288,12 @@ function styleBulletDetailLine(line: string): StyledSegment[] {
 }
 
 /**
- * Tô màu một dòng trong mục GHI CHÚ sao cho dễ đọc, không bị toàn bộ màu đỏ:
- * - Nhãn đầu dòng trước ":" (vd "- Ngày 06/12/2026:", "- Từ ngày 07/12 đến 17/12/2026:", "- Nếp tươi:"): chữ đen đậm, riêng ngày tô cam đậm (nằm trong bảng 5 màu chuẩn của Zalo PC).
+ * Tô màu một dòng trong mục GHI CHÚ chỉ bằng 3 màu chuẩn của Zalo PC (Đỏ, Xanh lá, Đen):
+ * - Nhãn đầu dòng trước ":" (vd "- Ngày 06/12/2026:", "- Từ ngày 07/12 đến 17/12/2026:", "- Nếp tươi:"): đen đậm.
  * - Nội dung sau ":": chữ đen thường dễ đọc; nhấn mạnh:
  *   + "đã chốt": xanh lá đậm
  *   + "lượng dự kiến" / "dự kiến": đỏ nghiêng
- *   + Ngày (09/12, 11/12...): cam đậm
- *   + Khối lượng (50.000 kg...): đen đậm
+ *   + Ngày (09/12, 11/12...) và khối lượng (50.000 kg...): đen đậm
  *   + Phần trong ngoặc (...): in nghiêng nhẹ để phân biệt ghi chú phụ
  */
 function tokenizeNoteText(text: string, baseItalic = false): StyledSegment[] {
@@ -314,8 +313,6 @@ function tokenizeNoteText(text: string, baseItalic = false): StyledSegment[] {
       segments.push({ text: token, color: 'red', italic: true });
     } else if (/^đã chốt$/i.test(token)) {
       segments.push({ text: token, color: 'green', bold: true, italic: baseItalic });
-    } else if (/^\d{1,2}\/\d{1,2}/.test(token)) {
-      segments.push({ text: token, color: 'orange', bold: true, italic: baseItalic });
     } else {
       segments.push({ text: token, color: 'dark', bold: true, italic: baseItalic });
     }
@@ -338,21 +335,7 @@ function styleNoteDetailLine(line: string): StyledSegment[] {
   if (colonIdx !== -1 && colonIdx <= 60) {
     const labelPart = line.slice(0, colonIdx + 1);
     body = line.slice(colonIdx + 1);
-
-    // Tô phần nhãn đầu dòng: chữ đen đậm + ngày cam đậm (hỗ trợ trên Zalo PC)
-    const dateRe = /(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/g;
-    let last = 0;
-    for (const m of labelPart.matchAll(dateRe)) {
-      const idx = m.index ?? 0;
-      if (idx > last) {
-        segments.push({ text: labelPart.slice(last, idx), color: 'dark', bold: true });
-      }
-      segments.push({ text: m[0], color: 'orange', bold: true });
-      last = idx + m[0].length;
-    }
-    if (last < labelPart.length) {
-      segments.push({ text: labelPart.slice(last), color: 'dark', bold: true });
-    }
+    segments.push({ text: labelPart, color: 'dark', bold: true });
   }
 
   // Tách các đoạn trong ngoặc (...) để in nghiêng dịu mắt mà vẫn giữ từ khóa màu
