@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
@@ -47,6 +47,76 @@ export default function AppHeader() {
   const isDieuPhoiPT = pathname.startsWith('/dieu-phoi-pt');
   const isAdminMatKhau = pathname.startsWith('/admin-mat-khau');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // Điều khiển cuộn ngang thanh menu tabs (nút mũi tên trái/phải + lăn chuột + tự căn tab đang mở)
+  const navRef = useRef<HTMLElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollArrows = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(maxScroll - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollArrows();
+    const el = navRef.current;
+    if (!el) return;
+
+    const handleResize = () => updateScrollArrows();
+    window.addEventListener('resize', handleResize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(updateScrollArrows);
+      ro.observe(el);
+      if (el.firstElementChild) {
+        ro.observe(el.firstElementChild);
+      }
+    }
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      ro?.disconnect();
+    };
+  }, [updateScrollArrows, role]);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('a[href]'));
+    const activeLink =
+      links.find((a) => a.getAttribute('href') === pathname) ||
+      links.find((a) => {
+        const href = a.getAttribute('href') || '';
+        return href !== '/' && pathname.startsWith(href);
+      });
+    if (activeLink) {
+      activeLink.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      const timer = window.setTimeout(updateScrollArrows, 350);
+      return () => window.clearTimeout(timer);
+    }
+  }, [pathname, updateScrollArrows]);
+
+  const handleScrollNav = (direction: 'left' | 'right') => {
+    const el = navRef.current;
+    if (!el) return;
+    const step = Math.max(240, Math.round(el.clientWidth * 0.55));
+    el.scrollBy({
+      left: direction === 'left' ? -step : step,
+      behavior: 'smooth',
+    });
+  };
+
+  const handleNavWheel = (e: React.WheelEvent<HTMLElement>) => {
+    const el = navRef.current;
+    if (!el) return;
+    if (el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft += e.deltaY;
+    }
+  };
 
   const handleLogout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -223,9 +293,47 @@ export default function AppHeader() {
         </div>
       </div>
 
-      {/* ── TẦNG 2: THANH MENU TABS TO RÕ & CĂN GIỮA MÀN HÌNH ── */}
-      <div className="w-full border-t border-slate-200/70 bg-gradient-to-b from-slate-50 to-slate-100/60 px-3 sm:px-6 lg:px-8 py-2">
-        <nav className="flex items-center justify-start md:justify-center gap-1.5 sm:gap-2.5 overflow-x-auto no-scrollbar scrollbar-none py-0.5">
+      {/* ── TẦNG 2: THANH MENU TABS TO RÕ & CÓ MŨI TÊN CUỘN TRÁI / PHẢI ── */}
+      <div className="relative w-full border-t border-slate-200/70 bg-gradient-to-b from-slate-50 to-slate-100/60 px-2 sm:px-6 lg:px-8 py-2">
+        {canScrollLeft && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-slate-100 via-slate-100/95 to-transparent pl-1.5 pr-6">
+            <button
+              type="button"
+              onClick={() => handleScrollNav('left')}
+              aria-label="Cuộn thanh menu sang trái"
+              title="Xem các tab bên trái"
+              className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-md transition-all hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 cursor-pointer"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+          </div>
+        )}
+
+        {canScrollRight && (
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-slate-100 via-slate-100/95 to-transparent pr-1.5 pl-6">
+            <button
+              type="button"
+              onClick={() => handleScrollNav('right')}
+              aria-label="Cuộn thanh menu sang phải"
+              title="Xem các tab bên phải"
+              className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-md transition-all hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 cursor-pointer"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        )}
+
+        <nav
+          ref={navRef}
+          onScroll={updateScrollArrows}
+          onWheel={handleNavWheel}
+          className="overflow-x-auto no-scrollbar scrollbar-none py-0.5 px-1"
+        >
+          <div className="mx-auto flex w-max min-w-full items-center justify-center gap-1.5 sm:gap-2.5 px-7">
           {/* Tab Trang Chủ - hiển thị cho tất cả người dùng đã đăng nhập */}
           <Link
             href="/"
@@ -504,6 +612,7 @@ export default function AppHeader() {
               </span>
             </Link>
           )}
+          </div>
         </nav>
       </div>
     </header>
