@@ -1,28 +1,44 @@
 import { escapeHtml } from './richZaloCopy';
 
-const ZALO_COLORS = {
-  greenBold: 'color: #16a34a; font-weight: bold;',
-  green: 'color: #15803d;',
-  red: 'color: #dc2626;',
-  redBold: 'color: #dc2626; font-weight: bold;',
-  redBoldItalic: 'color: #dc2626; font-weight: bold; font-style: italic;',
-  blueBold: 'color: #1d4ed8; font-weight: bold;',
-  amberBold: 'color: #b45309; font-weight: bold;',
-  tealBold: 'color: #0f766e; font-weight: bold;',
-  navyBold: 'color: #1e3a8a; font-weight: bold;',
-  darkBold: 'color: #0f172a; font-weight: bold;',
-  muted: 'color: #64748b;',
-} as const;
+interface ZaloStyleSpec {
+  color?: string;
+  rgb?: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+const ZALO_COLORS: Record<string, ZaloStyleSpec> = {
+  greenBold: { color: '#15a85f', rgb: 'rgb(21, 168, 95)', bold: true },
+  green: { color: '#15803d', rgb: 'rgb(21, 128, 61)' },
+  red: { color: '#db342e', rgb: 'rgb(219, 52, 46)' },
+  redBold: { color: '#db342e', rgb: 'rgb(219, 52, 46)', bold: true },
+  redBoldItalic: { color: '#db342e', rgb: 'rgb(219, 52, 46)', bold: true, italic: true },
+  blueBold: { color: '#1d4ed8', rgb: 'rgb(29, 78, 216)', bold: true },
+  amberBold: { color: '#b45309', rgb: 'rgb(180, 83, 9)', bold: true },
+  tealBold: { color: '#0f766e', rgb: 'rgb(15, 118, 110)', bold: true },
+  navyBold: { color: '#1e3a8a', rgb: 'rgb(30, 58, 138)', bold: true },
+  darkBold: { color: '#0f172a', rgb: 'rgb(15, 23, 42)', bold: true },
+  muted: { color: '#64748b', rgb: 'rgb(100, 116, 139)' },
+};
 
 function wrapZaloHtml(htmlLines: string[]): string {
   const body = htmlLines
     .map((line) => (line === '' ? '<div><br></div>' : `<div>${line}</div>`))
     .join('');
-  return `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; line-height: 1.55; color: #1e293b;">${body}</div>`;
+  return `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; line-height: 1.55; color: rgb(30, 41, 59);">${body}</div>`;
 }
 
-function span(style: string, text: string): string {
-  return `<span style="${style}">${escapeHtml(text)}</span>`;
+function span(spec: ZaloStyleSpec, text: string): string {
+  let content = escapeHtml(text);
+  if (spec.italic) content = `<i>${content}</i>`;
+  if (spec.bold) content = `<b>${content}</b>`;
+  if (spec.color && spec.rgb) {
+    const styleParts = [`color: ${spec.rgb}`];
+    if (spec.bold) styleParts.push('font-weight: bold');
+    if (spec.italic) styleParts.push('font-style: italic');
+    return `<span style="${styleParts.join('; ')};"><font color="${spec.color}">${content}</font></span>`;
+  }
+  return content;
 }
 
 /**

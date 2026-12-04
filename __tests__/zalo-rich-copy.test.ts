@@ -32,13 +32,13 @@ describe('Zalo Rich Text HTML Formatters & Clipboard Helper', () => {
 
     const html = formatUngroundZaloHtml(sampleText);
 
-    expect(html).toContain('color: #16a34a; font-weight: bold;');
-    expect(html).toContain('>Báo cáo Lượng Lúa khô<');
-    expect(html).toContain('color: #dc2626;');
-    expect(html).toContain('>CHƯA XAY<');
-    expect(html).toContain('>03/12/2026<');
-    expect(html).toContain('>1.954 tấn (ước tính theo đầu lúa khô).<');
-    expect(html).toContain('color: #dc2626; font-weight: bold; font-style: italic;');
+    expect(html).toContain('color: rgb(21, 168, 95); font-weight: bold;');
+    expect(html).toContain('<font color="#15a85f"><b>Báo cáo Lượng Lúa khô</b></font>');
+    expect(html).toContain('color: rgb(219, 52, 46);');
+    expect(html).toContain('<font color="#db342e">CHƯA XAY</font>');
+    expect(html).toContain('<font color="#db342e">03/12/2026</font>');
+    expect(html).toContain('<font color="#db342e">1.954 tấn (ước tính theo đầu lúa khô).</font>');
+    expect(html).toContain('color: rgb(219, 52, 46); font-weight: bold; font-style: italic;');
     expect(html).toContain('Ghi chú: Số lượng trên');
   });
 
@@ -53,11 +53,11 @@ describe('Zalo Rich Text HTML Formatters & Clipboard Helper', () => {
     ].join('\n');
 
     const htmlPending = formatDailyIntakeZaloHtml(withPending);
-    expect(htmlPending).toContain('>Báo cáo Lúa tươi và Lúa khô nhập ngày<');
-    expect(htmlPending).toContain('>24/11/2026:<');
-    expect(htmlPending).toContain('color: #1d4ed8; font-weight: bold;');
-    expect(htmlPending).toContain('color: #b45309; font-weight: bold;');
-    expect(htmlPending).toContain('color: #dc2626; font-weight: bold; font-style: italic;');
+    expect(htmlPending).toContain('Báo cáo Lúa tươi và Lúa khô nhập ngày');
+    expect(htmlPending).toContain('24/11/2026:');
+    expect(htmlPending).toContain('color: rgb(29, 78, 216); font-weight: bold;');
+    expect(htmlPending).toContain('color: rgb(180, 83, 9); font-weight: bold;');
+    expect(htmlPending).toContain('color: rgb(219, 52, 46); font-weight: bold; font-style: italic;');
 
     const noPending = [
       'Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 24/11/2026:',
@@ -65,7 +65,7 @@ describe('Zalo Rich Text HTML Formatters & Clipboard Helper', () => {
       'Không có phương tiện lúa khô chưa về, chờ thanh toán.',
     ].join('\n');
     const htmlClear = formatDailyIntakeZaloHtml(noPending);
-    expect(htmlClear).toContain('color: #15803d;');
+    expect(htmlClear).toContain('color: rgb(21, 128, 61);');
   });
 
   it('formatLucXayZaloHtml tô màu máy, ngày, gạo sầy, trấu và bình quân', () => {
