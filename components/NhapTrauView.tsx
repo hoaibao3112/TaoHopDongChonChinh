@@ -21,6 +21,8 @@ import { writeShipments } from '@/lib/nhap-trau/excelWriter';
 import { validateBatchEntries } from '@/lib/nhap-trau/validator';
 import { generateDailyReports } from '@/lib/nhap-trau/reportGenerator';
 import { extractMonthKey, HuskMonthlyRecord } from '@/lib/husk/monthlyTypes';
+import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
+import { formatNhapTrauZaloHtml } from '@/lib/clipboard/zaloReportHtml';
 
 export default function NhapTrauView({
   onOpenMonthlyView,
@@ -252,12 +254,23 @@ export default function NhapTrauView({
     }
   }, [parsedWorkbook, entries, effectiveReportDate, metadata]);
 
+  const dailyShipmentHtml = useMemo(
+    () => (dailyReport ? formatNhapTrauZaloHtml(dailyReport.dailyShipmentText) : ''),
+    [dailyReport]
+  );
+
+  const contractBalanceHtml = useMemo(
+    () => (dailyReport ? formatNhapTrauZaloHtml(dailyReport.contractBalanceText) : ''),
+    [dailyReport]
+  );
+
   const handleCopyText = async (text: string, type: 'daily' | 'contract' | 'both') => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const html = formatNhapTrauZaloHtml(text);
+    const ok = await copyRichZaloToClipboard(html, text);
+    if (ok) {
       setCopiedType(type);
       setTimeout(() => setCopiedType(null), 2500);
-    } catch {
+    } else {
       setErrorMessage('Không thể truy cập clipboard. Vui lòng bôi đen văn bản và copy thủ công.');
     }
   };
@@ -1183,9 +1196,10 @@ export default function NhapTrauView({
                       {copiedType === 'daily' ? '✅ Đã copy' : '📋 Copy mục 1'}
                     </button>
                   </div>
-                  <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-800 bg-slate-50/80 p-3.5 rounded-xl border border-slate-100 max-h-72 overflow-y-auto select-all">
-                    {dailyReport.dailyShipmentText}
-                  </pre>
+                  <div
+                    className="text-xs leading-relaxed bg-slate-50/80 p-3.5 rounded-xl border border-slate-100 max-h-72 overflow-y-auto select-all"
+                    dangerouslySetInnerHTML={{ __html: dailyShipmentHtml }}
+                  />
                 </div>
 
                 {/* Report Box 2: Contract Balance */}
@@ -1206,9 +1220,10 @@ export default function NhapTrauView({
                       {copiedType === 'contract' ? '✅ Đã copy' : '📋 Copy mục 2'}
                     </button>
                   </div>
-                  <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-800 bg-slate-50/80 p-3.5 rounded-xl border border-slate-100 max-h-72 overflow-y-auto select-all">
-                    {dailyReport.contractBalanceText}
-                  </pre>
+                  <div
+                    className="text-xs leading-relaxed bg-slate-50/80 p-3.5 rounded-xl border border-slate-100 max-h-72 overflow-y-auto select-all"
+                    dangerouslySetInnerHTML={{ __html: contractBalanceHtml }}
+                  />
                 </div>
               </div>
             </div>

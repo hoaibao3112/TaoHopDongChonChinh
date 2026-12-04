@@ -17,6 +17,8 @@ import DangTaiDispatchView from '@/components/DangTaiDispatchView';
 import ContractScheduleView from '@/components/ContractScheduleView';
 import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang-tai/customers';
 import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
+import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
+import { formatDangTaiZaloHtml } from '@/lib/clipboard/zaloReportHtml';
 
 function getTodayString(): string {
   const now = new Date();
@@ -1256,26 +1258,25 @@ ${varietyStr}
     setZaloReportText(generateZaloReport(newShift, newOnlyMorning));
   };
 
+  const zaloReportHtml = useMemo(
+    () => formatDangTaiZaloHtml(zaloReportText),
+    [zaloReportText]
+  );
+
   const handleCopyZaloReport = async () => {
-    try {
-      await navigator.clipboard.writeText(zaloReportText);
+    const ok = await copyRichZaloToClipboard(zaloReportHtml, zaloReportText);
+    if (ok) {
       showToast(
-        `Đã sao chép ${
+        `Đã sao chép có màu ${
           zaloReportShift === '24h'
             ? 'Báo Cáo Trọn Vẹn 24H (00:00 - 23:59)'
             : zaloReportShift === 'trua'
             ? 'Báo Cáo Trưa (11h30)'
             : 'Báo Cáo Chiều (17h00)'
-        }! Mở Zalo dán ngay.`
+        }! Dán vào Zalo PC (Ctrl + V) để giữ màu.`
       );
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = zaloReportText;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      showToast('Đã sao chép báo cáo Zalo!');
+    } else {
+      showToast('Không thể sao chép tự động, vui lòng bôi đen văn bản để copy.');
     }
   };
 
@@ -2672,9 +2673,18 @@ ${varietyStr}
               <textarea
                 value={zaloReportText}
                 onChange={(e) => setZaloReportText(e.target.value)}
-                rows={11}
-                className="w-full rounded-2xl border border-slate-300 bg-slate-900 p-4 font-mono text-xs text-emerald-400 focus:border-blue-500 focus:outline-none shadow-inner leading-relaxed select-all"
+                rows={8}
+                className="w-full rounded-2xl border border-slate-300 bg-slate-50 p-3.5 font-mono text-xs text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none shadow-inner leading-relaxed"
               />
+              <div className="mt-2.5">
+                <span className="block text-[11px] font-bold text-slate-500 mb-1">
+                  Xem trước màu sắc khi dán vào Zalo PC:
+                </span>
+                <div
+                  className="rounded-2xl border border-emerald-200 bg-white p-3.5 text-xs leading-relaxed shadow-2xs max-h-44 overflow-y-auto select-all"
+                  dangerouslySetInnerHTML={{ __html: zaloReportHtml }}
+                />
+              </div>
             </div>
 
             {/* Các nút hành động */}

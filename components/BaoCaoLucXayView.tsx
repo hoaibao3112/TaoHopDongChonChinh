@@ -7,6 +7,8 @@ import {
   parseLucXayWorkbooks,
 } from '@/lib/luc-xay/parser';
 import { LucMachineId, LucXayParsedResult, MachineSummary } from '@/lib/luc-xay/types';
+import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
+import { formatLucXayZaloHtml } from '@/lib/clipboard/zaloReportHtml';
 
 function formatKg(val: number): string {
   return Math.round(val).toLocaleString('vi-VN');
@@ -210,14 +212,17 @@ export default function BaoCaoLucXayView() {
     ].join('\n');
   }, [dailyReport, zaloMachine, zaloCa, zaloNghi, zaloHoatDong]);
 
+  const zaloMessageHtml = useMemo(
+    () => (zaloMessage ? formatLucXayZaloHtml(zaloMessage) : ''),
+    [zaloMessage]
+  );
+
   const handleCopyZalo = async () => {
     if (!zaloMessage) return;
-    try {
-      await navigator.clipboard.writeText(zaloMessage);
+    const ok = await copyRichZaloToClipboard(zaloMessageHtml, zaloMessage);
+    if (ok) {
       setCopiedZalo(true);
       window.setTimeout(() => setCopiedZalo(false), 2000);
-    } catch {
-      // ignore clipboard errors
     }
   };
 
@@ -631,7 +636,7 @@ export default function BaoCaoLucXayView() {
                       📋 Tạo Nhanh Tin Nhắn Báo Cáo Zalo (Theo Mẫu Nhóm Máy Lức)
                     </h3>
                     <p className="text-[11px] text-indigo-700">
-                      Số liệu Lúa khô, Gạo sầy, Trấu tự động lấy từ file Excel; nhập thêm Ca &amp; Giờ chạy để copy gửi Zalo.
+                      Số liệu Lúa khô, Gạo sầy, Trấu tự động lấy từ file Excel; nhập thêm Ca &amp; Giờ chạy để copy có màu gửi Zalo PC.
                     </p>
                   </div>
                   <button
@@ -691,9 +696,10 @@ export default function BaoCaoLucXayView() {
                   </div>
                 </div>
 
-                <pre className="rounded-xl border border-indigo-200 bg-white p-3 text-xs font-mono text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {zaloMessage}
-                </pre>
+                <div
+                  className="rounded-xl border border-indigo-200 bg-white p-3.5 text-xs sm:text-sm leading-relaxed select-all"
+                  dangerouslySetInnerHTML={{ __html: zaloMessageHtml }}
+                />
               </section>
 
               <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">

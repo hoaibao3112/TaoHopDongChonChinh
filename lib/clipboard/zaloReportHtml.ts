@@ -1,0 +1,357 @@
+import { escapeHtml } from './richZaloCopy';
+
+const ZALO_COLORS = {
+  greenBold: 'color: #16a34a; font-weight: bold;',
+  green: 'color: #15803d;',
+  red: 'color: #dc2626;',
+  redBold: 'color: #dc2626; font-weight: bold;',
+  redBoldItalic: 'color: #dc2626; font-weight: bold; font-style: italic;',
+  blueBold: 'color: #1d4ed8; font-weight: bold;',
+  amberBold: 'color: #b45309; font-weight: bold;',
+  tealBold: 'color: #0f766e; font-weight: bold;',
+  navyBold: 'color: #1e3a8a; font-weight: bold;',
+  darkBold: 'color: #0f172a; font-weight: bold;',
+  muted: 'color: #64748b;',
+} as const;
+
+function wrapZaloHtml(htmlLines: string[]): string {
+  const body = htmlLines
+    .map((line) => (line === '' ? '<div><br></div>' : `<div>${line}</div>`))
+    .join('');
+  return `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; line-height: 1.55; color: #1e293b;">${body}</div>`;
+}
+
+function span(style: string, text: string): string {
+  return `<span style="${style}">${escapeHtml(text)}</span>`;
+}
+
+/**
+ * 1. Báo Cáo Lượng Lúa Khô CHƯA XAY — khớp mẫu màu xanh lá / đỏ / đậm / nghiêng
+ */
+export function formatUngroundZaloHtml(plainText: string): string {
+  const lines = plainText.split(/\r?\n/);
+  const htmlLines = lines.map((line) => {
+    // Dòng tiêu đề: "Dạ, e gửi Báo cáo Lượng Lúa khô CHƯA XAY đến ngày 03/12/2026"
+    const headerMatch = line.match(
+      /^(Dạ,\s*e(?:m)?\s*gửi\s+)(Báo cáo Lượng Lúa khô)(\s+)(CHƯA XAY)(\s+đến ngày\s+)(.+)$/i
+    );
+    if (headerMatch) {
+      return (
+        escapeHtml(headerMatch[1]) +
+        span(ZALO_COLORS.greenBold, headerMatch[2]) +
+        escapeHtml(headerMatch[3]) +
+        span(ZALO_COLORS.red, headerMatch[4]) +
+        escapeHtml(headerMatch[5]) +
+        span(ZALO_COLORS.red, headerMatch[6])
+      );
+    }
+
+    // Dòng tổng lượng: "Tổng lượng: 1.954 tấn (ước tính theo đầu lúa khô). 🌾 🌾 🌾"
+    const totalMatch = line.match(/^(Tổng lượng:)(\s*)([^🌾]+?)(\s*🌾.*)?$/);
+    if (totalMatch) {
+      return (
+        span(ZALO_COLORS.darkBold, totalMatch[1]) +
+        escapeHtml(totalMatch[2]) +
+        span(ZALO_COLORS.red, totalMatch[3]) +
+        escapeHtml(totalMatch[4] || '')
+      );
+    }
+
+    // "Trong đó:"
+    if (/^Trong đó:\s*$/i.test(line)) {
+      return span(ZALO_COLORS.darkBold, line);
+    }
+
+    // "Ghi chú: ..."
+    if (/^Ghi chú:/i.test(line)) {
+      return span(ZALO_COLORS.redBoldItalic, line);
+    }
+
+    return escapeHtml(line);
+  });
+
+  return wrapZaloHtml(htmlLines);
+}
+
+/**
+ * 2. Báo Cáo Lúa Tươi & Lúa Khô Nhập Ngày
+ */
+export function formatDailyIntakeZaloHtml(plainText: string): string {
+  const lines = plainText.split(/\r?\n/);
+  let inNoteSection = false;
+
+  const htmlLines = lines.map((line) => {
+    if (!line.trim()) {
+      inNoteSection = false;
+      return '';
+    }
+
+    // "Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 24/11/2026:"
+    const headerMatch = line.match(
+      /^(Dạ,\s*e(?:m)?\s*gửi\s+)(Báo cáo Lúa tươi và Lúa khô nhập ngày)(\s+)(.+)$/i
+    );
+    if (headerMatch) {
+      return (
+        escapeHtml(headerMatch[1]) +
+        span(ZALO_COLORS.greenBold, headerMatch[2]) +
+        escapeHtml(headerMatch[3]) +
+        span(ZALO_COLORS.redBold, headerMatch[4])
+      );
+    }
+
+    // "Tổng lượng: 123.450 kg"
+    const totalMatch = line.match(/^(Tổng lượng:)(\s*)(.+)$/);
+    if (totalMatch) {
+      return (
+        span(ZALO_COLORS.darkBold, totalMatch[1]) +
+        escapeHtml(totalMatch[2]) +
+        span(ZALO_COLORS.redBold, totalMatch[3])
+      );
+    }
+
+    // "* Tổng lượng lúa tươi: ..."
+    const tuoiMatch = line.match(/^(\*\s*Tổng lượng lúa tươi:)(\s*)(.+)$/i);
+    if (tuoiMatch) {
+      return (
+        span(ZALO_COLORS.blueBold, tuoiMatch[1]) +
+        escapeHtml(tuoiMatch[2]) +
+        span(ZALO_COLORS.redBold, tuoiMatch[3])
+      );
+    }
+
+    // "* Tổng lượng lúa khô / ...:"
+    const khoMatch = line.match(/^(\*\s*Tổng lượng\s+[^:]+:)(\s*)(.+)$/i);
+    if (khoMatch) {
+      return (
+        span(ZALO_COLORS.amberBold, khoMatch[1]) +
+        escapeHtml(khoMatch[2]) +
+        span(ZALO_COLORS.redBold, khoMatch[3])
+      );
+    }
+
+    // "* Ghi chú:"
+    if (/^\*\s*Ghi chú:/i.test(line)) {
+      inNoteSection = true;
+      return span(ZALO_COLORS.redBoldItalic, line);
+    }
+
+    if (inNoteSection) {
+      const isNoPending = /không có phương tiện/i.test(line);
+      return span(isNoPending ? ZALO_COLORS.green : ZALO_COLORS.redBoldItalic, line);
+    }
+
+    return escapeHtml(line);
+  });
+
+  return wrapZaloHtml(htmlLines);
+}
+
+/**
+ * 3. Báo Cáo Lức Xay (LỨC 1 / LỨC 2 / LỨC NSX)
+ */
+export function formatLucXayZaloHtml(plainText: string): string {
+  const lines = plainText.split(/\r?\n/);
+  const htmlLines = lines.map((line) => {
+    // "Thứ Hai- Ngày 09/11/2026"
+    const dateMatch = line.match(/^(.+?-\s*Ngày\s+)(.+)$/i);
+    if (dateMatch) {
+      return span(ZALO_COLORS.darkBold, dateMatch[1]) + span(ZALO_COLORS.redBold, dateMatch[2]);
+    }
+
+    // "* LỨC 1: Ca: KHÔI"
+    const machineMatch = line.match(/^(\*\s*[^:]+:)(\s*Ca:\s*)(.*)$/i);
+    if (machineMatch) {
+      return (
+        span(ZALO_COLORS.greenBold, machineMatch[1]) +
+        escapeHtml(machineMatch[2]) +
+        span(ZALO_COLORS.blueBold, machineMatch[3])
+      );
+    }
+
+    // "- Lúa khô ... xay trong ca: 100.000 kg (Bồn: ... | Ghe: ...)"
+    const luaKhoMatch = line.match(/^(- Lúa khô\s+)(.+?)(\s+xay trong ca:\s*)([\d.,]+\s*kg)(.*)$/i);
+    if (luaKhoMatch) {
+      return (
+        escapeHtml(luaKhoMatch[1]) +
+        span(ZALO_COLORS.amberBold, luaKhoMatch[2]) +
+        escapeHtml(luaKhoMatch[3]) +
+        span(ZALO_COLORS.redBold, luaKhoMatch[4]) +
+        escapeHtml(luaKhoMatch[5])
+      );
+    }
+
+    // "- Số lượng gạo sầy trong ca: 68.000 kg"
+    const gaoMatch = line.match(/^(- Số lượng gạo sầy trong ca:\s*)([\d.,]+\s*kg.*)$/i);
+    if (gaoMatch) {
+      return escapeHtml(gaoMatch[1]) + span(ZALO_COLORS.blueBold, gaoMatch[2]);
+    }
+
+    // "- Bình quân: 15.000 kg/h"
+    const avgMatch = line.match(/^(- Bình quân:\s*)(.+)$/i);
+    if (avgMatch) {
+      return escapeHtml(avgMatch[1]) + span(ZALO_COLORS.tealBold, avgMatch[2]);
+    }
+
+    // "- Số lượng trấu thu hồi: 20.000 kg"
+    const trauMatch = line.match(/^(- Số lượng trấu thu hồi:\s*)([\d.,]+\s*kg.*)$/i);
+    if (trauMatch) {
+      return escapeHtml(trauMatch[1]) + span(ZALO_COLORS.greenBold, trauMatch[2]);
+    }
+
+    return escapeHtml(line);
+  });
+
+  return wrapZaloHtml(htmlLines);
+}
+
+/**
+ * 4. Báo Cáo Xuất Trấu & Hợp Đồng (NhapTrauView)
+ */
+export function formatNhapTrauZaloHtml(plainText: string): string {
+  const lines = plainText.split(/\r?\n/);
+  const htmlLines = lines.map((line) => {
+    if (!line.trim()) return '';
+
+    // Đoạn 1 header: "Dạ em gửi báo cáo xuất trấu ngày 10/11/2026"
+    const xuatHeaderMatch = line.match(
+      /^(Dạ\s+em\s+gửi\s+)(báo cáo xuất trấu)(\s+ngày\s+)(.+)$/i
+    );
+    if (xuatHeaderMatch) {
+      return (
+        escapeHtml(xuatHeaderMatch[1]) +
+        span(ZALO_COLORS.greenBold, xuatHeaderMatch[2]) +
+        escapeHtml(xuatHeaderMatch[3]) +
+        span(ZALO_COLORS.redBold, xuatHeaderMatch[4])
+      );
+    }
+
+    // Đoạn 2 header: "Dạ em gửi báo cáo hợp đồng & xuất trấu:"
+    const hdHeaderMatch = line.match(
+      /^(Dạ\s+em\s+gửi\s+)(báo cáo hợp đồng\s*&\s*xuất trấu:.*)$/i
+    );
+    if (hdHeaderMatch) {
+      return escapeHtml(hdHeaderMatch[1]) + span(ZALO_COLORS.blueBold, hdHeaderMatch[2]);
+    }
+
+    // "Ngày 10/11/2026"
+    if (/^Ngày\s+\d{1,2}\/\d{1,2}\/\d{4}/i.test(line)) {
+      return span(ZALO_COLORS.redBold, line);
+    }
+
+    // "Tổng lượng: ..." | "Tổng tồn: ..." | "Xuất HĐ: ..." | "Xuất Cơ sở: ..."
+    const keyMetricMatch = line.match(
+      /^((?:Tổng lượng|Tổng tồn|Xuất HĐ|Xuất Cơ sở):)(\s*)(.+)$/i
+    );
+    if (keyMetricMatch) {
+      const isTotal = /^tổng/i.test(keyMetricMatch[1]);
+      return (
+        span(ZALO_COLORS.darkBold, keyMetricMatch[1]) +
+        escapeHtml(keyMetricMatch[2]) +
+        span(isTotal ? ZALO_COLORS.redBold : ZALO_COLORS.blueBold, keyMetricMatch[3])
+      );
+    }
+
+    // "Tổng: 12 hợp đồng" | "* Trong đó:"
+    if (/^(Tổng:\s*\d+\s*hợp đồng|\*\s*Trong đó:)/i.test(line)) {
+      return span(ZALO_COLORS.darkBold, line);
+    }
+
+    // "* Xe ..." | "* Ghe ..."
+    const vehicleGroupMatch = line.match(/^(\*\s*(?:Xe|Ghe)[^:]*:)(\s*)(.*)$/i);
+    if (vehicleGroupMatch) {
+      return (
+        span(ZALO_COLORS.amberBold, vehicleGroupMatch[1]) +
+        escapeHtml(vehicleGroupMatch[2]) +
+        (vehicleGroupMatch[3] ? span(ZALO_COLORS.darkBold, vehicleGroupMatch[3]) : '')
+      );
+    }
+
+    // Dòng chi tiết hợp đồng: "1_Chị Bé Bảy: 416.779 (kg) x 1.700đ =>(ngày hết HĐ 15/10/2026)"
+    const contractLineMatch = line.match(/^(\d+_[^:]+:\s*)([\d.,]+\s*\(kg\))(.*?)(=>\s*\(.*\))?$/i);
+    if (contractLineMatch) {
+      return (
+        span(ZALO_COLORS.darkBold, contractLineMatch[1]) +
+        span(ZALO_COLORS.blueBold, contractLineMatch[2]) +
+        escapeHtml(contractLineMatch[3] || '') +
+        (contractLineMatch[4]
+          ? span(ZALO_COLORS.redBoldItalic, contractLineMatch[4])
+          : '')
+      );
+    }
+
+    return escapeHtml(line);
+  });
+
+  return wrapZaloHtml(htmlLines);
+}
+
+/**
+ * 5. Báo Cáo Đăng Tài & Nhập Lúa (DangTaiView)
+ */
+export function formatDangTaiZaloHtml(plainText: string): string {
+  const lines = plainText.split(/\r?\n/);
+  const htmlLines = lines.map((line) => {
+    if (!line.trim()) return '';
+
+    // "🚛 BÁO CÁO ĐĂNG TÀI & NHẬP LÚA (...) - NGÀY 20/11/2026"
+    const headerMatch = line.match(/^(🚛\s*BÁO CÁO ĐĂNG TÀI[^-]+-\s*)(NGÀY\s+.+)$/i);
+    if (headerMatch) {
+      return (
+        span(ZALO_COLORS.greenBold, headerMatch[1]) +
+        span(ZALO_COLORS.redBold, headerMatch[2])
+      );
+    }
+
+    // "🏢 Đơn vị: CÔNG TY XNK CHƠN CHÍNH"
+    if (/^🏢/.test(line)) {
+      return span(ZALO_COLORS.navyBold, line);
+    }
+
+    // Đường kẻ phân cách
+    if (/^-{5,}$/.test(line.trim())) {
+      return span(ZALO_COLORS.muted, line);
+    }
+
+    // "• Đã cân hoàn tất: ..."
+    const doneMatch = line.match(/^(•\s*Đã cân hoàn tất:)(\s*)(.+)$/i);
+    if (doneMatch) {
+      return (
+        span(ZALO_COLORS.greenBold, doneMatch[1]) +
+        escapeHtml(doneMatch[2]) +
+        span(ZALO_COLORS.green, doneMatch[3])
+      );
+    }
+
+    // "• Xe chưa cân / Đang chờ cân / Xe còn tồn: ..."
+    const waitMatch = line.match(
+      /^(•\s*(?:Xe chưa cân \/ còn tồn|Đang chờ cân|Xe còn tồn \/ chưa cân):)(\s*)(.+)$/i
+    );
+    if (waitMatch) {
+      const isNone = /đã cân hết|không có xe tồn/i.test(waitMatch[3]);
+      return (
+        span(isNone ? ZALO_COLORS.greenBold : ZALO_COLORS.redBold, waitMatch[1]) +
+        escapeHtml(waitMatch[2]) +
+        span(isNone ? ZALO_COLORS.green : ZALO_COLORS.red, waitMatch[3])
+      );
+    }
+
+    // "• Tổng xe..."
+    const totalMatch = line.match(/^(•\s*Tổng xe[^:]*:)(\s*)(.+)$/i);
+    if (totalMatch) {
+      return (
+        span(ZALO_COLORS.darkBold, totalMatch[1]) +
+        escapeHtml(totalMatch[2]) +
+        span(ZALO_COLORS.blueBold, totalMatch[3])
+      );
+    }
+
+    // "🌾 CHI TIẾT THEO LOẠI LÚA:"
+    if (/^🌾/.test(line)) {
+      return span(ZALO_COLORS.amberBold, line);
+    }
+
+    return escapeHtml(line);
+  });
+
+  return wrapZaloHtml(htmlLines);
+}

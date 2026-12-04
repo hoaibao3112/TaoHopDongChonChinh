@@ -10,6 +10,8 @@ import {
   getYesterdayDateStr,
   formatKgVN,
 } from '@/lib/rice-payroll/daily-intake-report';
+import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
+import { formatDailyIntakeZaloHtml } from '@/lib/clipboard/zaloReportHtml';
 
 const LOCAL_STORAGE_DAILY_KHO = 'daily_intake_kho_v1';
 const LOCAL_STORAGE_DAILY_TUOI = 'daily_intake_tuoi_v1';
@@ -79,12 +81,17 @@ export default function BaoCaoNhapNgayView() {
     return buildDailyIntakeReport(khoRows, tuoiRows, dailyDate);
   }, [khoRows, tuoiRows, dailyDate]);
 
+  const dailyZaloHtml = useMemo(
+    () => formatDailyIntakeZaloHtml(report.zaloText),
+    [report.zaloText]
+  );
+
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(report.zaloText);
+    const ok = await copyRichZaloToClipboard(dailyZaloHtml, report.zaloText);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
-    } catch {
+    } else {
       alert('Không thể sao chép tự động, vui lòng bôi đen và sao chép thủ công.');
     }
   };
@@ -330,7 +337,7 @@ export default function BaoCaoNhapNgayView() {
                 Nội Dung Báo Cáo Nhập Ngày (Gửi Zalo 1 Click)
               </h2>
               <p className="text-[11px] text-indigo-700">
-                Bấm nút &quot;Sao Chép&quot; để dán trực tiếp vào Zalo gửi sếp
+                Bấm nút &quot;Sao Chép&quot; rồi dán (Ctrl + V) vào Zalo PC để giữ nguyên màu chữ &amp; in đậm
               </p>
             </div>
           </div>
@@ -349,9 +356,10 @@ export default function BaoCaoNhapNgayView() {
           </button>
         </div>
 
-        <div className="relative rounded-2xl border border-indigo-300 bg-white p-5 font-mono text-xs sm:text-sm text-slate-800 shadow-inner whitespace-pre-line leading-relaxed">
-          {report.zaloText}
-        </div>
+        <div
+          className="relative rounded-2xl border border-indigo-300 bg-white p-5 text-xs sm:text-sm shadow-inner leading-relaxed select-all"
+          dangerouslySetInnerHTML={{ __html: dailyZaloHtml }}
+        />
       </div>
 
       {/* Bảng chi tiết phương tiện chưa về chờ TT */}

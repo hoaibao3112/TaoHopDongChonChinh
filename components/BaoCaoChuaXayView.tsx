@@ -18,6 +18,8 @@ import {
   formatKgVN,
 } from '@/lib/rice-payroll/daily-intake-report';
 import sampleUngroundData from '@/data/sample-unground-data.json';
+import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
+import { formatDailyIntakeZaloHtml, formatUngroundZaloHtml } from '@/lib/clipboard/zaloReportHtml';
 
 const LOCAL_STORAGE_KHO = 'unground_kho_batches_v2';
 const LOCAL_STORAGE_TUOI = 'unground_tuoi_batches_v2';
@@ -251,24 +253,34 @@ export default function BaoCaoChuaXayView() {
     return buildDailyIntakeReport(dailyKhoRows, dailyTuoiRows, dailyDate);
   }, [dailyKhoRows, dailyTuoiRows, dailyDate]);
 
-  // Sao chép báo cáo Zalo (Chưa xay)
+  const ungroundZaloHtml = useMemo(
+    () => formatUngroundZaloHtml(report.zaloText),
+    [report.zaloText]
+  );
+
+  const dailyZaloHtml = useMemo(
+    () => formatDailyIntakeZaloHtml(dailyReport.zaloText),
+    [dailyReport.zaloText]
+  );
+
+  // Sao chép báo cáo Zalo (Chưa xay) có màu sắc Rich Text cho Zalo PC
   const handleCopyZalo = async () => {
-    try {
-      await navigator.clipboard.writeText(report.zaloText);
+    const ok = await copyRichZaloToClipboard(ungroundZaloHtml, report.zaloText);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
-    } catch {
+    } else {
       alert('Không thể sao chép tự động, vui lòng chọn văn bản và sao chép thủ công.');
     }
   };
 
-  // Sao chép báo cáo Zalo (Nhập ngày)
+  // Sao chép báo cáo Zalo (Nhập ngày) có màu sắc Rich Text cho Zalo PC
   const handleCopyDailyZalo = async () => {
-    try {
-      await navigator.clipboard.writeText(dailyReport.zaloText);
+    const ok = await copyRichZaloToClipboard(dailyZaloHtml, dailyReport.zaloText);
+    if (ok) {
       setCopiedDaily(true);
       setTimeout(() => setCopiedDaily(false), 2500);
-    } catch {
+    } else {
       alert('Không thể sao chép tự động, vui lòng chọn văn bản và sao chép thủ công.');
     }
   };
@@ -592,7 +604,7 @@ export default function BaoCaoChuaXayView() {
                 Nội Dung Báo Cáo Chuẩn (Gửi Zalo 1 Click)
               </h2>
               <p className="text-[11px] text-emerald-700">
-                Bấm nút &quot;Sao chép&quot; để dán trực tiếp vào Zalo gửi sếp hoặc đối tác
+                Bấm nút &quot;Sao chép&quot; rồi dán (Ctrl + V) vào Zalo PC để giữ nguyên màu chữ xanh/đỏ &amp; in đậm
               </p>
             </div>
           </div>
@@ -611,10 +623,11 @@ export default function BaoCaoChuaXayView() {
           </button>
         </div>
 
-        {/* Khung văn bản mẫu Zalo */}
-        <div className="relative rounded-2xl border border-emerald-300 bg-white p-5 font-mono text-xs sm:text-sm text-slate-800 shadow-inner whitespace-pre-line leading-relaxed">
-          {report.zaloText}
-        </div>
+        {/* Khung văn bản mẫu Zalo (Hiển thị trực tiếp có màu giống khi dán vào Zalo PC) */}
+        <div
+          className="relative rounded-2xl border border-emerald-300 bg-white p-5 text-xs sm:text-sm shadow-inner leading-relaxed select-all"
+          dangerouslySetInnerHTML={{ __html: ungroundZaloHtml }}
+        />
       </div>
 
       {/* ─── 4 Thẻ KPI Tổng Hợp ─────────────────────────────────────────── */}
@@ -844,7 +857,7 @@ export default function BaoCaoChuaXayView() {
                     Báo Cáo Lúa Tươi &amp; Lúa Khô Nhập Ngày (Gửi Zalo 1 Click)
                   </h2>
                   <p className="text-[11px] text-indigo-700">
-                    Tự động cộng 2 file, phân loại HĐ / ngoài HĐ, cơ sở sấy và đếm PT chưa về chờ TT
+                    Tự động cộng 2 file, phân loại HĐ / ngoài HĐ, cơ sở sấy và đếm PT chưa về chờ TT (dán Zalo PC giữ nguyên màu)
                   </p>
                 </div>
               </div>
@@ -863,9 +876,10 @@ export default function BaoCaoChuaXayView() {
               </button>
             </div>
 
-            <div className="relative rounded-2xl border border-indigo-300 bg-white p-5 font-mono text-xs sm:text-sm text-slate-800 shadow-inner whitespace-pre-line leading-relaxed">
-              {dailyReport.zaloText}
-            </div>
+            <div
+              className="relative rounded-2xl border border-indigo-300 bg-white p-5 text-xs sm:text-sm shadow-inner leading-relaxed select-all"
+              dangerouslySetInnerHTML={{ __html: dailyZaloHtml }}
+            />
           </div>
 
           {/* Chi tiết phương tiện chưa về chờ TT */}
