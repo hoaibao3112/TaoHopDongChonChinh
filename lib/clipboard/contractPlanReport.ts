@@ -287,6 +287,92 @@ function styleBulletDetailLine(line: string): StyledSegment[] {
   return segments.length > 0 ? segments : [{ text: line, color: 'default' }];
 }
 
+/**
+ * Tô màu một dòng trong mục GHI CHÚ sao cho dễ đọc, không bị toàn bộ màu đỏ:
+ * - Nhãn đầu dòng trước ":" (vd "- Ngày 06/12/2026:", "- Từ ngày 07/12 đến 17/12/2026:", "- Nếp tươi:"): chữ đen đậm, riêng ngày tô xanh dương đậm.
+ * - Nội dung sau ":": chữ đen thường dễ đọc; nhấn mạnh:
+ *   + "đã chốt": xanh lá đậm
+ *   + "lượng dự kiến" / "dự kiến": đỏ nghiêng
+ *   + Ngày (09/12, 11/12...): xanh dương đậm
+ *   + Khối lượng (50.000 kg...): đen đậm
+ *   + Phần trong ngoặc (...): in nghiêng nhẹ để phân biệt ghi chú phụ
+ */
+function tokenizeNoteText(text: string, baseItalic = false): StyledSegment[] {
+  const tokenRe =
+    /(lượng dự kiến|dự kiến|đã chốt|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d[\d.,]*\s*(?:kg|Kg|KG|tấn))/gi;
+  const segments: StyledSegment[] = [];
+  let lastIdx = 0;
+
+  for (const match of text.matchAll(tokenRe)) {
+    const idx = match.index ?? 0;
+    const token = match[0];
+    if (idx > lastIdx) {
+      segments.push({ text: text.slice(lastIdx, idx), color: 'default', italic: baseItalic });
+    }
+
+    if (/^(?:lượng )?dự kiến$/i.test(token)) {
+      segments.push({ text: token, color: 'red', italic: true });
+    } else if (/^đã chốt$/i.test(token)) {
+      segments.push({ text: token, color: 'green', bold: true, italic: baseItalic });
+    } else if (/^\d{1,2}\/\d{1,2}/.test(token)) {
+      segments.push({ text: token, color: 'blue', bold: true, italic: baseItalic });
+    } else {
+      segments.push({ text: token, color: 'dark', bold: true, italic: baseItalic });
+    }
+
+    lastIdx = idx + token.length;
+  }
+
+  if (lastIdx < text.length) {
+    segments.push({ text: text.slice(lastIdx), color: 'default', italic: baseItalic });
+  }
+
+  return segments.length > 0 ? segments : [{ text, color: 'default', italic: baseItalic }];
+}
+
+function styleNoteDetailLine(line: string): StyledSegment[] {
+  const segments: StyledSegment[] = [];
+  const colonIdx = line.indexOf(':');
+  let body = line;
+
+  if (colonIdx !== -1 && colonIdx <= 60) {
+    const labelPart = line.slice(0, colonIdx + 1);
+    body = line.slice(colonIdx + 1);
+
+    // Tô phần nhãn đầu dòng: chữ đen đậm + ngày xanh dương đậm
+    const dateRe = /(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/g;
+    let last = 0;
+    for (const m of labelPart.matchAll(dateRe)) {
+      const idx = m.index ?? 0;
+      if (idx > last) {
+        segments.push({ text: labelPart.slice(last, idx), color: 'dark', bold: true });
+      }
+      segments.push({ text: m[0], color: 'blue', bold: true });
+      last = idx + m[0].length;
+    }
+    if (last < labelPart.length) {
+      segments.push({ text: labelPart.slice(last), color: 'dark', bold: true });
+    }
+  }
+
+  // Tách các đoạn trong ngoặc (...) để in nghiêng dịu mắt mà vẫn giữ từ khóa màu
+  const parenRe = /(\([^)]+\))/g;
+  let lastBody = 0;
+  for (const m of body.matchAll(parenRe)) {
+    const idx = m.index ?? 0;
+    if (idx > lastBody) {
+      segments.push(...tokenizeNoteText(body.slice(lastBody, idx), false));
+    }
+    segments.push(...tokenizeNoteText(m[0], true));
+    lastBody = idx + m[0].length;
+  }
+  if (lastBody < body.length) {
+    segments.push(...tokenizeNoteText(body.slice(lastBody), false));
+  }
+
+  return segments.length > 0 ? segments : [{ text: line, color: 'default' }];
+}
+
 export function parseContractReportText(rawText: string): ParsedContractPlanReport {
   const normalizedLines = normalizeContractPlanSpacing(rawText);
   const styledLines: StyledLine[] = [];
@@ -303,14 +389,14 @@ export function parseContractReportText(rawText: string): ParsedContractPlanRepo
     if (NOTE_HEADER_RE.test(line)) {
       inNoteSection = true;
       styledLines.push({
-        segments: [{ text: line, color: 'red', bold: true, italic: true }],
+        segments: [{ text: line, color: 'red', bold: true }],
       });
       continue;
     }
 
     if (inNoteSection) {
       styledLines.push({
-        segments: [{ text: line, color: 'red', italic: true }],
+        segments: styleNoteDetailLine(line),
       });
       continue;
     }

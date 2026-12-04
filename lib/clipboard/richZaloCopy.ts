@@ -39,11 +39,13 @@ export function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function renderSegmentToHtml(seg: StyledSegment): string {
+function renderSegmentToHtml(seg: StyledSegment, isFirstSegment: boolean): string {
   if (!seg.text) return '';
   let content = escapeHtml(seg.text);
-  // Bảo toàn khoảng trắng đầu dòng trong HTML
-  content = content.replace(/^ +/, (spaces) => '&nbsp;'.repeat(spaces.length));
+  // Chỉ bảo toàn khoảng trắng thụt lề ở đầu dòng trong HTML để không chặn xuống dòng giữa các từ
+  if (isFirstSegment) {
+    content = content.replace(/^ +/, (spaces) => '&nbsp;'.repeat(spaces.length));
+  }
 
   if (seg.italic) content = `<i>${content}</i>`;
   if (seg.underline) content = `<u>${content}</u>`;
@@ -68,7 +70,7 @@ export function renderStyledLinesToHtml(lines: StyledLine[]): string {
       if (line.isBlank || line.segments.length === 0) {
         return '<div><br></div>';
       }
-      return `<div>${line.segments.map(renderSegmentToHtml).join('')}</div>`;
+      return `<div>${line.segments.map((seg, idx) => renderSegmentToHtml(seg, idx === 0)).join('')}</div>`;
     })
     .join('');
 

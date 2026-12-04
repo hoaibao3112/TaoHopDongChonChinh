@@ -62,7 +62,25 @@ GHI CHÚ:
     expect(parsed.html).toContain('<font color="#15a85f"><b>100.000</b></font>');
     expect(parsed.html).toContain('<font color="#db342e"><i>(dự kiến)</i></font>');
     expect(parsed.html).toContain('<font color="#db342e"><b><i>( LÚA NHÀ )</i></b></font>');
-    expect(parsed.html).toContain('<font color="#db342e"><b><i>GHI CHÚ:</i></b></font>');
+    expect(parsed.html).toContain('<font color="#db342e"><b>GHI CHÚ:</b></font>');
+  });
+
+  it('tô màu mục GHI CHÚ dễ đọc (ngày xanh dương, "đã chốt" xanh lá, "dự kiến" đỏ nghiêng, chữ thường không đỏ cả đoạn)', () => {
+    const noteSample = `GHI CHÚ:
+- Ngày 06/12/2026: lượng nhận đã chốt.
+- Từ ngày 07/12 đến 17/12/2026: lượng nhận là lượng dự kiến (riêng ngày 09/12 và 11/12 có một phần đã chốt, ghi rõ ở từng dòng).
+- Ngày 18/12/2026: chỉ nếp tươi (50.000 kg) là lượng dự kiến.
+- Từ ngày 19/12 đến 27/12/2026: lượng nhận đã chốt.
+- Nếp tươi: 50.000 kg`;
+
+    const parsed = parseContractReportText(noteSample);
+    expect(parsed.html).toContain('<font color="#db342e"><b>GHI CHÚ:</b></font>');
+    expect(parsed.html).toContain('<font color="#1d4ed8"><b>06/12/2026</b></font>');
+    expect(parsed.html).toContain('<font color="#15a85f"><b>đã chốt</b></font>');
+    expect(parsed.html).toContain('<font color="#db342e"><i>lượng dự kiến</i></font>');
+    expect(parsed.html).toContain('<font color="#0f172a"><b><i>50.000 kg</i></b></font>');
+    // Nội dung mô tả thường không bị tô đỏ hết
+    expect(parsed.html).toContain(' lượng nhận ');
   });
 
   it('hỗ trợ ghi chú trong ngoặc như "(trong đó 170 tấn lượng đã chốt)" và tính tổng số ngày + tổng kg chính xác', () => {
