@@ -3,7 +3,7 @@
  * để dán trực tiếp vào Zalo PC giữ nguyên màu chữ, in đậm, in nghiêng.
  */
 
-export type ZaloSegmentColor = 'default' | 'dark' | 'red' | 'green' | 'blue' | 'amber' | 'teal' | 'navy' | 'muted';
+export type ZaloSegmentColor = 'default' | 'dark' | 'red' | 'orange' | 'green' | 'blue' | 'amber' | 'teal' | 'navy' | 'muted';
 
 export interface StyledSegment {
   text: string;
@@ -22,6 +22,7 @@ export const ZALO_COLOR_HEX: Record<ZaloSegmentColor, { hex: string; rgb: string
   default: { hex: '#1e293b', rgb: 'rgb(30, 41, 59)' },
   dark: { hex: '#0f172a', rgb: 'rgb(15, 23, 42)' },
   red: { hex: '#db342e', rgb: 'rgb(219, 52, 46)' },
+  orange: { hex: '#ea580c', rgb: 'rgb(234, 88, 12)' },
   green: { hex: '#15a85f', rgb: 'rgb(21, 168, 95)' },
   blue: { hex: '#1d4ed8', rgb: 'rgb(29, 78, 216)' },
   amber: { hex: '#b45309', rgb: 'rgb(180, 83, 9)' },
