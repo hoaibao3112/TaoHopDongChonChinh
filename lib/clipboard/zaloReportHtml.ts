@@ -5,10 +5,12 @@ interface ZaloStyleSpec {
   rgb?: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
 }
 
 const ZALO_COLORS: Record<string, ZaloStyleSpec> = {
   greenBold: { color: '#15a85f', rgb: 'rgb(21, 168, 95)', bold: true },
+  greenBoldUnderline: { color: '#15a85f', rgb: 'rgb(21, 168, 95)', bold: true, underline: true },
   green: { color: '#15803d', rgb: 'rgb(21, 128, 61)' },
   red: { color: '#db342e', rgb: 'rgb(219, 52, 46)' },
   redBold: { color: '#db342e', rgb: 'rgb(219, 52, 46)', bold: true },
@@ -31,11 +33,13 @@ function wrapZaloHtml(htmlLines: string[]): string {
 function span(spec: ZaloStyleSpec, text: string): string {
   let content = escapeHtml(text);
   if (spec.italic) content = `<i>${content}</i>`;
+  if (spec.underline) content = `<u>${content}</u>`;
   if (spec.bold) content = `<b>${content}</b>`;
   if (spec.color && spec.rgb) {
     const styleParts = [`color: ${spec.rgb}`];
     if (spec.bold) styleParts.push('font-weight: bold');
     if (spec.italic) styleParts.push('font-style: italic');
+    if (spec.underline) styleParts.push('text-decoration: underline');
     return `<span style="${styleParts.join('; ')};"><font color="${spec.color}">${content}</font></span>`;
   }
   return content;
@@ -90,7 +94,13 @@ export function formatUngroundZaloHtml(plainText: string): string {
 }
 
 /**
- * 2. Báo Cáo Lúa Tươi & Lúa Khô Nhập Ngày
+ * 2. Báo Cáo Thu Mua / Lúa Tươi & Lúa Khô Nhập Ngày — khớp mẫu Zalo chuẩn:
+ *    - Dòng 1: 🌾 🌾 + toàn bộ chữ đỏ đậm
+ *    - Dòng 2: Tổng lượng xanh lá đậm + gạch chân
+ *    - Các mục * Tổng lượng...: xanh lá đậm
+ *    - Dòng  + Nhập sấy...: thụt 1 khoảng trắng + in nghiêng
+ *    - * Ghi chú: & nội dung ghi chú: đỏ đậm + in nghiêng
+ *    - Giữ nguyên các dòng trống phân đoạn
  */
 export function formatDailyIntakeZaloHtml(plainText: string): string {
   const lines = plainText.split(/\r?\n/);
@@ -102,47 +112,29 @@ export function formatDailyIntakeZaloHtml(plainText: string): string {
       return '';
     }
 
-    // "Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 24/11/2026:"
+    // "🌾 🌾 Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 03/12/2026:"
     const headerMatch = line.match(
-      /^(Dạ,\s*e(?:m)?\s*gửi\s+)(Báo cáo Lúa tươi và Lúa khô nhập ngày)(\s+)(.+)$/i
+      /^((?:🌾\s*)*)(Dạ,\s*e(?:m)?\s*gửi\s+Báo cáo Lúa tươi và Lúa khô nhập ngày\s+.+)$/i
     );
     if (headerMatch) {
-      return (
-        escapeHtml(headerMatch[1]) +
-        span(ZALO_COLORS.greenBold, headerMatch[2]) +
-        escapeHtml(headerMatch[3]) +
-        span(ZALO_COLORS.redBold, headerMatch[4])
-      );
+      return escapeHtml(headerMatch[1]) + span(ZALO_COLORS.redBold, headerMatch[2]);
     }
 
-    // "Tổng lượng: 123.450 kg"
-    const totalMatch = line.match(/^(Tổng lượng:)(\s*)(.+)$/);
-    if (totalMatch) {
-      return (
-        span(ZALO_COLORS.darkBold, totalMatch[1]) +
-        escapeHtml(totalMatch[2]) +
-        span(ZALO_COLORS.redBold, totalMatch[3])
-      );
+    // "Tổng lượng: 566.150 kg" -> xanh lá đậm + gạch chân
+    if (/^Tổng lượng:/i.test(line)) {
+      return span(ZALO_COLORS.greenBoldUnderline, line);
     }
 
-    // "* Tổng lượng lúa tươi: ..."
-    const tuoiMatch = line.match(/^(\*\s*Tổng lượng lúa tươi:)(\s*)(.+)$/i);
-    if (tuoiMatch) {
-      return (
-        span(ZALO_COLORS.blueBold, tuoiMatch[1]) +
-        escapeHtml(tuoiMatch[2]) +
-        span(ZALO_COLORS.redBold, tuoiMatch[3])
-      );
+    // "* Tổng lượng lúa tươi: ..." hoặc "* Tổng lượng Lúa khô ...:" -> xanh lá đậm
+    if (/^\*\s*Tổng lượng\b/i.test(line)) {
+      return span(ZALO_COLORS.greenBold, line);
     }
 
-    // "* Tổng lượng lúa khô / ...:"
-    const khoMatch = line.match(/^(\*\s*Tổng lượng\s+[^:]+:)(\s*)(.+)$/i);
-    if (khoMatch) {
-      return (
-        span(ZALO_COLORS.amberBold, khoMatch[1]) +
-        escapeHtml(khoMatch[2]) +
-        span(ZALO_COLORS.redBold, khoMatch[3])
-      );
+    // " + Nhập sấy CS1: 175.681 kg" -> giữ 1 khoảng trắng thụt đầu dòng + in nghiêng
+    const facMatch = line.match(/^(\s*)(\+\s+.+)$/);
+    if (facMatch) {
+      const indent = facMatch[1] ? '&nbsp;'.repeat(facMatch[1].length) : '';
+      return `${indent}<i>${escapeHtml(facMatch[2])}</i>`;
     }
 
     // "* Ghi chú:"
@@ -152,8 +144,7 @@ export function formatDailyIntakeZaloHtml(plainText: string): string {
     }
 
     if (inNoteSection) {
-      const isNoPending = /không có phương tiện/i.test(line);
-      return span(isNoPending ? ZALO_COLORS.green : ZALO_COLORS.redBoldItalic, line);
+      return span(ZALO_COLORS.redBoldItalic, line);
     }
 
     return escapeHtml(line);

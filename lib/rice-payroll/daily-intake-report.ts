@@ -423,7 +423,7 @@ export function buildDailyIntakeReport(
 
   // Tạo văn bản Zalo chuẩn
   const lines: string[] = [];
-  lines.push(`Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày ${cleanDate}:`);
+  lines.push(`🌾 🌾 Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày ${cleanDate}:`);
   lines.push(`Tổng lượng: ${formatKgVN(totalKg)} kg`);
   lines.push(`- Nhận theo hợp đồng: ${formatKgVN(contractKg)} kg`);
   lines.push(`- Nhận ngoài hợp đồng: ${formatKgVN(outsideContractKg)} kg`);
@@ -434,7 +434,7 @@ export function buildDailyIntakeReport(
     lines.push(`- ${t.label}: ${formatKgVN(t.kg)} kg`);
   }
   for (const f of tuoiByFacility) {
-    lines.push(`+ ${f.label}: ${formatKgVN(f.kg)} kg`);
+    lines.push(` + ${f.label}: ${formatKgVN(f.kg)} kg`);
   }
   lines.push('');
 

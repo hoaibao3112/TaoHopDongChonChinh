@@ -42,30 +42,32 @@ describe('Zalo Rich Text HTML Formatters & Clipboard Helper', () => {
     expect(html).toContain('Ghi chú: Số lượng trên');
   });
 
-  it('formatDailyIntakeZaloHtml tô màu báo cáo nhập ngày & phân biệt ghi chú có/không có PT tồn', () => {
+  it('formatDailyIntakeZaloHtml tô màu báo cáo thu mua nhập ngày chuẩn mẫu (đỏ tiêu đề, xanh gạch chân tổng lượng, xanh các mục tổng, nghiêng cơ sở sấy, đỏ đậm nghiêng ghi chú)', () => {
     const withPending = [
-      'Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 24/11/2026:',
-      'Tổng lượng: 150.000 kg',
-      '* Tổng lượng lúa tươi: 100.000 kg',
-      '* Tổng lượng lúa khô: 50.000 kg',
+      '🌾 🌾 Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 03/12/2026:',
+      'Tổng lượng: 566.150 kg',
+      '- Nhận theo hợp đồng: 425.820 kg',
+      '- Nhận ngoài hợp đồng: 140.330 kg',
+      '',
+      '* Tổng lượng lúa tươi: 175.681 kg',
+      '- Lúa tươi OM18: 35.351 kg',
+      ' + Nhập sấy CS1: 175.681 kg',
+      '',
+      '* Tổng lượng Lúa khô OM18: 390.469 kg',
+      '',
       '* Ghi chú:',
-      'Ngày 24/11/2026: còn tổng cộng 02 phương tiện lúa khô chưa về, chờ thanh toán',
+      'Từ ngày 29/11/2026 - 03/12/2026: còn tổng cộng 11 phương tiện lúa khô chưa về, chờ thanh toán',
     ].join('\n');
 
     const htmlPending = formatDailyIntakeZaloHtml(withPending);
-    expect(htmlPending).toContain('Báo cáo Lúa tươi và Lúa khô nhập ngày');
-    expect(htmlPending).toContain('24/11/2026:');
-    expect(htmlPending).toContain('color: rgb(29, 78, 216); font-weight: bold;');
-    expect(htmlPending).toContain('color: rgb(180, 83, 9); font-weight: bold;');
+    expect(htmlPending).toContain('🌾 🌾 <span style="color: rgb(219, 52, 46); font-weight: bold;"><font color="#db342e"><b>Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 03/12/2026:</b></font></span>');
+    expect(htmlPending).toContain('text-decoration: underline;');
+    expect(htmlPending).toContain('<b><u>Tổng lượng: 566.150 kg</u></b>');
+    expect(htmlPending).toContain('<font color="#15a85f"><b>* Tổng lượng lúa tươi: 175.681 kg</b></font>');
+    expect(htmlPending).toContain('&nbsp;<i>+ Nhập sấy CS1: 175.681 kg</i>');
+    expect(htmlPending).toContain('<font color="#15a85f"><b>* Tổng lượng Lúa khô OM18: 390.469 kg</b></font>');
+    expect(htmlPending).toContain('<div><br></div>');
     expect(htmlPending).toContain('color: rgb(219, 52, 46); font-weight: bold; font-style: italic;');
-
-    const noPending = [
-      'Dạ, e gửi Báo cáo Lúa tươi và Lúa khô nhập ngày 24/11/2026:',
-      '* Ghi chú:',
-      'Không có phương tiện lúa khô chưa về, chờ thanh toán.',
-    ].join('\n');
-    const htmlClear = formatDailyIntakeZaloHtml(noPending);
-    expect(htmlClear).toContain('color: rgb(21, 128, 61);');
   });
 
   it('formatLucXayZaloHtml tô màu máy, ngày, gạo sầy, trấu và bình quân', () => {
