@@ -22,29 +22,29 @@ export interface DayAllocationResult {
 
 /**
  * Thuật toán phân bổ làm tròn thông minh theo quy ước thực tế ("vi vu" với Chú 6):
- * 
+ *
  * Quy tắc gốc:
  * - 1 tấn = 1000 kg.
- * - Phần dư >= 333 kg: Làm tròn LÊN (+1 tấn).
- * - Phần dư < 333 kg: Làm tròn XUỐNG.
- * 
+ * - Phần dư >= 600 kg: Làm tròn LÊN (+1 tấn).
+ * - Phần dư < 600 kg: Làm tròn XUỐNG.
+ *
  * Khi người dùng điều chỉnh tổng số tấn của ngày (targetTotal):
  * - Delta = targetTotal - originalTotal
- * 
+ *
  * 1. TRƯỜNG HỢP TĂNG (Delta > 0, ví dụ từ 223t lên 225t -> Delta = +2t):
  *    - Cần tìm Delta mẻ để LÀM TRÒN LÊN (+1 tấn).
- *    - Ưu tiên 1: Các mẻ đang bị làm tròn XUỐNG (dư < 333 kg).
- *      Sắp xếp theo số dư GIẢM DẦN (mẻ nào có số dư cao nhất, gần ngưỡng 333 kg nhất như 53.324kg -> dư 324kg, chỉ thiếu 9kg để lên tròn)
+ *    - Ưu tiên 1: Các mẻ đang bị làm tròn XUỐNG (dư < 600 kg).
+ *      Sắp xếp theo số dư GIẢM DẦN (mẻ nào có số dư cao nhất, gần ngưỡng 600 kg nhất như 53.580kg -> dư 580kg, chỉ thiếu 20kg để lên tròn)
  *      sẽ được chọn làm tròn lên trước!
  *    - Ưu tiên 2 (nếu Delta vượt quá số mẻ làm tròn xuống): Các mẻ còn lại theo số dư giảm dần.
- * 
+ *
  * 2. TRƯỜNG HỢP GIẢM (Delta < 0, ví dụ từ 223t xuống 221t -> Delta = -2t):
  *    - Cần tìm |Delta| mẻ để LÀM TRÒN XUỐNG (-1 tấn).
- *    - Ưu tiên 1: Các mẻ đang được làm tròn LÊN (dư >= 333 kg).
- *      Sắp xếp theo số dư TĂNG DẦN (mẻ nào có số dư THẤP NHẤT trong nhóm làm tròn lên như 54.542kg -> dư 542kg thấp hơn 54.800kg)
+ *    - Ưu tiên 1: Các mẻ đang được làm tròn LÊN (dư >= 600 kg).
+ *      Sắp xếp theo số dư TĂNG DẦN (mẻ nào có số dư THẤP NHẤT trong nhóm làm tròn lên như 54.610kg -> dư 610kg thấp hơn 54.800kg)
  *      sẽ được chọn làm tròn xuống trước!
  *    - Ưu tiên 2 (nếu |Delta| vượt quá số mẻ làm tròn lên): Các mẻ còn lại theo số dư tăng dần.
- * 
+ *
  * 3. TRƯỜNG HỢP KHÔNG ĐỔI (Delta = 0):
  *    - Giữ nguyên số tấn tiêu chuẩn của từng mẻ.
  */
@@ -80,7 +80,7 @@ export function allocateSmartRiceTons(
     const wholeTons = Math.floor(dryKg / 1000);
     const remainderKg = dryKg % 1000;
     const baseTons = b.roundedTons || roundRiceTons(dryKg);
-    const wasRoundedUp = remainderKg >= 333;
+    const wasRoundedUp = remainderKg >= 600;
 
     return {
       batch: b,
@@ -104,13 +104,13 @@ export function allocateSmartRiceTons(
     // ══════════════════════════════════════════════════════════════════════════
     let remainingToAdd = delta;
 
-    // Phân nhóm: Nhóm 1 là mẻ bị làm tròn xuống (dư < 333 kg), sắp xếp dư GIẢM DẦN
-    // Nhóm 2 là mẻ đã làm tròn lên (dư >= 333 kg), sắp xếp dư GIẢM DẦN
+    // Phân nhóm: Nhóm 1 là mẻ bị làm tròn xuống (dư < 600 kg), sắp xếp dư GIẢM DẦN
+    // Nhóm 2 là mẻ đã làm tròn lên (dư >= 600 kg), sắp xếp dư GIẢM DẦN
     const sortedForUp = [...list].sort((a, b) => {
       // Ưu tiên mẻ chưa làm tròn lên (wasRoundedUp === false)
       if (!a.wasRoundedUp && b.wasRoundedUp) return -1;
       if (a.wasRoundedUp && !b.wasRoundedUp) return 1;
-      // Trong cùng nhóm: mẻ có số dư cao hơn thì ưu tiên lên trước (gần 333kg hơn)
+      // Trong cùng nhóm: mẻ có số dư cao hơn thì ưu tiên lên trước (gần 600kg hơn)
       return b.remainderKg - a.remainderKg;
     });
 
@@ -136,7 +136,7 @@ export function allocateSmartRiceTons(
     // ══════════════════════════════════════════════════════════════════════════
     let remainingToSubtract = Math.abs(delta);
 
-    // Phân nhóm: Nhóm 1 là mẻ đã làm tròn lên (dư >= 333 kg), sắp xếp dư TĂNG DẦN (thấp nhất ưu tiên giảm)
+    // Phân nhóm: Nhóm 1 là mẻ đã làm tròn lên (dư >= 600 kg), sắp xếp dư TĂNG DẦN (thấp nhất ưu tiên giảm)
     // Nhóm 2 là mẻ đã làm tròn xuống, sắp xếp dư TĂNG DẦN
     const sortedForDown = [...list].sort((a, b) => {
       // Ưu tiên mẻ đã làm tròn lên (wasRoundedUp === true)

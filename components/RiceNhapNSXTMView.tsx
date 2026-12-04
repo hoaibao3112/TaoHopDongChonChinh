@@ -686,7 +686,7 @@ export default function RiceNhapNSXTMView() {
           const parsedVal = Number(val);
           const safeVal = Number.isFinite(parsedVal) ? parsedVal : 0;
           const tons =
-            field === 'roundedTons' ? safeVal : Math.round(safeVal / 1000);
+            field === 'roundedTons' ? safeVal : roundRiceTons(safeVal);
           updated.roundedTons = tons;
 
           if (updated.source === 'LUA_TUOI') {
@@ -749,7 +749,7 @@ export default function RiceNhapNSXTMView() {
     if (!manualDesc.trim()) return;
 
     const kg = parseFloat(manualKg) || 0;
-    const tons = Math.round(kg / 1000);
+    const tons = roundRiceTons(kg);
 
     let unitPriceXe = 0;
     let unitPriceGhe = 0;

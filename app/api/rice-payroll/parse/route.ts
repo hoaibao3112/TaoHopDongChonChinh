@@ -3,6 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import { isRequestAuthenticated } from '@/lib/auth';
 import { parseRiceMasterExcel } from '@/lib/rice-payroll/excel-parser';
+import { roundRiceTons } from '@/lib/rice-payroll/rounding';
+import { RiceBatch } from '@/lib/rice-payroll/types';
 
 export async function POST(req: NextRequest) {
   if (!isRequestAuthenticated(req)) {
@@ -21,10 +23,17 @@ export async function POST(req: NextRequest) {
         if (fs.existsSync(jsonPath)) {
           const raw = fs.readFileSync(jsonPath, 'utf-8');
           const data = JSON.parse(raw);
+          const batches = Array.isArray(data.batches)
+            ? (data.batches as RiceBatch[]).map((b) => ({
+                ...b,
+                roundedTons: roundRiceTons(b.dryWeightKg),
+              }))
+            : [];
           return NextResponse.json({
             success: true,
             fileName: 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026 (Dữ liệu mẫu)',
             ...data,
+            batches,
           });
         }
 

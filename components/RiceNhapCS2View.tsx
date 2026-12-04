@@ -384,8 +384,8 @@ export default function RiceNhapCS2View() {
       .sort((a, b) => parseDate(a.dryDate).getTime() - parseDate(b.dryDate).getTime())
       .map((b, idx) => {
         const batchId = b.id ?? `nhap-${idx}`;
-        // Trong file mẫu thực tế mẻ TL6T-LOẠI 2 ngày 28/10 (117.540 kg) được ghi nhận 117 tấn
-        const defaultTons = b.riceType?.includes('TL6T') ? 117 : roundRiceTons(b.dryWeightKg);
+        // Áp dụng quy tắc làm tròn chuẩn (< 600 kg làm tròn xuống, >= 600 kg làm tròn lên; vd 117.540 kg -> 117 tấn)
+        const defaultTons = roundRiceTons(b.dryWeightKg);
         const tons = customNhapTons[batchId] !== undefined ? customNhapTons[batchId] : defaultTons;
         const pricePerTon = getPriceForRiceType(b.riceType, ricePrices);
         const thanhTienNhap = tons * pricePerTon;

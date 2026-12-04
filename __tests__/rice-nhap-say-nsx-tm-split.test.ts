@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { NSXTMEntry } from '@/lib/rice-payroll/nsx-tm-types';
-import { roundRiceTons } from '@/lib/rice-payroll/rounding';
+import { NSXTMEntry } from '../lib/rice-payroll/nsx-tm-types';
+import { roundRiceTons } from '../lib/rice-payroll/rounding';
 
 describe('Rice Nhập Sấy NSX TM - Tách Mẻ và Thêm Dòng Thủ Công', () => {
-  it('tính toán làm tròn kg ra tấn chính xác bằng roundRiceTons', () => {
-    expect(roundRiceTons(56355)).toBe(57);
-    expect(roundRiceTons(14500)).toBe(15);
+  it('tính toán làm tròn kg ra tấn chính xác bằng roundRiceTons (< 600 kg làm tròn xuống)', () => {
+    expect(roundRiceTons(30450)).toBe(30);
+    expect(roundRiceTons(56355)).toBe(56);
+    expect(roundRiceTons(14500)).toBe(14);
+    expect(roundRiceTons(14600)).toBe(15);
     expect(roundRiceTons(10200)).toBe(10);
   });
 
@@ -91,7 +93,7 @@ describe('Rice Nhập Sấy NSX TM - Tách Mẻ và Thêm Dòng Thủ Công', ()
   });
 
   it('sắp xếp danh sách mẻ nhập sấy NSX TM theo thứ tự ngày tăng dần từ ngày 1 đến 30/31 (không bị nhảy lộn xộn)', async () => {
-    const { parseDateSortKey, sortEntriesByDate } = await import('@/lib/rice-payroll/nsx-tm-utils');
+    const { parseDateSortKey, sortEntriesByDate } = await import('../lib/rice-payroll/nsx-tm-utils');
 
     // Kiểm tra parseDateSortKey
     expect(parseDateSortKey('05/11/2026')).toBe(20261105);

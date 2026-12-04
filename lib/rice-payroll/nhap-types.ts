@@ -28,7 +28,7 @@ export interface NhapBatch {
   dryDate: string;          // NGÀY NHẬP SẤY (dd/MM/yyyy)  ← dùng dryDate, không phải dischargeDate
   dryFacility: string;      // Địa điểm sấy (CƠ SỞ II)
   dryWeightKg: number;      // Cân nhập sấy (KG)
-  roundedTons: number;      // Cân nhập sấy (TẤN) - làm tròn theo quy tắc >=333
+  roundedTons: number;      // Cân nhập sấy (TẤN) - làm tròn theo quy tắc >= 600kg làm tròn lên, < 600kg làm tròn xuống
   pricePerTon: number;      // Đơn giá nhập sấy (VNĐ/tấn) — tra từ riceType
   thanhTienNhap: number;    // Thành tiền nhập sấy = roundedTons × pricePerTon
   chumLoUnitPrice: number;  // Đơn giá chụm lò (mặc định 11,000đ/tấn)

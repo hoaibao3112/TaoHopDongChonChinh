@@ -172,7 +172,7 @@ export function parseRiceMasterExcel(
     const dischargeDate = formatExcelDate(row[cols.colDischargeDate]);
     const dryVehicle = String(row[cols.colDryVehicle] ?? '').trim();
 
-    // Áp dụng quy tắc làm tròn chuẩn: >= 0.333 tấn làm tròn lên
+    // Áp dụng quy tắc làm tròn chuẩn: >= 0.600 tấn (600 kg) làm tròn lên, < 600 kg làm tròn xuống
     const roundedTons = roundRiceTons(dryWeightRaw);
 
     const weighDate = formatExcelDate(row[cols.colWeighDate]);

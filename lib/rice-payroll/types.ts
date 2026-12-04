@@ -25,7 +25,7 @@ export interface RiceBatch {
   dischargeDate: string;
   dryVehicle: string;
   dryWeightKg: number;
-  roundedTons: number;      // Tấn sau khi làm tròn theo quy tắc >=0.333
+  roundedTons: number;      // Tấn sau khi làm tròn theo quy tắc >= 600 kg (0.6 tấn) làm tròn lên, < 600 kg làm tròn xuống
   workType?: 'co_tro' | 'khong_tro'; // Được thuật toán hoặc người dùng gán
   weighDate?: string;       // Ngày cân ban đầu
   purchaser?: string;       // Nhân viên thu mua

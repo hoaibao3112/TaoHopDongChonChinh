@@ -7,11 +7,11 @@ import { parseRiceMasterExcel, formatExcelDate } from '../lib/rice-payroll/excel
 import { RiceBatch, DailyWorkReportInput } from '../lib/rice-payroll/types';
 
 describe('Rice Payroll: Quy tắc làm tròn số tấn (rounding)', () => {
-  it('làm tròn lên khi phần dư >= 333 kg (>= 0.333 tấn)', () => {
-    // 50.333 kg -> 51 tấn
-    expect(roundRiceTons(50333)).toBe(51);
-    // 50.334 kg -> 51 tấn
-    expect(roundRiceTons(50334)).toBe(51);
+  it('làm tròn lên khi phần dư >= 600 kg (>= 0.600 tấn)', () => {
+    // 30.600 kg -> 31 tấn
+    expect(roundRiceTons(30600)).toBe(31);
+    // 50.601 kg -> 51 tấn
+    expect(roundRiceTons(50601)).toBe(51);
     // 112.670 kg -> 113 tấn (Thực tế từ file mẫu)
     expect(roundRiceTons(112670)).toBe(113);
     // 40.075 kg -> 40 tấn
@@ -20,9 +20,13 @@ describe('Rice Payroll: Quy tắc làm tròn số tấn (rounding)', () => {
     expect(roundRiceTons(33110)).toBe(33);
   });
 
-  it('làm tròn xuống khi phần dư < 333 kg (< 0.333 tấn)', () => {
-    // 50.332 kg -> 50 tấn
-    expect(roundRiceTons(50332)).toBe(50);
+  it('làm tròn xuống khi phần dư < 600 kg (< 0.600 tấn)', () => {
+    // 30.450 kg -> 30 tấn (ví dụ chuẩn của người dùng)
+    expect(roundRiceTons(30450)).toBe(30);
+    // 30.599 kg -> 30 tấn (sát ngưỡng 600 kg)
+    expect(roundRiceTons(30599)).toBe(30);
+    // 50.333 kg -> 50 tấn
+    expect(roundRiceTons(50333)).toBe(50);
     // 75.125 kg -> 75 tấn (Thực tế từ file mẫu dòng 1)
     expect(roundRiceTons(75125)).toBe(75);
     // 110.278 kg -> 110 tấn (Thực tế từ file mẫu dòng 2)

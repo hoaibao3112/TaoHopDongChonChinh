@@ -71,7 +71,7 @@ export function parseLuaTuoiWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
     // Đơn giá: Xe = 25.000 đ/tấn, Ghe = 15.000 đ/tấn
     const pricePerTon = vType === 'XE' ? 25000 : 15000;
 
-    // Tấn quy đổi làm tròn theo nguyên tắc: >= 500kg làm tròn lên 1 tấn, < 500kg làm tròn xuống
+    // Tấn quy đổi làm tròn theo nguyên tắc: >= 600kg làm tròn lên 1 tấn, < 600kg làm tròn xuống
     const tons = roundRiceTons(kg);
     const amount = tons * pricePerTon;
 

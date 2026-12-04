@@ -905,7 +905,7 @@ export default function RicePayrollView() {
   // Quy tắc nghiệp vụ bắt buộc:
   // 1. Lọc đúng CƠ SỞ đang chọn (Cơ sở I cho Chú 6 Thanh hoặc Cơ sở II cho Đội Dương)
   // 2. Bắt buộc so khớp theo đúng cột "NGÀY XUỐNG LÚA KHÔ (NHẬN XUẤT TRẢ)" (b.dischargeDate)
-  // 3. Số tấn được làm tròn từ cột "CÂN NHẬP SẤY (KG)" (>= 333 kg làm tròn lên)
+  // 3. Số tấn được làm tròn từ cột "CÂN NHẬP SẤY (KG)" (>= 600 kg làm tròn lên, < 600 kg làm tròn xuống)
   const getDayBatches = (date: string) =>
     allBatches.filter((b) => {
       // 1. Phải khớp Cơ sở đang chọn

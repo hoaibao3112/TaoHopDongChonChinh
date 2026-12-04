@@ -55,8 +55,8 @@ describe('Rice Chụm Lò CS1: Đội Nguyên - Cơ Sở I', () => {
   });
 
   it('cho phép người dùng điều chỉnh số Tấn thủ công và tự động tính lại Thành tiền', () => {
-    // Giả sử mẻ có 69.369 kg -> tự động làm tròn thành 70 tấn
-    const dryWeightKg = 69369;
+    // Giả sử mẻ có 69.650 kg (dư 650 >= 600) -> tự động làm tròn thành 70 tấn
+    const dryWeightKg = 69650;
     const autoTons = roundRiceTons(dryWeightKg);
     expect(autoTons).toBe(70);
 

@@ -1,15 +1,14 @@
 /**
  * Quy tắc làm tròn số tấn của công ty:
  * - Cân lúa tính bằng kg. 1 tấn = 1000 kg.
- * - Nếu phần dư >= 333 kg (tức >= 0.333 tấn): Làm tròn LÊN 1 tấn.
- * - Nếu phần dư < 333 kg (tức < 0.333 tấn): Làm tròn XUỐNG.
- * 
+ * - Nếu phần dư >= 600 kg (tức >= 0.600 tấn): Làm tròn LÊN 1 tấn.
+ * - Nếu phần dư < 600 kg (tức < 0.600 tấn): Làm tròn XUỐNG.
+ *
  * Ví dụ:
- * - 50.332 kg -> 50 tấn
- * - 50.333 kg -> 51 tấn
- * - 75.125 kg -> 75 tấn
- * - 110.278 kg -> 110 tấn
- * - 112.670 kg -> 113 tấn
+ * - 30.450 kg -> 30 tấn (dư 450 kg < 600 kg)
+ * - 30.599 kg -> 30 tấn (dư 599 kg < 600 kg)
+ * - 30.600 kg -> 31 tấn (dư 600 kg >= 600 kg)
+ * - 112.670 kg -> 113 tấn (dư 670 kg >= 600 kg)
  */
 export function roundRiceTons(weightKg: number): number {
   if (!weightKg || isNaN(weightKg) || weightKg <= 0) {
@@ -21,6 +20,6 @@ export function roundRiceTons(weightKg: number): number {
   const wholeTons = Math.floor(totalKg / 1000);
   const remainderKg = totalKg % 1000;
 
-  return remainderKg >= 333 ? wholeTons + 1 : wholeTons;
+  return remainderKg >= 600 ? wholeTons + 1 : wholeTons;
 }
 
