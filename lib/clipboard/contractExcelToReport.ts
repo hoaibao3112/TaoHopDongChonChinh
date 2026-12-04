@@ -1,0 +1,581 @@
+import * as XLSX from 'xlsx';
+import { isClosedOrCancelledStatus } from '../dang-tai/parse-contract-excel';
+
+export interface ExcelContractRow {
+  rowIndex: number;
+  signDate: string; // YYYY-MM-DD
+  contractNo: string;
+  supplier: string;
+  paddyCategory: string; // e.g. LÚA TƯƠI, LÚA KHÔ, NẾP TƯƠI
+  riceType: string; // e.g. OM18, 4625, ST24
+  expectedDate: string; // YYYY-MM-DD
+  quantityKg: number;
+  actualReceivedKg: number;
+  remainingKg: number;
+  planKg: number;
+  contractStatus: string;
+  rawNote: string;
+  isProjected: boolean;
+  isHomePaddy: boolean;
+}
+
+export interface ContractReportGroupItem {
+  label: string; // e.g. "Lúa tươi OM18"
+  kg: number;
+  isProjected: boolean;
+  isHomePaddy: boolean;
+}
+
+export interface ContractReportDay {
+  dateIso: string; // YYYY-MM-DD
+  dateDisplay: string; // DD/MM/YYYY
+  weekdayLabel: string; // CHỦ NHẬT | THỨ 2..7
+  totalKg: number;
+  status: 'confirmed' | 'projected' | 'mixed';
+  items: ContractReportGroupItem[];
+}
+
+export interface ContractExcelReportOptions {
+  /** Ngày ghi trên đầu báo cáo (YYYY-MM-DD). Mặc định lùi 1 ngày so với hôm nay. */
+  reportDate: string;
+  /** Ngày bắt đầu kế hoạch nhận hàng (YYYY-MM-DD). Mặc định = reportDate + 1 ngày. */
+  fromDate: string;
+  /** Ngày kết thúc kế hoạch (tùy chọn YYYY-MM-DD). */
+  toDate?: string;
+  /** Ngày ký hợp đồng mới cần nêu thay đổi kế hoạch (YYYY-MM-DD, tùy chọn). */
+  newlySignedDate?: string;
+  /** Nếu bật, chỉ lấy các HĐ có ngày ký <= maxSignDate. */
+  maxSignDate?: string;
+}
+
+export interface GeneratedContractExcelReport {
+  sheetName: string;
+  reportText: string;
+  days: ContractReportDay[];
+  totalKg: number;
+  totalRows: number;
+  affectedChangeDates: string[];
+  latestSignDate: string;
+  warnings: string[];
+}
+
+function normalizeHeader(h: unknown): string {
+  return String(h ?? '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+function parseExcelDate(val: unknown): string {
+  if (val === null || val === undefined || val === '') return '';
+  if (typeof val === 'number' && Number.isFinite(val) && val > 20000 && val < 80000) {
+    const utcMs = Date.UTC(1899, 11, 30) + Math.round(val) * 86400000;
+    return new Date(utcMs).toISOString().slice(0, 10);
+  }
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const dmy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, '0');
+    const mm = dmy[2].padStart(2, '0');
+    const yyyy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return '';
+}
+
+function parseNumber(val: unknown): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  const str = String(val ?? '').trim();
+  if (!str) return 0;
+  const cleaned = str.replace(/[^\d.-]/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function formatIsoToDmy(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+export function formatIsoToDm(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}`;
+}
+
+export function addDaysIso(iso: string, days: number): string {
+  const dt = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return iso;
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function getTodayVietnamIso(nowMs = Date.now()): string {
+  const vnMs = nowMs + 7 * 3600 * 1000;
+  return new Date(vnMs).toISOString().slice(0, 10);
+}
+
+export function formatNumberVi(n: number): string {
+  return Math.round(n)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function getVietnameseWeekdayUpper(iso: string): string {
+  const dt = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return '';
+  const day = dt.getUTCDay();
+  if (day === 0) return 'CHỦ NHẬT';
+  return `THỨ ${day + 1}`;
+}
+
+function formatPaddyCategory(rawCategory: string): string {
+  const upper = rawCategory.trim().replace(/\s+/g, ' ').toUpperCase();
+  if (!upper) return 'Lúa';
+  if (upper.includes('NẾP') && upper.includes('TƯƠI')) return 'Nếp tươi';
+  if (upper.includes('NẾP') && upper.includes('KHÔ')) return 'Nếp khô';
+  if (upper.includes('LÚA') && upper.includes('TƯƠI')) return 'Lúa tươi';
+  if (upper.includes('LÚA') && upper.includes('KHÔ')) return 'Lúa khô';
+  const words = upper.toLowerCase().split(' ');
+  return words
+    .map((w, idx) => (idx === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+    .join(' ');
+}
+
+function buildRiceLabel(paddyCategory: string, riceType: string): string {
+  const cat = formatPaddyCategory(paddyCategory);
+  const type = riceType.trim().replace(/\s+/g, ' ').toUpperCase();
+  return type ? `${cat} ${type}` : cat;
+}
+
+/**
+ * Nhận diện dòng "chưa chốt lượng" / "lượng dự kiến" từ ghi chú ở các cột ghi chú hoặc cột phụ cuối bảng.
+ * Theo quy ước của người dùng: có note dự kiến / chưa chốt -> dự kiến; không có -> đã chốt lượng nhận.
+ */
+export function isProjectedNoteText(noteText: string): boolean {
+  const norm = noteText.trim().toUpperCase();
+  if (!norm) return false;
+  return (
+    norm.includes('DỰ KIẾN') ||
+    norm.includes('DU KIEN') ||
+    norm.includes('CHƯA CHỐT') ||
+    norm.includes('CHUA CHOT') ||
+    /\bDK\b/.test(norm)
+  );
+}
+
+function isHomePaddyRow(supplier: string, noteText: string): boolean {
+  const supUp = supplier.toUpperCase();
+  const noteUp = noteText.toUpperCase();
+  return (
+    supUp.includes('ĐẤT NHÀ') ||
+    supUp.includes('LÚA NHÀ') ||
+    noteUp.includes('LÚA NHÀ')
+  );
+}
+
+function findColumnIndices(headers: string[]) {
+  const findIdx = (patterns: RegExp[]) =>
+    headers.findIndex((h) => patterns.some((p) => p.test(h)));
+
+  return {
+    signDate: findIdx([/^NGÀY KÝ/]),
+    contractNo: findIdx([/^SỐ HĐ/]),
+    supplier: findIdx([/^NHÀ CUNG CẤP/, /^KHÁCH HÀNG/]),
+    paddyCategory: findIdx([/LOẠI HỢP ĐỒNG \(LÚA\)/]),
+    riceType: findIdx([/^LOẠI LÚA/]),
+    expectedDate: findIdx([/NGÀY NHẬN HÀNG DỰ KIẾN/, /NGÀY NHẬN/, /NGÀY THU HOẠCH/]),
+    quantityKg: findIdx([/SỐ LƯỢNG HĐ/, /^SỐ LƯỢNG \(KG\)/, /^SỐ LƯỢNG/]),
+    actualReceivedKg: findIdx([/SỐ LƯỢNG THỰC TẾ NHẬN/]),
+    remainingKg: findIdx([/SỐ LƯỢNG CÒN LẠI/]),
+    contractStatus: findIdx([/TRẠNG THÁI HĐ/, /TRẠNG THÁI/]),
+    note: findIdx([/^GHI CHÚ/]),
+  };
+}
+
+function collectRowNoteText(
+  row: unknown[],
+  cols: ReturnType<typeof findColumnIndices>
+): string {
+  const parts: string[] = [];
+  if (cols.note >= 0) {
+    const val = String(row[cols.note] ?? '').trim();
+    if (val) parts.push(val);
+  }
+  const trailingStart = cols.contractStatus >= 0 ? cols.contractStatus + 1 : 23;
+  for (let c = trailingStart; c < row.length; c++) {
+    if (c === cols.note) continue;
+    const val = String(row[c] ?? '').trim();
+    if (val) parts.push(val);
+  }
+  return parts.join(' | ');
+}
+
+function diffDaysIso(aIso: string, bIso: string): number {
+  const a = new Date(`${aIso}T00:00:00Z`).getTime();
+  const b = new Date(`${bIso}T00:00:00Z`).getTime();
+  return Math.round((b - a) / 86400000);
+}
+
+/**
+ * Định dạng danh sách ngày YYYY-MM-DD thành cụm dễ đọc:
+ * vd ["2026-12-06", ..., "2026-12-12", "2026-12-18"]
+ *  -> "từ ngày 06/12/2026 đến ngày 12/12/2026 và ngày 18/12/2026"
+ */
+export function formatVietnameseDateRanges(sortedIsoDates: string[]): string {
+  if (sortedIsoDates.length === 0) return '';
+  const unique = Array.from(new Set(sortedIsoDates)).sort();
+  const runs: Array<{ start: string; end: string }> = [];
+
+  for (const iso of unique) {
+    const last = runs[runs.length - 1];
+    if (last && diffDaysIso(last.end, iso) === 1) {
+      last.end = iso;
+    } else {
+      runs.push({ start: iso, end: iso });
+    }
+  }
+
+  const phrases = runs.map((run) => {
+    if (run.start === run.end) {
+      return `ngày ${formatIsoToDmy(run.start)}`;
+    }
+    return `từ ngày ${formatIsoToDmy(run.start)} đến ngày ${formatIsoToDmy(run.end)}`;
+  });
+
+  if (phrases.length === 1) return phrases[0];
+  if (phrases.length === 2) return `${phrases[0]} và ${phrases[1]}`;
+  return `${phrases.slice(0, -1).join(', ')} và ${phrases[phrases.length - 1]}`;
+}
+
+function formatScheduledRunPhrase(
+  daysInRun: ContractReportDay[],
+  shortRangeStart = true
+): string {
+  const first = daysInRun[0];
+  const last = daysInRun[daysInRun.length - 1];
+  if (daysInRun.length === 1) {
+    return `Ngày ${first.dateDisplay}`;
+  }
+  const startStr = shortRangeStart ? formatIsoToDm(first.dateIso) : first.dateDisplay;
+  return `Từ ngày ${startStr} đến ${last.dateDisplay}`;
+}
+
+function buildNotesSection(days: ContractReportDay[]): string[] {
+  if (days.length === 0) return [];
+
+  const noteLines: string[] = ['GHI CHÚ:'];
+  let idx = 0;
+
+  while (idx < days.length) {
+    const cur = days[idx];
+
+    if (cur.status === 'mixed') {
+      const projectedItems = cur.items.filter((it) => it.isProjected);
+      const itemSummary =
+        projectedItems.length > 0
+          ? projectedItems
+              .map((it) => `${it.label.toLowerCase()} (${formatNumberVi(it.kg)} kg)`)
+              .join(', ')
+          : 'một phần lượng nhận';
+      noteLines.push(
+        `- Ngày ${cur.dateDisplay}: chỉ ${itemSummary} là lượng dự kiến (các loại còn lại đã chốt).`
+      );
+      idx++;
+      continue;
+    }
+
+    const runStatus = cur.status;
+    const run: ContractReportDay[] = [cur];
+    while (idx + 1 < days.length && days[idx + 1].status === runStatus) {
+      idx++;
+      run.push(days[idx]);
+    }
+
+    const prefix = formatScheduledRunPhrase(run, true);
+    if (runStatus === 'projected') {
+      noteLines.push(
+        `- ${prefix}: toàn bộ lượng nhận là lượng dự kiến.`
+      );
+    } else {
+      noteLines.push(
+        `- ${prefix}: lượng nhận đã chốt.`
+      );
+    }
+
+    idx++;
+  }
+
+  return noteLines;
+}
+
+function sortGroupItems(a: ContractReportGroupItem, b: ContractReportGroupItem): number {
+  const rank = (label: string) => {
+    const up = label.toUpperCase();
+    if (up.startsWith('NẾP')) return 0;
+    if (up.startsWith('LÚA TƯƠI')) return 1;
+    if (up.startsWith('LÚA KHÔ')) return 2;
+    return 3;
+  };
+  const ra = rank(a.label);
+  const rb = rank(b.label);
+  if (ra !== rb) return ra - rb;
+  if (a.label !== b.label) return a.label.localeCompare(b.label, 'vi');
+  if (a.isHomePaddy !== b.isHomePaddy) return a.isHomePaddy ? 1 : -1;
+  return Number(a.isProjected) - Number(b.isProjected);
+}
+
+/**
+ * Nạp file Excel hợp đồng (.xlsx / .xls) và tạo nội dung Báo Cáo Kế Hoạch Nhận Lúa Theo Hợp Đồng.
+ */
+export function generateContractReportFromExcelBuffer(
+  buffer: ArrayBuffer,
+  options: ContractExcelReportOptions
+): GeneratedContractExcelReport {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const preferredSheet =
+    wb.SheetNames.find((n) => n.toUpperCase().includes('CHI TIẾT HĐ 2026')) ||
+    wb.SheetNames.find((n) => n.toUpperCase().includes('CHI TIẾT HĐ')) ||
+    wb.SheetNames[0];
+
+  const warnings: string[] = [];
+
+  if (!preferredSheet) {
+    return {
+      sheetName: '',
+      reportText: '',
+      days: [],
+      totalKg: 0,
+      totalRows: 0,
+      affectedChangeDates: [],
+      latestSignDate: '',
+      warnings: ['Không tìm thấy sheet dữ liệu trong file Excel.'],
+    };
+  }
+
+  const ws = wb.Sheets[preferredSheet];
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: null });
+
+  let headerRowIdx = -1;
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    const normalized = (rows[i] || []).map(normalizeHeader);
+    if (normalized.some((h) => h.includes('NHÀ CUNG CẤP'))) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  if (headerRowIdx === -1) {
+    return {
+      sheetName: preferredSheet,
+      reportText: '',
+      days: [],
+      totalKg: 0,
+      totalRows: 0,
+      affectedChangeDates: [],
+      latestSignDate: '',
+      warnings: [`Không tìm thấy dòng tiêu đề chứa "NHÀ CUNG CẤP" trong sheet "${preferredSheet}".`],
+    };
+  }
+
+  const headers = (rows[headerRowIdx] || []).map(normalizeHeader);
+  const cols = findColumnIndices(headers);
+  const parsedRows: ExcelContractRow[] = [];
+  let latestSignDate = '';
+
+  for (let i = headerRowIdx + 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || row.every((c) => c === null || c === '')) continue;
+
+    const supplier = cols.supplier >= 0 ? String(row[cols.supplier] ?? '').trim() : '';
+    if (!supplier || supplier.toUpperCase() === 'TỔNG CỘNG') continue;
+
+    const contractStatus =
+      cols.contractStatus >= 0 ? String(row[cols.contractStatus] ?? '').trim() : '';
+    const statusUp = contractStatus.toUpperCase();
+
+    if (cols.contractStatus >= 0) {
+      if (isClosedOrCancelledStatus(statusUp)) continue;
+      if (statusUp && statusUp !== 'MỚI' && statusUp !== 'ĐANG NHẬN') continue;
+    }
+
+    const expectedDate = cols.expectedDate >= 0 ? parseExcelDate(row[cols.expectedDate]) : '';
+    if (!expectedDate) continue;
+
+    const signDate = cols.signDate >= 0 ? parseExcelDate(row[cols.signDate]) : '';
+    if (signDate && (!latestSignDate || signDate > latestSignDate)) {
+      latestSignDate = signDate;
+    }
+
+    if (options.maxSignDate && signDate && signDate > options.maxSignDate) {
+      continue;
+    }
+
+    if (expectedDate < options.fromDate) continue;
+    if (options.toDate && expectedDate > options.toDate) continue;
+
+    const quantityKg = cols.quantityKg >= 0 ? parseNumber(row[cols.quantityKg]) : 0;
+    const actualReceivedKg =
+      cols.actualReceivedKg >= 0 ? parseNumber(row[cols.actualReceivedKg]) : 0;
+    const remainingKgRaw = cols.remainingKg >= 0 ? parseNumber(row[cols.remainingKg]) : 0;
+    const remainingKg =
+      cols.remainingKg >= 0 ? remainingKgRaw : Math.max(0, quantityKg - actualReceivedKg);
+
+    const planKg =
+      actualReceivedKg > 0 && cols.remainingKg >= 0
+        ? remainingKg
+        : quantityKg > 0
+          ? quantityKg
+          : remainingKg;
+
+    if (planKg <= 0) continue;
+
+    const paddyCategory =
+      cols.paddyCategory >= 0 ? String(row[cols.paddyCategory] ?? '').trim() : '';
+    const riceType = cols.riceType >= 0 ? String(row[cols.riceType] ?? '').trim() : '';
+    const contractNo = cols.contractNo >= 0 ? String(row[cols.contractNo] ?? '').trim() : '';
+    const rawNote = collectRowNoteText(row, cols);
+
+    parsedRows.push({
+      rowIndex: i + 1,
+      signDate,
+      contractNo,
+      supplier,
+      paddyCategory,
+      riceType,
+      expectedDate,
+      quantityKg,
+      actualReceivedKg,
+      remainingKg,
+      planKg,
+      contractStatus: contractStatus || 'MỚI',
+      rawNote,
+      isProjected: isProjectedNoteText(rawNote),
+      isHomePaddy: isHomePaddyRow(supplier, rawNote),
+    });
+  }
+
+  // Nhóm theo ngày nhận dự kiến
+  const byDate = new Map<string, ExcelContractRow[]>();
+  const affectedDateSet = new Set<string>();
+
+  for (const item of parsedRows) {
+    const arr = byDate.get(item.expectedDate) || [];
+    arr.push(item);
+    byDate.set(item.expectedDate, arr);
+
+    if (options.newlySignedDate && item.signDate === options.newlySignedDate) {
+      affectedDateSet.add(item.expectedDate);
+    }
+  }
+
+  const sortedDates = Array.from(byDate.keys()).sort();
+  const days: ContractReportDay[] = sortedDates.map((dateIso) => {
+    const dayRows = byDate.get(dateIso) || [];
+    const groupMap = new Map<string, ContractReportGroupItem>();
+    let totalKg = 0;
+    let projectedKg = 0;
+
+    for (const r of dayRows) {
+      totalKg += r.planKg;
+      if (r.isProjected) projectedKg += r.planKg;
+
+      const label = buildRiceLabel(r.paddyCategory, r.riceType);
+      const key = `${label}__${r.isHomePaddy ? 'home' : 'ext'}__${r.isProjected ? 'proj' : 'conf'}`;
+      const existing = groupMap.get(key);
+      if (existing) {
+        existing.kg += r.planKg;
+      } else {
+        groupMap.set(key, {
+          label,
+          kg: r.planKg,
+          isProjected: r.isProjected,
+          isHomePaddy: r.isHomePaddy,
+        });
+      }
+    }
+
+    const items = Array.from(groupMap.values()).sort(sortGroupItems);
+    const status: ContractReportDay['status'] =
+      projectedKg === 0
+        ? 'confirmed'
+        : projectedKg >= totalKg
+          ? 'projected'
+          : 'mixed';
+
+    return {
+      dateIso,
+      dateDisplay: formatIsoToDmy(dateIso),
+      weekdayLabel: getVietnameseWeekdayUpper(dateIso),
+      totalKg,
+      status,
+      items,
+    };
+  });
+
+  if (days.length === 0) {
+    warnings.push(
+      `Không có hợp đồng MỚI / ĐANG NHẬN nào từ ngày ${formatIsoToDmy(options.fromDate)}.`
+    );
+    return {
+      sheetName: preferredSheet,
+      reportText: '',
+      days: [],
+      totalKg: 0,
+      totalRows: 0,
+      affectedChangeDates: [],
+      latestSignDate,
+      warnings,
+    };
+  }
+
+  const rangeStartDmy = formatIsoToDmy(options.fromDate);
+  const rangeEndDmy = days[days.length - 1].dateDisplay;
+  const reportDateDmy = formatIsoToDmy(options.reportDate);
+  const affectedChangeDates = Array.from(affectedDateSet).sort();
+
+  let introLine = `Dạ em gửi BÁO CÁO ngày ${reportDateDmy} về kế hoạch nhận lúa theo HỢP ĐỒNG từ ngày ${rangeStartDmy} đến ${rangeEndDmy}.`;
+  if (options.newlySignedDate && affectedChangeDates.length > 0) {
+    const changePhrase = formatVietnameseDateRanges(affectedChangeDates);
+    introLine += `Thay đổi kế hoạch nhận ${changePhrase} do phát sinh hợp đồng ký mới ngày ${formatIsoToDmy(options.newlySignedDate)}.`;
+  }
+
+  const outputLines: string[] = [introLine, '👉 Trong đó: 🌾 🌾 🌾', ''];
+
+  days.forEach((day, idx) => {
+    const daySuffix = day.status === 'projected' ? ' (dự kiến)' : '';
+    outputLines.push(
+      `${idx + 1}. Kế hoạch nhận lúa ${day.weekdayLabel} ngày ${day.dateDisplay} là ${formatNumberVi(day.totalKg)} kg${daySuffix}`
+    );
+
+    for (const item of day.items) {
+      const homeSuffix = item.isHomePaddy ? ' ( LÚA NHÀ )' : '';
+      const projSuffix =
+        day.status === 'mixed' && item.isProjected ? ' (dự kiến)' : '';
+      outputLines.push(
+        `- ${item.label}: ${formatNumberVi(item.kg)} kg${homeSuffix}${projSuffix}`
+      );
+    }
+
+    outputLines.push('');
+  });
+
+  const noteLines = buildNotesSection(days);
+  outputLines.push(...noteLines);
+
+  const totalKg = days.reduce((sum, d) => sum + d.totalKg, 0);
+
+  return {
+    sheetName: preferredSheet,
+    reportText: outputLines.join('\n').trim(),
+    days,
+    totalKg,
+    totalRows: parsedRows.length,
+    affectedChangeDates,
+    latestSignDate,
+    warnings,
+  };
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   copyRichZaloToClipboard,
   copyStyledLinesAsImage,
@@ -9,6 +9,13 @@ import {
   SAMPLE_CONTRACT_REPORT_TEXT,
   parseContractReportText,
 } from '@/lib/clipboard/contractPlanReport';
+import {
+  GeneratedContractExcelReport,
+  addDaysIso,
+  formatIsoToDmy,
+  generateContractReportFromExcelBuffer,
+  getTodayVietnamIso,
+} from '@/lib/clipboard/contractExcelToReport';
 
 const STORAGE_KEY = 'bao_cao_hop_dong_draft_v1';
 
@@ -19,9 +26,29 @@ function formatNumberVi(n: number): string {
 }
 
 export default function BaoCaoHopDongView() {
+  const todayIso = useMemo(() => getTodayVietnamIso(), []);
+  const yesterdayIso = useMemo(() => addDaysIso(todayIso, -1), [todayIso]);
+  const twoDaysAgoIso = useMemo(() => addDaysIso(todayIso, -2), [todayIso]);
+
   const [rawText, setRawText] = useState<string>(SAMPLE_CONTRACT_REPORT_TEXT);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'text' | 'image'>('idle');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // State cho tính năng nạp file Excel hợp đồng
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [excelBuffer, setExcelBuffer] = useState<ArrayBuffer | null>(null);
+  const [excelFileName, setExcelFileName] = useState<string>('');
+  const [isLoadingSample, setIsLoadingSample] = useState<boolean>(false);
+
+  // Mặc định lùi 1 ngày theo thói quen báo cáo hằng ngày
+  const [reportDate, setReportDate] = useState<string>(yesterdayIso);
+  const [fromDate, setFromDate] = useState<string>(todayIso);
+  const [newlySignedDate, setNewlySignedDate] = useState<string>(twoDaysAgoIso);
+  const [limitBySignDate, setLimitBySignDate] = useState<boolean>(false);
+  const [maxSignDate, setMaxSignDate] = useState<string>(yesterdayIso);
+  const [excelSummary, setExcelSummary] =
+    useState<GeneratedContractExcelReport | null>(null);
 
   useEffect(() => {
     try {
@@ -46,10 +73,154 @@ export default function BaoCaoHopDongView() {
   const parsed = useMemo(() => parseContractReportText(rawText), [rawText]);
 
   const showTempMessage = (msg: string) => {
+    setErrorMessage(null);
     setStatusMessage(msg);
     window.setTimeout(() => {
       setStatusMessage((prev) => (prev === msg ? null : prev));
-    }, 3000);
+    }, 3500);
+  };
+
+  const applyExcelBuffer = (
+    buffer: ArrayBuffer,
+    fileName: string,
+    opts?: {
+      reportDate?: string;
+      fromDate?: string;
+      newlySignedDate?: string;
+      limitBySignDate?: boolean;
+      maxSignDate?: string;
+    }
+  ) => {
+    const rDate = opts?.reportDate ?? reportDate;
+    const fDate = opts?.fromDate ?? fromDate;
+    const nDate = opts?.newlySignedDate ?? newlySignedDate;
+    const lBySign = opts?.limitBySignDate ?? limitBySignDate;
+    const mSign = opts?.maxSignDate ?? maxSignDate;
+
+    try {
+      const result = generateContractReportFromExcelBuffer(buffer, {
+        reportDate: rDate,
+        fromDate: fDate,
+        newlySignedDate: nDate.trim() || undefined,
+        maxSignDate: lBySign && mSign.trim() ? mSign.trim() : undefined,
+      });
+
+      setExcelSummary(result);
+
+      if (result.reportText) {
+        handleChangeText(result.reportText);
+        showTempMessage(
+          `Đã nạp "${fileName}" (${result.days.length} ngày kế hoạch, ${result.totalRows} dòng hợp đồng MỚI/ĐANG NHẬN).`
+        );
+      } else {
+        setErrorMessage(
+          result.warnings[0] ||
+            `Không tìm thấy kế hoạch hợp đồng phù hợp trong "${fileName}".`
+        );
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? `Lỗi đọc file Excel: ${err.message}`
+          : 'Không thể đọc file Excel hợp đồng.'
+      );
+    }
+  };
+
+  const handleExcelFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const buffer = await file.arrayBuffer();
+      setExcelBuffer(buffer);
+      setExcelFileName(file.name);
+      applyExcelBuffer(buffer, file.name);
+    } catch {
+      setErrorMessage('Không đọc được nội dung file Excel vừa chọn.');
+    } finally {
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleLoadSampleWorkbook = async () => {
+    setIsLoadingSample(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch('/api/bao-cao-hop-dong/sample');
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const buffer = await res.arrayBuffer();
+      const rawName = res.headers.get('X-Sample-Filename');
+      const fileName = rawName ? decodeURIComponent(rawName) : 'HỢP ĐỒNG LÚA NĂM 2026.xlsx';
+      setExcelBuffer(buffer);
+      setExcelFileName(fileName);
+      applyExcelBuffer(buffer, fileName);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không tải được file Excel mẫu từ hệ thống.'
+      );
+    } finally {
+      setIsLoadingSample(false);
+    }
+  };
+
+  const applyPresetYesterday = () => {
+    const nextReport = yesterdayIso;
+    const nextFrom = todayIso;
+    const nextSigned = twoDaysAgoIso;
+    setReportDate(nextReport);
+    setFromDate(nextFrom);
+    setNewlySignedDate(nextSigned);
+    setMaxSignDate(nextSigned);
+    if (excelBuffer) {
+      applyExcelBuffer(excelBuffer, excelFileName, {
+        reportDate: nextReport,
+        fromDate: nextFrom,
+        newlySignedDate: nextSigned,
+        maxSignDate: nextSigned,
+      });
+    }
+  };
+
+  const applyPresetToday = () => {
+    const nextReport = todayIso;
+    const nextFrom = todayIso;
+    const nextSigned = yesterdayIso;
+    setReportDate(nextReport);
+    setFromDate(nextFrom);
+    setNewlySignedDate(nextSigned);
+    setMaxSignDate(yesterdayIso);
+    if (excelBuffer) {
+      applyExcelBuffer(excelBuffer, excelFileName, {
+        reportDate: nextReport,
+        fromDate: nextFrom,
+        newlySignedDate: nextSigned,
+        maxSignDate: yesterdayIso,
+      });
+    }
+  };
+
+  const updateExcelOption = (patch: {
+    reportDate?: string;
+    fromDate?: string;
+    newlySignedDate?: string;
+    limitBySignDate?: boolean;
+    maxSignDate?: string;
+  }) => {
+    if (patch.reportDate !== undefined) setReportDate(patch.reportDate);
+    if (patch.fromDate !== undefined) setFromDate(patch.fromDate);
+    if (patch.newlySignedDate !== undefined) setNewlySignedDate(patch.newlySignedDate);
+    if (patch.limitBySignDate !== undefined) setLimitBySignDate(patch.limitBySignDate);
+    if (patch.maxSignDate !== undefined) setMaxSignDate(patch.maxSignDate);
+    if (excelBuffer) {
+      applyExcelBuffer(excelBuffer, excelFileName, patch);
+    }
   };
 
   const handlePasteFromClipboard = async () => {
@@ -146,6 +317,168 @@ export default function BaoCaoHopDongView() {
           ✅ {statusMessage}
         </div>
       )}
+
+      {errorMessage && (
+        <div className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800 shadow-2xs">
+          ⚠️ {errorMessage}
+        </div>
+      )}
+
+      {/* KHỐI NẠP FILE EXCEL HỢP ĐỒNG TỰ ĐỘNG */}
+      <section className="rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div>
+            <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+              <span>📊</span>
+              <span>Nạp File Excel Hợp Đồng Tự Động Ra Báo Cáo</span>
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Tự lọc các hợp đồng trạng thái <strong className="text-slate-700">MỚI</strong> /{' '}
+              <strong className="text-slate-700">ĐANG NHẬN</strong>: dòng nào có ghi chú{' '}
+              <span className="text-rose-600 font-semibold italic">dự kiến / chưa chốt</span> sẽ để{' '}
+              <span className="text-rose-600 font-semibold">(dự kiến)</span>, còn lại mặc định{' '}
+              <span className="text-emerald-700 font-semibold">đã chốt lượng nhận</span>.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={(e) => void handleExcelFileUpload(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition cursor-pointer active:scale-95 flex items-center gap-1.5"
+            >
+              <span>📂</span>
+              <span>Nạp File Excel (.xlsx)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLoadSampleWorkbook()}
+              disabled={isLoadingSample}
+              className="rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-50"
+            >
+              {isLoadingSample ? '⏳ Đang nạp...' : '📄 Dùng File Mẫu Hệ Thống'}
+            </button>
+          </div>
+        </div>
+
+        {/* Bộ lọc ngày báo cáo & ngày phát sinh HĐ mới */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              Ngày ghi trên báo cáo
+            </label>
+            <input
+              type="date"
+              value={reportDate}
+              onChange={(e) => updateExcelOption({ reportDate: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              Kế hoạch nhận từ ngày
+            </label>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => updateExcelOption({ fromDate: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              Kiểm tra HĐ ký mới ngày
+            </label>
+            <input
+              type="date"
+              value={newlySignedDate}
+              onChange={(e) => updateExcelOption({ newlySignedDate: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+            <button
+              type="button"
+              onClick={applyPresetYesterday}
+              className={`rounded-xl px-3 py-2 text-[11px] font-bold border transition cursor-pointer ${
+                reportDate === yesterdayIso
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+              }`}
+              title={`Báo cáo ngày ${formatIsoToDmy(yesterdayIso)}, nhận từ ${formatIsoToDmy(todayIso)}`}
+            >
+              📅 Lùi 1 ngày
+            </button>
+            <button
+              type="button"
+              onClick={applyPresetToday}
+              className={`rounded-xl px-3 py-2 text-[11px] font-bold border transition cursor-pointer ${
+                reportDate === todayIso
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+              }`}
+              title={`Báo cáo ngày ${formatIsoToDmy(todayIso)}, kiểm tra HĐ ký mới hôm qua`}
+            >
+              🌞 Hôm nay
+            </button>
+          </div>
+        </div>
+
+        {/* Tùy chọn nâng cao + Tóm tắt file đã nạp */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-[11px]">
+          <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={limitBySignDate}
+              onChange={(e) => updateExcelOption({ limitBySignDate: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span>Chỉ lấy HĐ ký đến ngày:</span>
+            <input
+              type="date"
+              value={maxSignDate}
+              disabled={!limitBySignDate}
+              onChange={(e) => updateExcelOption({ maxSignDate: e.target.value })}
+              className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 disabled:opacity-45"
+            />
+          </label>
+
+          {excelFileName ? (
+            <div className="flex flex-wrap items-center gap-2 text-slate-600">
+              <span className="rounded-lg bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5">
+                📎 {excelFileName}
+              </span>
+              {excelSummary && (
+                <span>
+                  Sheet <strong>{excelSummary.sheetName}</strong> ·{' '}
+                  <strong>{excelSummary.totalRows}</strong> dòng hợp đồng ·{' '}
+                  {excelSummary.affectedChangeDates.length > 0 ? (
+                    <span className="text-rose-700 font-semibold">
+                      Có {excelSummary.affectedChangeDates.length} ngày phát sinh từ HĐ ký mới
+                    </span>
+                  ) : (
+                    <span>Không có HĐ ký mới trong ngày chọn</span>
+                  )}
+                </span>
+              )}
+            </div>
+          ) : (
+            <span className="text-slate-500">
+              Chưa nạp file Excel — anh có thể bấm nút <strong>Nạp File Excel (.xlsx)</strong> hoặc dán trực tiếp bên dưới.
+            </span>
+          )}
+        </div>
+      </section>
 
       {/* 2 Cột: Nhập liệu & Xem trước có màu */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
