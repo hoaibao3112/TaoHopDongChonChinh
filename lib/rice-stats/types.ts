@@ -266,12 +266,186 @@ export interface ContractMonthlyStats {
   };
 }
 
+export interface LucMillingMachineStat {
+  machineId: 'luc_1' | 'luc_2' | 'luc_nsx';
+  machineLabel: 'LỨC 1' | 'LỨC 2' | 'LỨC NSX';
+  batchCount: number;
+  inputRawKg: number;
+  dryFromSiloKg: number;
+  dryFromBoatKg: number;
+  totalDryMilledKg: number;
+  brownRiceKg: number;
+  huskKg: number;
+  diffDryVsRawKg: number;
+  dryRecoveryPer20Kg: number;
+  rawRecoveryPer20Kg: number;
+  huskPer20Kg: number;
+  brownRiceRatePct: number;
+  waitingDryKg: number;
+  waitingLotsCount: number;
+}
+
+export interface LucMillingVarietyStat {
+  variety: string;
+  batchCount: number;
+  inputRawKg: number;
+  totalDryMilledKg: number;
+  brownRiceKg: number;
+  huskKg: number;
+  dryRecoveryPer20Kg: number;
+  rawRecoveryPer20Kg: number;
+  huskPer20Kg: number;
+  brownRiceRatePct: number;
+  sharePercent: number;
+}
+
+export interface LucMillingFacilityStat {
+  dryingPoint: string;
+  batchCount: number;
+  inputRawKg: number;
+  totalDryMilledKg: number;
+  brownRiceKg: number;
+  huskKg: number;
+  dryingLossPct: number;
+  dryRecoveryPer20Kg: number;
+  rawRecoveryPer20Kg: number;
+}
+
+export interface LucMillingDailyPoint {
+  date: string; // DD/MM/YYYY
+  dayOfMonth: number;
+  totalDryMilledKg: number;
+  brownRiceKg: number;
+  huskKg: number;
+  dryRecoveryPer20Kg: number;
+  batches: number;
+}
+
+export interface LucMillingAlertItem {
+  machineLabel: string;
+  millingDate: string;
+  millingCode: string;
+  lotCode: string;
+  variety: string;
+  dryingPoint: string;
+  inputRawKg: number;
+  totalDryMilledKg: number;
+  brownRiceKg: number;
+  huskKg: number;
+  dryRecoveryPer20Kg: number;
+  rawRecoveryPer20Kg: number;
+  alertReason: string;
+}
+
+export interface LucMillingBatchDetail {
+  machineLabel: string;
+  intakeDate: string;
+  millingDate: string;
+  millingCode: string;
+  lotCode: string;
+  dryingPoint: string;
+  supplierHint: string;
+  vehicle: string;
+  variety: string;
+  inputRawKg: number;
+  totalDryMilledKg: number;
+  brownRiceKg: number;
+  huskKg: number;
+  dryRecoveryPer20Kg: number;
+  rawRecoveryPer20Kg: number;
+  riceSilo: string;
+}
+
+export interface KcsVsActualStat {
+  variety: string;
+  matchedLots: number;
+  totalRawInputKg: number;
+  totalDryMilledKg: number;
+  actualBrownRiceKg: number;
+  avgKcsPredictedPer20Kg: number;
+  actualRawRecoveryPer20Kg: number;
+  actualDryRecoveryPer20Kg: number;
+  variancePer20Kg: number; // actualRawRecoveryPer20Kg - avgKcsPredictedPer20Kg
+}
+
+export interface MillingOutputSummary {
+  hasLuc12File: boolean;
+  hasLucNsxFile: boolean;
+  availableMillingMonths: string[];
+  totalBatches: number;
+  totalInputRawKg: number;
+  totalDryFromSiloKg: number;
+  totalDryFromBoatKg: number;
+  totalDryMilledKg: number;
+  totalBrownRiceKg: number;
+  totalHuskKg: number;
+  totalWaitingDryKg: number;
+  totalWaitingLots: number;
+  avgDryRecoveryPer20Kg: number;
+  avgRawRecoveryPer20Kg: number;
+  avgHuskPer20Kg: number;
+  brownRiceRatePct: number;
+  estimatedBrownRiceUnitCostPerKg: number;
+  byMachine: LucMillingMachineStat[];
+  byVariety: LucMillingVarietyStat[];
+  byDryingPoint: LucMillingFacilityStat[];
+  dailyTrend: LucMillingDailyPoint[];
+  kcsVsActual: KcsVsActualStat[];
+  alerts: LucMillingAlertItem[];
+  recentBatches: LucMillingBatchDetail[];
+}
+
+export interface PipelineSummary {
+  contractTotalKg: number;
+  intakeFreshKg: number;
+  intakeDryKg: number;
+  intakeTotalRawKg: number;
+  afterDryingTotalKg: number;
+  milledDryKg: number;
+  waitingMillDryKg: number;
+  brownRiceOutputKg: number;
+  huskOutputKg: number;
+  overallBrownRiceYieldPct: number;
+  overallRawToBrownPct: number;
+  matchedBatchCount: number;
+  matchedIntakeRawKg: number;
+  matchedBrownRiceKg: number;
+  matchedBrownRiceCostPerKg: number;
+}
+
+export interface LotTraceabilityItem {
+  lotCode: string;
+  source: 'Lúa Tươi' | 'Lúa Khô' | 'Chỉ có ở Lức Xay';
+  intakeDate: string;
+  supplier: string;
+  buyer: string;
+  variety: string;
+  dryingFacility: string;
+  intakeRawKg: number;
+  totalIntakeCost: number;
+  afterDryingKg: number;
+  kcsPredictedPer20Kg: number;
+  millingMachine: string;
+  millingDate: string;
+  millingCode: string;
+  milledDryKg: number;
+  brownRiceKg: number;
+  huskKg: number;
+  dryRecoveryPer20Kg: number;
+  rawRecoveryPer20Kg: number;
+  riceSilo: string;
+  brownRiceCostPerKg: number;
+  status: 'Đã ra gạo sầy' | 'Chờ xay tại lức' | 'Chưa đưa vào lức xay';
+}
+
 export interface RiceMonthlyStatsResult {
   monthKey: string;
   availableMonths: string[];
   hasFreshFile: boolean;
   hasDryFile: boolean;
   hasContractFile: boolean;
+  hasLuc12File?: boolean;
+  hasLucNsxFile?: boolean;
   overview: RiceStatsOverview;
   varieties: RiceVarietyStat[];
   dailyTrend: DailyIntakePoint[];
@@ -287,6 +461,9 @@ export interface RiceMonthlyStatsResult {
   totalDryLossKg: number;
   totalDryLossPercent: number;
   milling: MillingProgressStat;
+  millingOutput?: MillingOutputSummary;
+  pipeline?: PipelineSummary;
+  lotTraceability?: LotTraceabilityItem[];
   financial: FinancialSummaryStat;
   contracts?: ContractMonthlyStats;
 }

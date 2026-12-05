@@ -1,6 +1,23 @@
 import * as XLSX from 'xlsx';
 import { buildContractMonthlyStats, parseContractWorkbook } from './contract-stats-parser';
 import {
+  findCol,
+  findHeaderRowIndex,
+  normalizeHeader,
+  normalizeText,
+  parseExcelDateInfo,
+  parsePercentValue,
+  sortMonthKeysDesc,
+  toNumber,
+} from './excel-utils';
+import {
+  buildMillingAndPipelineStats,
+  collectMillingMonthKeys,
+  IntakeLotLinkSource,
+  parseLuc12Workbook,
+  parseLucNsxWorkbook,
+} from './milling-stats-parser';
+import {
   BuyerStat,
   CostBreakdownStat,
   DailyIntakePoint,
@@ -13,126 +30,6 @@ import {
   SupplierStat,
   UnmilledLotItem,
 } from './types';
-
-function normalizeText(val: unknown): string {
-  return String(val ?? '')
-    .replace(/\r?\n/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function normalizeHeader(val: unknown): string {
-  return normalizeText(val).toUpperCase();
-}
-
-function toNumber(val: unknown): number {
-  if (typeof val === 'number') {
-    return Number.isFinite(val) ? val : 0;
-  }
-  const s = String(val ?? '').trim();
-  if (!s) return 0;
-  const cleaned = s.replace(/,/g, '').replace(/[^\d.-]/g, '');
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function parsePercentValue(val: unknown): number {
-  if (typeof val === 'number' && Number.isFinite(val)) {
-    // Trong Excel, 12.5% đôi khi lưu dạng 0.125 hoặc 12.5
-    return Math.abs(val) < 1 ? val * 100 : val;
-  }
-  const s = String(val ?? '').trim();
-  if (!s) return 0;
-  const nums = s.match(/-?\d+(?:[.,]\d+)?/g);
-  if (!nums || nums.length === 0) return 0;
-  if (nums.length >= 2 && s.includes('-')) {
-    const a = Number(nums[0].replace(',', '.'));
-    const b = Number(nums[1].replace(',', '.'));
-    if (Number.isFinite(a) && Number.isFinite(b)) return (a + b) / 2;
-  }
-  const n = Number(nums[0].replace(',', '.'));
-  return Number.isFinite(n) ? n : 0;
-}
-
-function parseExcelDateInfo(val: unknown): {
-  dateStr: string;
-  monthKey: string;
-  day: number;
-  timestamp: number;
-} | null {
-  if (val === null || val === undefined || val === '') return null;
-
-  if (typeof val === 'number' && Number.isFinite(val) && val > 20000 && val < 90000) {
-    const utcDays = Math.floor(val - 25569);
-    const d = new Date(utcDays * 86400 * 1000);
-    if (!Number.isNaN(d.getTime())) {
-      const dd = d.getUTCDate();
-      const mm = d.getUTCMonth() + 1;
-      const yyyy = d.getUTCFullYear();
-      return {
-        dateStr: `${String(dd).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${yyyy}`,
-        monthKey: `${String(mm).padStart(2, '0')}/${yyyy}`,
-        day: dd,
-        timestamp: d.getTime(),
-      };
-    }
-  }
-
-  const s = normalizeText(val);
-  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
-  if (dmy) {
-    const dd = Number(dmy[1]);
-    const mm = Number(dmy[2]);
-    let yyyy = Number(dmy[3]);
-    if (yyyy < 100) yyyy += 2000;
-    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
-      const ts = Date.UTC(yyyy, mm - 1, dd);
-      return {
-        dateStr: `${String(dd).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${yyyy}`,
-        monthKey: `${String(mm).padStart(2, '0')}/${yyyy}`,
-        day: dd,
-        timestamp: ts,
-      };
-    }
-  }
-
-  const ymd = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
-  if (ymd) {
-    const yyyy = Number(ymd[1]);
-    const mm = Number(ymd[2]);
-    const dd = Number(ymd[3]);
-    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
-      const ts = Date.UTC(yyyy, mm - 1, dd);
-      return {
-        dateStr: `${String(dd).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${yyyy}`,
-        monthKey: `${String(mm).padStart(2, '0')}/${yyyy}`,
-        day: dd,
-        timestamp: ts,
-      };
-    }
-  }
-
-  return null;
-}
-
-function findHeaderRowIndex(rows: unknown[][], keywords: string[]): number {
-  for (let i = 0; i < Math.min(15, rows.length); i++) {
-    const row = rows[i] || [];
-    const joined = row.map(normalizeHeader).join(' | ');
-    if (keywords.every((kw) => joined.includes(kw))) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function findCol(headers: string[], patterns: string[], fallbackIndex: number): number {
-  for (const pat of patterns) {
-    const idx = headers.findIndex((h) => h.includes(pat));
-    if (idx !== -1) return idx;
-  }
-  return fallbackIndex;
-}
 
 function isSummaryOrEmptyRow(row: unknown[], dateCol: number, weightCol: number): boolean {
   const rowText = row.slice(0, 6).map(normalizeHeader).join(' ');
@@ -417,29 +314,83 @@ function parseDryWorkbook(data: Uint8Array): DryNormalizedRow[] {
   return result;
 }
 
-function sortMonthKeysDesc(months: Set<string>): string[] {
-  return Array.from(months).sort((a, b) => {
-    const [ma, ya] = a.split('/').map(Number);
-    const [mb, yb] = b.split('/').map(Number);
-    if (ya !== yb) return yb - ya;
-    return mb - ma;
-  });
-}
-
 function isOutsideContractCode(code: string): boolean {
   const c = code.trim().replace(/^'+/, '').toUpperCase();
   return !c || c === '0' || c === '00' || c === '-' || c.includes('NGOÀI');
+}
+
+function toIntakeLinkSourceFromFresh(r: FreshNormalizedRow): IntakeLotLinkSource {
+  const totalCost =
+    r.riceAmount +
+    r.inboundFreight +
+    r.transshipmentFreight +
+    r.laborUnionCost +
+    r.dryingCostVat5 +
+    r.exportReturnCostVat8;
+  const afterDryingKg =
+    r.outputDryKg > 0 ? r.outputDryKg : Math.max(0, (r.scaleDryInputKg || r.weightKg) - r.lossKg);
+  return {
+    source: 'Lúa Tươi',
+    dateStr: r.dateStr,
+    monthKey: r.monthKey,
+    timestamp: r.timestamp,
+    lotCode: r.lotCode,
+    supplier: r.supplier,
+    buyer: r.buyer,
+    variety: r.variety,
+    facility: r.facility,
+    weightKg: r.weightKg,
+    afterDryingKg,
+    totalCost,
+    kcsTotalYield: r.kcsTotalYield,
+    milledDateStr: r.milledMay1 || r.milledMay2 || r.milledNsx || '',
+  };
+}
+
+function toIntakeLinkSourceFromDry(r: DryNormalizedRow): IntakeLotLinkSource {
+  const totalCost =
+    r.totalFactoryCost > 0 ? r.totalFactoryCost : r.riceAmount + r.dryFreight + r.otherCosts;
+  return {
+    source: 'Lúa Khô',
+    dateStr: r.dateStr,
+    monthKey: r.monthKey,
+    timestamp: r.timestamp,
+    lotCode: r.lotCode,
+    supplier: r.supplier,
+    buyer: r.buyer,
+    variety: r.variety,
+    facility: r.facility || 'Lúa Khô (Mua Thẳng)',
+    weightKg: r.weightKg,
+    afterDryingKg: r.weightKg,
+    totalCost,
+    kcsTotalYield: 0,
+    milledDateStr: r.milledDate || '',
+  };
 }
 
 export function analyzeRiceMonthlyStats(params: {
   freshBuffer?: Uint8Array | null;
   dryBuffer?: Uint8Array | null;
   contractBuffer?: Uint8Array | null;
+  luc12Buffer?: Uint8Array | null;
+  lucNsxBuffer?: Uint8Array | null;
   monthKey?: string;
 }): RiceMonthlyStatsResult {
   const allFresh = params.freshBuffer ? parseFreshWorkbook(params.freshBuffer) : [];
   const allDry = params.dryBuffer ? parseDryWorkbook(params.dryBuffer) : [];
   const allContracts = params.contractBuffer ? parseContractWorkbook(params.contractBuffer) : [];
+  const luc12Rows = params.luc12Buffer ? parseLuc12Workbook(params.luc12Buffer) : [];
+  const lucNsxRows = params.lucNsxBuffer ? parseLucNsxWorkbook(params.lucNsxBuffer) : [];
+
+  const intakeYears = new Set<number>();
+  for (const r of allFresh) {
+    const y = Number(r.monthKey.split('/')[1]);
+    if (y) intakeYears.add(y);
+  }
+  for (const r of allDry) {
+    const y = Number(r.monthKey.split('/')[1]);
+    if (y) intakeYears.add(y);
+  }
 
   const monthSet = new Set<string>();
   for (const r of allFresh) monthSet.add(r.monthKey);
@@ -447,6 +398,12 @@ export function analyzeRiceMonthlyStats(params: {
   for (const c of allContracts) {
     if (c.expectedMonthKey) monthSet.add(c.expectedMonthKey);
     else if (c.signMonthKey) monthSet.add(c.signMonthKey);
+  }
+  for (const mk of collectMillingMonthKeys([...luc12Rows, ...lucNsxRows])) {
+    const y = Number(mk.split('/')[1]);
+    if (intakeYears.size === 0 || intakeYears.has(y)) {
+      monthSet.add(mk);
+    }
   }
 
   const availableMonths = sortMonthKeysDesc(monthSet);
@@ -1054,13 +1011,47 @@ export function analyzeRiceMonthlyStats(params: {
         })
       : undefined;
 
+  const allIntakeLots: IntakeLotLinkSource[] = [
+    ...allFresh.map(toIntakeLinkSourceFromFresh),
+    ...allDry.map(toIntakeLinkSourceFromDry),
+  ];
+  const periodIntakeLots: IntakeLotLinkSource[] = [
+    ...freshRows.map(toIntakeLinkSourceFromFresh),
+    ...dryRows.map(toIntakeLinkSourceFromDry),
+  ];
+  const periodAfterDryingTotalKg = periodIntakeLots.reduce((s, r) => s + r.afterDryingKg, 0);
+
+  const hasLuc12File = Boolean(params.luc12Buffer) || luc12Rows.length > 0;
+  const hasLucNsxFile = Boolean(params.lucNsxBuffer) || lucNsxRows.length > 0;
+
+  const { millingOutput, pipeline, lotTraceability } = buildMillingAndPipelineStats({
+    luc12Rows,
+    lucNsxRows,
+    hasLuc12File,
+    hasLucNsxFile,
+    selectedMonth,
+    intakeYears,
+    allIntakeLots,
+    periodIntakeLots,
+    contractTotalKg: contractsStats?.totalContractKg || 0,
+    periodIntakeFreshKg: freshTotalKg,
+    periodIntakeDryKg: dryTotalKg,
+    periodAfterDryingTotalKg,
+    periodTotalAllIntakeCost: costBreakdown.grandTotalCost,
+  });
+
   return {
     monthKey: selectedMonth,
     availableMonths,
     hasFreshFile: freshRows.length > 0 || allFresh.length > 0,
     hasDryFile: dryRows.length > 0 || allDry.length > 0,
     hasContractFile: allContracts.length > 0,
+    hasLuc12File,
+    hasLucNsxFile,
     contracts: contractsStats,
+    millingOutput,
+    pipeline,
+    lotTraceability,
     overview: {
       monthKey: selectedMonth,
       freshLots: freshRows.length,

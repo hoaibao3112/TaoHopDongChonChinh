@@ -10,10 +10,29 @@ export const dynamic = 'force-dynamic';
 const DEFAULT_FRESH_FILE = 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx';
 const DEFAULT_DRY_FILE = 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx';
 const DEFAULT_CONTRACT_FILE = 'HỢP ĐỒNG LÚA NĂM 2026.xlsx';
+const DEFAULT_LUC12_FILE = '1. FILE XAY_LUC 1 2_ 2026.xlsx';
+const DEFAULT_LUC_NSX_FILE = '1. XAY NONG SAN XANH_2026.xlsx';
 
 function hasStatsAccess(req: NextRequest): boolean {
   const role = getRequestUserRole(req);
   return role === 'admin' || role === 'payroll' || role === 'baocao' || role === 'contracts';
+}
+
+async function resolveExcelBuffer(
+  entry: FormDataEntryValue | null,
+  useLocalSample: boolean,
+  defaultFileName: string
+): Promise<Buffer | null> {
+  if (entry instanceof File && entry.size > 0) {
+    return Buffer.from(await entry.arrayBuffer());
+  }
+  if (useLocalSample) {
+    const localPath = path.join(process.cwd(), defaultFileName);
+    if (fs.existsSync(localPath)) {
+      return fs.readFileSync(localPath);
+    }
+  }
+  return null;
 }
 
 export async function POST(req: NextRequest) {
@@ -26,46 +45,20 @@ export async function POST(req: NextRequest) {
 
   try {
     const formData = await req.formData();
-    const freshEntry = formData.get('freshFile');
-    const dryEntry = formData.get('dryFile');
-    const contractEntry = formData.get('contractFile');
     const monthKey = String(formData.get('monthKey') || '').trim();
     const useLocalSample = String(formData.get('useLocalSample') || '') === 'true';
 
-    let freshBuffer: Buffer | null = null;
-    let dryBuffer: Buffer | null = null;
-    let contractBuffer: Buffer | null = null;
+    const [freshBuffer, dryBuffer, contractBuffer, luc12Buffer, lucNsxBuffer] = await Promise.all([
+      resolveExcelBuffer(formData.get('freshFile'), useLocalSample, DEFAULT_FRESH_FILE),
+      resolveExcelBuffer(formData.get('dryFile'), useLocalSample, DEFAULT_DRY_FILE),
+      resolveExcelBuffer(formData.get('contractFile'), useLocalSample, DEFAULT_CONTRACT_FILE),
+      resolveExcelBuffer(formData.get('luc12File'), useLocalSample, DEFAULT_LUC12_FILE),
+      resolveExcelBuffer(formData.get('lucNsxFile'), useLocalSample, DEFAULT_LUC_NSX_FILE),
+    ]);
 
-    if (freshEntry instanceof File && freshEntry.size > 0) {
-      freshBuffer = Buffer.from(await freshEntry.arrayBuffer());
-    } else if (useLocalSample) {
-      const localFresh = path.join(process.cwd(), DEFAULT_FRESH_FILE);
-      if (fs.existsSync(localFresh)) {
-        freshBuffer = fs.readFileSync(localFresh);
-      }
-    }
-
-    if (dryEntry instanceof File && dryEntry.size > 0) {
-      dryBuffer = Buffer.from(await dryEntry.arrayBuffer());
-    } else if (useLocalSample) {
-      const localDry = path.join(process.cwd(), DEFAULT_DRY_FILE);
-      if (fs.existsSync(localDry)) {
-        dryBuffer = fs.readFileSync(localDry);
-      }
-    }
-
-    if (contractEntry instanceof File && contractEntry.size > 0) {
-      contractBuffer = Buffer.from(await contractEntry.arrayBuffer());
-    } else if (useLocalSample) {
-      const localContract = path.join(process.cwd(), DEFAULT_CONTRACT_FILE);
-      if (fs.existsSync(localContract)) {
-        contractBuffer = fs.readFileSync(localContract);
-      }
-    }
-
-    if (!freshBuffer && !dryBuffer && !contractBuffer) {
+    if (!freshBuffer && !dryBuffer && !contractBuffer && !luc12Buffer && !lucNsxBuffer) {
       return NextResponse.json(
-        { error: 'Vui lòng tải lên ít nhất 1 file Excel Lúa Tươi, Lúa Khô hoặc Hợp Đồng.' },
+        { error: 'Vui lòng tải lên ít nhất 1 file Excel Lúa Tươi, Lúa Khô, Hợp Đồng hoặc Lức Xay.' },
         { status: 400 }
       );
     }
@@ -74,6 +67,8 @@ export async function POST(req: NextRequest) {
       freshBuffer,
       dryBuffer,
       contractBuffer,
+      luc12Buffer,
+      lucNsxBuffer,
       monthKey: monthKey || undefined,
     });
 

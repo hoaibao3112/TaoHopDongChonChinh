@@ -77,10 +77,60 @@ describe('Thống Kê Tổng Hợp Lúa Tươi, Lúa Khô & Hợp Đồng 2026 (
     expect(monthlyStats.monthKey).toBe(latestMonth);
     expect(monthlyStats.overview.combinedTotalLots).toBeGreaterThanOrEqual(0);
 
-    // Kiểm tra xuất Excel 7 sheets (có biểu đồ nhúng qua ExcelJS)
+    // Kiểm tra xuất Excel 7 sheets (khi nạp 3 file)
     const excelBuf = await buildRiceStatsExcelBuffer(monthlyStats);
     expect(excelBuf.length).toBeGreaterThan(20000);
     const outWb = XLSX.read(excelBuf, { type: 'buffer' });
     expect(outWb.SheetNames).toHaveLength(7);
+  });
+
+  it('Phân tích trọn quy trình 5 file (bao gồm Lức 1/2 & Lức NSX đến Gạo Sầy & Trấu) và xuất 9 sheets Excel', async () => {
+    const luc12Path = path.join(process.cwd(), '1. FILE XAY_LUC 1 2_ 2026.xlsx');
+    const lucNsxPath = path.join(process.cwd(), '1. XAY NONG SAN XANH_2026.xlsx');
+    expect(fs.existsSync(luc12Path)).toBe(true);
+    expect(fs.existsSync(lucNsxPath)).toBe(true);
+
+    const freshBuffer = fs.readFileSync(freshPath);
+    const dryBuffer = fs.readFileSync(dryPath);
+    const contractBuffer = fs.readFileSync(contractPath);
+    const luc12Buffer = fs.readFileSync(luc12Path);
+    const lucNsxBuffer = fs.readFileSync(lucNsxPath);
+
+    const stats5 = analyzeRiceMonthlyStats({
+      freshBuffer,
+      dryBuffer,
+      contractBuffer,
+      luc12Buffer,
+      lucNsxBuffer,
+      monthKey: '11/2026',
+    });
+
+    expect(stats5.hasLuc12File).toBe(true);
+    expect(stats5.hasLucNsxFile).toBe(true);
+    expect(stats5.millingOutput).toBeDefined();
+    expect(stats5.millingOutput!.totalBatches).toBeGreaterThan(20);
+    expect(stats5.millingOutput!.totalDryMilledKg).toBeGreaterThan(0);
+    expect(stats5.millingOutput!.totalBrownRiceKg).toBeGreaterThan(0);
+    expect(stats5.millingOutput!.totalHuskKg).toBeGreaterThan(0);
+    expect(stats5.millingOutput!.avgDryRecoveryPer20Kg).toBeGreaterThan(10);
+    expect(stats5.millingOutput!.avgDryRecoveryPer20Kg).toBeLessThan(20);
+    expect(stats5.millingOutput!.byMachine).toHaveLength(3);
+    expect(stats5.millingOutput!.byVariety.length).toBeGreaterThan(0);
+    expect(stats5.millingOutput!.byDryingPoint.length).toBeGreaterThan(0);
+
+    // Chuỗi quy trình & Truy xuất Mã Lô
+    expect(stats5.pipeline).toBeDefined();
+    expect(stats5.pipeline!.brownRiceOutputKg).toBe(stats5.millingOutput!.totalBrownRiceKg);
+    expect(stats5.pipeline!.matchedBatchCount).toBeGreaterThan(0);
+    expect(stats5.pipeline!.matchedBrownRiceCostPerKg).toBeGreaterThan(5000);
+    expect(stats5.lotTraceability).toBeDefined();
+    expect(stats5.lotTraceability!.some((l) => l.status === 'Đã ra gạo sầy')).toBe(true);
+
+    // Kiểm tra xuất Excel đủ 9 sheets (bao gồm 5b. Luc Xay & Gao Say và 8. Quy Trinh & Ma Lo)
+    const excelBuf9 = await buildRiceStatsExcelBuffer(stats5);
+    const outWb9 = XLSX.read(excelBuf9, { type: 'buffer' });
+    expect(outWb9.SheetNames).toHaveLength(9);
+    expect(outWb9.SheetNames).toContain('5b. Luc Xay & Gao Say');
+    expect(outWb9.SheetNames).toContain('8. Quy Trinh & Ma Lo');
   });
 });

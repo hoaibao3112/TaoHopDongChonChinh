@@ -9,7 +9,9 @@ import {
   FacilityDryStat,
   FinancialSummaryStat,
   KcsVarietyStat,
+  MillingOutputSummary,
   MillingProgressStat,
+  PipelineSummary,
   RegionStat,
   RiceVarietyStat,
 } from '@/lib/rice-stats/types';
@@ -729,6 +731,160 @@ export function ContractCharts({ contracts }: { contracts: ContractMonthlyStats 
             ))}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+export function MillingOutputCharts({ millingOutput }: { millingOutput: MillingOutputSummary }) {
+  const maxMachineKg = Math.max(...millingOutput.byMachine.map((m) => m.totalDryMilledKg), 1);
+  const maxDailyBrownKg = Math.max(...millingOutput.dailyTrend.map((d) => d.brownRiceKg), 1);
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Biểu đồ so sánh 3 máy: Lúa khô xay vs Gạo sầy vs Trấu */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Hiệu Suất 3 Máy Lức (Lức 1 · Lức 2 · Lức NSX)</h3>
+              <p className="text-[11px] text-slate-500">So sánh lúa khô đưa vào xay, gạo sầy đầu ra &amp; trấu thu hồi</p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-bold">
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-500" /> Lúa khô xay</span>
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-600" /> Gạo sầy</span>
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-slate-500" /> Trấu</span>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {millingOutput.byMachine.map((m) => (
+              <div key={m.machineId} className="space-y-1.5 rounded-xl bg-slate-50/70 p-3 border border-slate-100">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-black text-slate-900">
+                    {m.machineLabel} <span className="font-semibold text-slate-500">({m.batchCount} mẻ)</span>
+                  </span>
+                  <span className="font-black text-emerald-700">
+                    {m.dryRecoveryPer20Kg} kg/20 LK <span className="text-slate-400 font-semibold">({m.brownRiceRatePct}%)</span>
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="w-20 text-slate-500 font-semibold">Lúa khô</span>
+                    <div className="flex-1 h-2.5 rounded-full bg-slate-200/70 overflow-hidden">
+                      <div style={{ width: `${Math.max(2, (m.totalDryMilledKg / maxMachineKg) * 100)}%` }} className="h-full bg-amber-500 rounded-full" />
+                    </div>
+                    <span className="w-20 text-right font-bold text-amber-800">{fmtTons(m.totalDryMilledKg)}t</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="w-20 text-slate-500 font-semibold">Gạo sầy</span>
+                    <div className="flex-1 h-2.5 rounded-full bg-slate-200/70 overflow-hidden">
+                      <div style={{ width: `${Math.max(2, (m.brownRiceKg / maxMachineKg) * 100)}%` }} className="h-full bg-emerald-600 rounded-full" />
+                    </div>
+                    <span className="w-20 text-right font-black text-emerald-700">{fmtTons(m.brownRiceKg)}t</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="w-20 text-slate-500 font-semibold">Trấu</span>
+                    <div className="flex-1 h-2 rounded-full bg-slate-200/70 overflow-hidden">
+                      <div style={{ width: `${Math.max(1, (m.huskKg / maxMachineKg) * 100)}%` }} className="h-full bg-slate-500 rounded-full" />
+                    </div>
+                    <span className="w-20 text-right font-semibold text-slate-700">{fmtTons(m.huskKg)}t</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Biểu đồ cơ cấu Gạo Sầy theo giống lúa */}
+        <DonutChart
+          title="Tỷ Trọng Gạo Sầy Đầu Ra Theo Giống Lúa"
+          subtitle={`Tổng ${fmtTons(millingOutput.totalBrownRiceKg)} tấn gạo sầy • Thu hồi BQ: ${millingOutput.avgDryRecoveryPer20Kg} kg/20`}
+          slices={millingOutput.byVariety.slice(0, 7).map((v, idx) => ({
+            label: `${v.variety} (${v.dryRecoveryPer20Kg} kg/20)`,
+            value: v.brownRiceKg,
+            displayValue: `${fmtTons(v.brownRiceKg)}t (${v.sharePercent}%)`,
+            color: CHART_PALETTE[idx % CHART_PALETTE.length],
+          }))}
+          centerLabel="Gạo Sầy"
+          centerValue={`${fmtTons(millingOutput.totalBrownRiceKg)}t`}
+        />
+      </div>
+
+      {/* Xu hướng Gạo Sầy theo ngày */}
+      {millingOutput.dailyTrend.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Sản Lượng Gạo Sầy Theo Ngày Xay (Tấn)</h3>
+              <p className="text-[11px] text-slate-500">Rê chuột vào cột để xem sản lượng lúa khô xay, gạo sầy, trấu và tỷ lệ thu hồi từng ngày</p>
+            </div>
+          </div>
+          <div className="flex items-end gap-1.5 h-44 overflow-x-auto pb-2 pt-4">
+            {millingOutput.dailyTrend.map((d) => {
+              const pct = Math.max(6, Math.round((d.brownRiceKg / maxDailyBrownKg) * 100));
+              return (
+                <div
+                  key={d.date}
+                  className="flex flex-col items-center min-w-[30px] flex-1 group"
+                  title={`${d.date}: Xay ${fmtTons(d.totalDryMilledKg)}t -> Gạo sầy ${fmtTons(d.brownRiceKg)}t • Trấu ${fmtTons(d.huskKg)}t (${d.dryRecoveryPer20Kg} kg/20)`}
+                >
+                  <span className="text-[9px] font-bold text-emerald-700 mb-1">
+                    {fmtTons(d.brownRiceKg)}
+                  </span>
+                  <div className="w-full flex flex-col justify-end h-28 bg-slate-100 rounded-t-md overflow-hidden">
+                    <div
+                      style={{ height: `${pct}%` }}
+                      className="w-full bg-gradient-to-t from-emerald-600 to-teal-400 rounded-t-md"
+                    />
+                  </div>
+                  <span className="mt-1 text-[10px] font-semibold text-slate-600">
+                    {d.date.slice(0, 5)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PipelineFunnelChart({ pipeline }: { pipeline: PipelineSummary }) {
+  const stages = [
+    { label: '1. Hợp Đồng Ký Trong Kỳ', kg: pipeline.contractTotalKg, color: 'from-sky-600 to-blue-500', sub: 'Kế hoạch ký kết' },
+    { label: '2. Tổng Lúa Đầu Vào (Tươi + Khô)', kg: pipeline.intakeTotalRawKg, color: 'from-blue-600 to-indigo-500', sub: `Tươi ${fmtTons(pipeline.intakeFreshKg)}t + Khô ${fmtTons(pipeline.intakeDryKg)}t` },
+    { label: '3. Lúa Khô Sau Sấy & Mua Thẳng', kg: pipeline.afterDryingTotalKg, color: 'from-cyan-600 to-teal-500', sub: 'Sẵn sàng đưa lên máy lức' },
+    { label: '4. Lúa Khô Đã Đưa Vào Lức Xay', kg: pipeline.milledDryKg, color: 'from-amber-500 to-orange-500', sub: `Đang chờ xay tại bồn/ghe: ${fmtTons(pipeline.waitingMillDryKg)}t` },
+    { label: '5. Gạo Sầy Thành Phẩm Đầu Ra', kg: pipeline.brownRiceOutputKg, color: 'from-emerald-600 to-green-500', sub: `Hiệu suất: ${pipeline.overallBrownRiceYieldPct}% trên lúa khô • ${pipeline.overallRawToBrownPct}% trên đầu vào` },
+    { label: '6. Trấu Thu Hồi', kg: pipeline.huskOutputKg, color: 'from-slate-600 to-slate-500', sub: 'Phụ phẩm thu hồi từ lức xay' },
+  ];
+  const maxKg = Math.max(...stages.map((s) => s.kg), 1);
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <div>
+        <h3 className="text-sm font-black text-slate-900">Phễu Quy Trình Trọn Vòng: Hợp Đồng → Thu Mua → Sấy → Xay Lức → Gạo Sầy &amp; Trấu</h3>
+        <p className="text-[11px] text-slate-500">Theo dõi sản lượng chuyển hóa qua từng công đoạn trong kỳ đã chọn</p>
+      </div>
+      <div className="space-y-3">
+        {stages.map((st) => (
+          <div key={st.label} className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-900">{st.label}</span>
+              <span className="font-black text-slate-800">
+                {fmtTons(st.kg)} tấn <span className="font-medium text-slate-500">({st.sub})</span>
+              </span>
+            </div>
+            <div className="h-3.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                style={{ width: `${st.kg > 0 ? Math.max(3, (st.kg / maxKg) * 100) : 0}%` }}
+                className={`h-full rounded-full bg-gradient-to-r ${st.color}`}
+              />
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

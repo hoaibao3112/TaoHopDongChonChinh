@@ -5,7 +5,9 @@ import {
   DailyIntakePoint,
   FacilityDryStat,
   FinancialSummaryStat,
+  MillingOutputSummary,
   MillingProgressStat,
+  PipelineSummary,
   RegionStat,
   RiceMonthlyStatsResult,
   RiceVarietyStat,
@@ -389,6 +391,69 @@ export function buildContractDonutSvg(contracts: ContractMonthlyStats): string {
   });
 }
 
+export function buildMillingOutputSvg(mo: MillingOutputSummary): string {
+  const width = 660;
+  const height = 320;
+  const maxVal = Math.max(...mo.byMachine.map((m) => m.totalDryMilledKg), 1);
+  const bars = mo.byMachine
+    .map((m, idx) => {
+      const y = 78 + idx * 72;
+      const maxBarW = 360;
+      const dryW = Math.max(4, Math.round((m.totalDryMilledKg / maxVal) * maxBarW));
+      const riceW = Math.max(4, Math.round((m.brownRiceKg / maxVal) * maxBarW));
+      const huskW = Math.max(3, Math.round((m.huskKg / maxVal) * maxBarW));
+      return `
+        <text x="18" y="${y + 14}" font-family="${CHART_FONT}" font-size="12" font-weight="700" fill="#0F172A">${escapeXml(m.machineLabel)}</text>
+        <text x="18" y="${y + 30}" font-family="${CHART_FONT}" font-size="10" fill="#64748B">${m.batchCount} mẻ • ${m.dryRecoveryPer20Kg} kg/20</text>
+        <rect x="130" y="${y}" width="${dryW}" height="14" rx="4" fill="#F59E0B" />
+        <text x="${136 + dryW}" y="${y + 11}" font-family="${CHART_FONT}" font-size="10" font-weight="600" fill="#92400E">Xay: ${fmtTons(m.totalDryMilledKg)}t</text>
+        <rect x="130" y="${y + 18}" width="${riceW}" height="14" rx="4" fill="#059669" />
+        <text x="${136 + riceW}" y="${y + 29}" font-family="${CHART_FONT}" font-size="10" font-weight="700" fill="#065F46">Gạo sầy: ${fmtTons(m.brownRiceKg)}t (${m.brownRiceRatePct}%)</text>
+        <rect x="130" y="${y + 36}" width="${huskW}" height="12" rx="3" fill="#64748B" />
+        <text x="${136 + huskW}" y="${y + 46}" font-family="${CHART_FONT}" font-size="10" fill="#475569">Trấu: ${fmtTons(m.huskKg)}t</text>
+      `;
+    })
+    .join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+    <rect width="${width}" height="${height}" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="26" font-family="${CHART_FONT}" font-size="14" font-weight="800" fill="#0F172A">SẢN LƯỢNG LÚA KHÔ XAY, GẠO SẦY &amp; TRẤU THEO MÁY</text>
+    <text x="18" y="45" font-family="${CHART_FONT}" font-size="11" fill="#475569">Tổng gạo sầy: ${fmtTons(mo.totalBrownRiceKg)}t • Thu hồi BQ: ${mo.avgDryRecoveryPer20Kg} kg/20kg lúa khô • Trấu: ${fmtTons(mo.totalHuskKg)}t</text>
+    ${bars}
+  </svg>`;
+}
+
+export function buildPipelineFunnelSvg(p: PipelineSummary): string {
+  const width = 660;
+  const height = 320;
+  const stages = [
+    { label: 'Tổng Lúa Đầu Vào', kg: p.intakeTotalRawKg, color: '#2563EB' },
+    { label: 'Lúa Khô Sau Sấy/Mua', kg: p.afterDryingTotalKg, color: '#0891B2' },
+    { label: 'Đã Đưa Lức Xay', kg: p.milledDryKg, color: '#D97706' },
+    { label: 'Gạo Sầy Đầu Ra', kg: p.brownRiceOutputKg, color: '#059669' },
+    { label: 'Trấu Thu Hồi', kg: p.huskOutputKg, color: '#64748B' },
+  ];
+  const maxKg = Math.max(...stages.map((s) => s.kg), 1);
+  const rows = stages
+    .map((st, idx) => {
+      const y = 74 + idx * 45;
+      const w = Math.max(8, Math.round((st.kg / maxKg) * 350));
+      return `
+        <text x="18" y="${y + 18}" font-family="${CHART_FONT}" font-size="11.5" font-weight="700" fill="#0F172A">${escapeXml(st.label)}</text>
+        <rect x="175" y="${y + 4}" width="${w}" height="20" rx="5" fill="${st.color}" />
+        <text x="${182 + w}" y="${y + 18}" font-family="${CHART_FONT}" font-size="11" font-weight="700" fill="#1E293B">${fmtTons(st.kg)} tấn</text>
+      `;
+    })
+    .join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+    <rect width="${width}" height="${height}" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="18" y="26" font-family="${CHART_FONT}" font-size="14" font-weight="800" fill="#0F172A">PHỄU QUY TRÌNH TRỌN VÒNG ĐẾN GẠO SẦY &amp; TRẤU</text>
+    <text x="18" y="45" font-family="${CHART_FONT}" font-size="11" fill="#475569">Hiệu suất gạo sầy/lúa khô: ${p.overallBrownRiceYieldPct}% • Giá thành gạo sầy khớp lô: ${p.matchedBrownRiceCostPerKg > 0 ? p.matchedBrownRiceCostPerKg.toLocaleString('vi-VN') + ' đ/kg' : 'Đang đối soát'}</text>
+    ${rows}
+  </svg>`;
+}
+
 export interface RiceChartSvgSpecs {
   daily: { svg: string; width: number; height: number };
   variety: { svg: string; width: number; height: number };
@@ -399,6 +464,8 @@ export interface RiceChartSvgSpecs {
   milling: { svg: string; width: number; height: number };
   financial: { svg: string; width: number; height: number };
   contract?: { svg: string; width: number; height: number };
+  millingOutput?: { svg: string; width: number; height: number };
+  pipeline?: { svg: string; width: number; height: number };
 }
 
 export function buildAllChartSvgSpecs(stats: RiceMonthlyStatsResult): RiceChartSvgSpecs {
@@ -414,6 +481,12 @@ export function buildAllChartSvgSpecs(stats: RiceMonthlyStatsResult): RiceChartS
     financial: { svg: buildFinancialDonutSvg(stats.financial), width: 620, height: 320 },
     ...(stats.contracts
       ? { contract: { svg: buildContractDonutSvg(stats.contracts), width: 620, height: 320 } }
+      : {}),
+    ...(stats.millingOutput
+      ? { millingOutput: { svg: buildMillingOutputSvg(stats.millingOutput), width: 660, height: 320 } }
+      : {}),
+    ...(stats.pipeline
+      ? { pipeline: { svg: buildPipelineFunnelSvg(stats.pipeline), width: 660, height: 320 } }
       : {}),
   };
 }

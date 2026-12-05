@@ -12,11 +12,14 @@ import {
   FinancialCharts,
   LossAndKcsCharts,
   MillingCharts,
+  MillingOutputCharts,
+  PipelineFunnelChart,
   RegionBarChart,
   VarietyDonutChart,
 } from './RiceStatsCharts';
 
-type ActiveTab = 'overview' | 'buyers' | 'costs' | 'loss' | 'milling' | 'financial' | 'contracts';
+type ActiveTab = 'overview' | 'buyers' | 'costs' | 'loss' | 'milling' | 'financial' | 'contracts' | 'pipeline';
+type TraceStatusFilter = 'all' | 'Đã ra gạo sầy' | 'Chờ xay tại lức' | 'Chưa đưa vào lức xay';
 
 function fmtNum(n: number, decimals = 0): string {
   return n.toLocaleString('vi-VN', {
@@ -37,9 +40,12 @@ export default function RiceMonthlyStatsView() {
   const [freshFile, setFreshFile] = useState<File | null>(null);
   const [dryFile, setDryFile] = useState<File | null>(null);
   const [contractFile, setContractFile] = useState<File | null>(null);
+  const [luc12File, setLuc12File] = useState<File | null>(null);
+  const [lucNsxFile, setLucNsxFile] = useState<File | null>(null);
   const [useLocalSample, setUseLocalSample] = useState(false);
   const [monthKey, setMonthKey] = useState<string>('');
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [traceFilter, setTraceFilter] = useState<TraceStatusFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -52,15 +58,19 @@ export default function RiceMonthlyStatsView() {
     fFile?: File | null;
     dFile?: File | null;
     cFile?: File | null;
+    l12File?: File | null;
+    lNsxFile?: File | null;
   }) => {
     const f = opts?.fFile !== undefined ? opts.fFile : freshFile;
     const d = opts?.dFile !== undefined ? opts.dFile : dryFile;
     const c = opts?.cFile !== undefined ? opts.cFile : contractFile;
+    const l12 = opts?.l12File !== undefined ? opts.l12File : luc12File;
+    const lNsx = opts?.lNsxFile !== undefined ? opts.lNsxFile : lucNsxFile;
     const useSample = opts?.localSample !== undefined ? opts.localSample : useLocalSample;
     const targetMonth = opts?.overrideMonth !== undefined ? opts.overrideMonth : monthKey;
 
-    if (!f && !d && !c && !useSample) {
-      setError('Vui lòng chọn ít nhất 1 file Excel Lúa Tươi, Lúa Khô hoặc Hợp Đồng (hoặc bấm Nạp 3 file mặc định).');
+    if (!f && !d && !c && !l12 && !lNsx && !useSample) {
+      setError('Vui lòng chọn ít nhất 1 file Excel Lúa Tươi, Lúa Khô, Hợp Đồng hoặc Lức Xay (hoặc bấm Nạp 5 file mặc định).');
       return;
     }
 
@@ -68,16 +78,20 @@ export default function RiceMonthlyStatsView() {
     setIsLoading(true);
     try {
       // Nếu người dùng chọn file từ máy -> phân tích trực tiếp trên trình duyệt (tránh giới hạn 4.5MB của Vercel & siêu nhanh)
-      if (!useSample && (f || d || c)) {
-        const [freshBuf, dryBuf, contractBuf] = await Promise.all([
+      if (!useSample && (f || d || c || l12 || lNsx)) {
+        const [freshBuf, dryBuf, contractBuf, luc12Buf, lucNsxBuf] = await Promise.all([
           f ? f.arrayBuffer().then((ab) => new Uint8Array(ab)) : Promise.resolve(null),
           d ? d.arrayBuffer().then((ab) => new Uint8Array(ab)) : Promise.resolve(null),
           c ? c.arrayBuffer().then((ab) => new Uint8Array(ab)) : Promise.resolve(null),
+          l12 ? l12.arrayBuffer().then((ab) => new Uint8Array(ab)) : Promise.resolve(null),
+          lNsx ? lNsx.arrayBuffer().then((ab) => new Uint8Array(ab)) : Promise.resolve(null),
         ]);
         const result = analyzeRiceMonthlyStats({
           freshBuffer: freshBuf,
           dryBuffer: dryBuf,
           contractBuffer: contractBuf,
+          luc12Buffer: luc12Buf,
+          lucNsxBuffer: lucNsxBuf,
           monthKey: targetMonth || undefined,
         });
         setStats(result);
@@ -89,6 +103,8 @@ export default function RiceMonthlyStatsView() {
       if (f) fd.append('freshFile', f);
       if (d) fd.append('dryFile', d);
       if (c) fd.append('contractFile', c);
+      if (l12) fd.append('luc12File', l12);
+      if (lNsx) fd.append('lucNsxFile', lNsx);
       if (useSample) fd.append('useLocalSample', 'true');
       if (targetMonth) fd.append('monthKey', targetMonth);
 
@@ -194,6 +210,31 @@ export default function RiceMonthlyStatsView() {
       : stats.financial.debtAlerts;
   }, [stats, q]);
 
+  const filteredLotTraceability = useMemo(() => {
+    if (!stats?.lotTraceability) return [];
+    return stats.lotTraceability.filter((item) => {
+      if (traceFilter !== 'all' && item.status !== traceFilter) return false;
+      if (!q) return true;
+      return (
+        item.lotCode.toLowerCase().includes(q) ||
+        item.supplier.toLowerCase().includes(q) ||
+        item.buyer.toLowerCase().includes(q) ||
+        item.variety.toLowerCase().includes(q) ||
+        item.millingCode.toLowerCase().includes(q) ||
+        item.riceSilo.toLowerCase().includes(q)
+      );
+    });
+  }, [stats, traceFilter, q]);
+
+  const exportSheetCount = useMemo(() => {
+    if (!stats) return 6;
+    let count = 6;
+    if (stats.contracts) count += 1;
+    if (stats.millingOutput) count += 1;
+    if (stats.pipeline && stats.lotTraceability) count += 1;
+    return count;
+  }, [stats]);
+
   const maxDailyKg = useMemo(() => {
     if (!stats || stats.dailyTrend.length === 0) return 1;
     return Math.max(...stats.dailyTrend.map((d) => d.totalKg), 1);
@@ -209,10 +250,10 @@ export default function RiceMonthlyStatsView() {
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              Thống Kê Tổng Hợp Lúa Tươi &amp; Lúa Khô Theo Tháng
+              Thống Kê Toàn Quy Trình Lúa Tươi, Lúa Khô → Gạo Sầy
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 mt-1">
-              Phân tích 6 nhóm chỉ số: Sản lượng &amp; Loại lúa • Thu mua &amp; Vùng • Chi phí &amp; Giá thành • Hao hụt &amp; KCS • Tiến độ xay • Công nợ
+              Trọn vòng: Hợp đồng • Thu mua Tươi/Khô • Chi phí &amp; Giá thành • Hao hụt &amp; Sấy • Lức Xay 1/2/NSX → Gạo Sầy &amp; Trấu • Truy xuất Mã Lô
             </p>
           </div>
         </div>
@@ -224,7 +265,7 @@ export default function RiceMonthlyStatsView() {
             disabled={isExporting}
             className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer disabled:opacity-50"
           >
-            {isExporting ? '⏳ Đang tạo file...' : `📥 Xuất Excel Tổng Hợp (${stats.contracts ? '7' : '6'} Sheets)`}
+            {isExporting ? '⏳ Đang tạo file...' : `📥 Xuất Excel Tổng Hợp (${exportSheetCount} Sheets)`}
           </button>
         )}
       </div>
@@ -296,6 +337,51 @@ export default function RiceMonthlyStatsView() {
           </div>
         </div>
 
+        {/* Hàng 2: 2 File Lức Xay ra Gạo Sầy */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-2xl border border-dashed border-teal-300 bg-teal-50/40 p-4">
+            <label className="block text-xs font-black uppercase tracking-wider text-teal-800 mb-2">
+              ⚙️ File Xay Lức 1 &amp; 2 (Ra Gạo Sầy)
+            </label>
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={(e) => {
+                const file = e.target.files?.[0] || null;
+                setLuc12File(file);
+                if (file) setUseLocalSample(false);
+              }}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-teal-600 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-teal-700 cursor-pointer"
+            />
+            {luc12File && (
+              <p className="mt-1.5 text-[11px] font-semibold text-teal-700">
+                Đã chọn: {luc12File.name}
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-dashed border-violet-300 bg-violet-50/40 p-4">
+            <label className="block text-xs font-black uppercase tracking-wider text-violet-800 mb-2">
+              🏭 File Xay Lức NSX (Nông Sản Xanh)
+            </label>
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={(e) => {
+                const file = e.target.files?.[0] || null;
+                setLucNsxFile(file);
+                if (file) setUseLocalSample(false);
+              }}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-violet-600 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-violet-700 cursor-pointer"
+            />
+            {lucNsxFile && (
+              <p className="mt-1.5 text-[11px] font-semibold text-violet-700">
+                Đã chọn: {lucNsxFile.name}
+              </p>
+            )}
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -313,7 +399,7 @@ export default function RiceMonthlyStatsView() {
               disabled={isLoading}
               className="rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-4 py-2.5 text-xs sm:text-sm font-bold transition cursor-pointer disabled:opacity-50"
             >
-              ⚡ Nạp 3 File Mặc Định Trên Hệ Thống
+              ⚡ Nạp 5 File Mặc Định Trên Hệ Thống
             </button>
           </div>
 
@@ -351,7 +437,7 @@ export default function RiceMonthlyStatsView() {
       {stats && (
         <div className="space-y-5">
           {/* Top KPI Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${stats.millingOutput ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-4`}>
             <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-slate-500">Tổng Sản Lượng Nhập</p>
               <p className="mt-1 text-2xl font-black text-emerald-700">
@@ -391,9 +477,21 @@ export default function RiceMonthlyStatsView() {
                 Chưa TT: {stats.financial.unpaidCount} lô ({fmtMoney(stats.financial.unpaidAmount)})
               </p>
             </div>
+
+            {stats.millingOutput && (
+              <div className="rounded-2xl border border-teal-300 bg-gradient-to-br from-teal-50/70 to-white p-4 shadow-xs">
+                <p className="text-[11px] font-bold uppercase text-teal-800">Gạo Sầy &amp; Thu Hồi Thực Tế</p>
+                <p className="mt-1 text-2xl font-black text-teal-700">
+                  {fmtTons(stats.millingOutput.totalBrownRiceKg)} <span className="text-sm font-bold">tấn</span>
+                </p>
+                <p className="mt-1 text-xs text-slate-600">
+                  Thu hồi: <strong className="text-teal-800">{stats.millingOutput.avgDryRecoveryPer20Kg} kg/20</strong> • Trấu: {fmtTons(stats.millingOutput.totalHuskKg)}t
+                </p>
+              </div>
+            )}
           </div>
 
-          {/* 6 Tabs Navigation + Search */}
+          {/* Navigation Tabs + Search */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
             <div className="flex flex-wrap gap-1.5">
               {(
@@ -402,10 +500,13 @@ export default function RiceMonthlyStatsView() {
                   { id: 'buyers', label: '2. Thu Mua & Vùng' },
                   { id: 'costs', label: '3. Chi Phí & Giá Thành' },
                   { id: 'loss', label: '4. Hao Hụt, Sấy & KCS' },
-                  { id: 'milling', label: '5. Tiến Độ Xay Sát' },
+                  { id: 'milling', label: stats.millingOutput ? '5. Xay Sát & Gạo Sầy' : '5. Tiến Độ Xay Sát' },
                   { id: 'financial', label: '6. Tài Chính & Công Nợ' },
                   ...(stats.contracts
                     ? [{ id: 'contracts' as ActiveTab, label: '7. Hợp Đồng & Tiền Cọc' }]
+                    : []),
+                  ...(stats.pipeline
+                    ? [{ id: 'pipeline' as ActiveTab, label: '8. Quy Trình & Truy Xuất Lô' }]
                     : []),
                 ] as { id: ActiveTab; label: string }[]
               ).map((t) => (
@@ -720,13 +821,204 @@ export default function RiceMonthlyStatsView() {
             </div>
           )}
 
-          {/* TAB 5: MILLING PROGRESS */}
+          {/* TAB 5: MILLING PROGRESS & OUTPUT TO GẠO SẦY */}
           {activeTab === 'milling' && (
             <div className="space-y-5">
+              {stats.millingOutput && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                    <div className="rounded-2xl border border-amber-200 bg-white p-4">
+                      <p className="text-[11px] font-bold text-slate-500 uppercase">Lúa Khô Đã Xay ({stats.millingOutput.totalBatches} mẻ)</p>
+                      <p className="mt-1 text-xl font-black text-amber-700">
+                        {fmtTons(stats.millingOutput.totalDryMilledKg)} tấn
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Ghe: {fmtTons(stats.millingOutput.totalDryFromBoatKg)}t • Bồn: {fmtTons(stats.millingOutput.totalDryFromSiloKg)}t
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-emerald-200 bg-white p-4">
+                      <p className="text-[11px] font-bold text-slate-500 uppercase">Gạo Sầy Đầu Ra</p>
+                      <p className="mt-1 text-xl font-black text-emerald-700">
+                        {fmtTons(stats.millingOutput.totalBrownRiceKg)} tấn
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Chiếm {stats.millingOutput.brownRiceRatePct}% lúa khô xay
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-teal-200 bg-white p-4">
+                      <p className="text-[11px] font-bold text-slate-500 uppercase">Thu Hồi BQ (Kg / 20Kg)</p>
+                      <p className="mt-1 text-xl font-black text-teal-700">
+                        {stats.millingOutput.avgDryRecoveryPer20Kg} <span className="text-xs font-bold">LK</span>
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Đầu vào gốc: <strong>{stats.millingOutput.avgRawRecoveryPer20Kg}</strong> kg/20
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                      <p className="text-[11px] font-bold text-slate-500 uppercase">Trấu Thu Hồi &amp; Chờ Xay</p>
+                      <p className="mt-1 text-xl font-black text-slate-800">
+                        {fmtTons(stats.millingOutput.totalHuskKg)} tấn
+                      </p>
+                      <p className="mt-1 text-[11px] text-amber-700 font-semibold">
+                        Đang chờ tại lức: {fmtTons(stats.millingOutput.totalWaitingDryKg)}t ({stats.millingOutput.totalWaitingLots} lô)
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-indigo-200 bg-white p-4">
+                      <p className="text-[11px] font-bold text-slate-500 uppercase">Giá Thành Ước Tính Gạo Sầy</p>
+                      <p className="mt-1 text-xl font-black text-indigo-700">
+                        {stats.millingOutput.estimatedBrownRiceUnitCostPerKg > 0
+                          ? `${fmtNum(stats.millingOutput.estimatedBrownRiceUnitCostPerKg)} đ/kg`
+                          : '—'}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Quy đổi từ tổng chi phí thu mua &amp; sấy
+                      </p>
+                    </div>
+                  </div>
+
+                  <MillingOutputCharts millingOutput={stats.millingOutput} />
+
+                  {/* Bảng chi tiết theo Máy Lức + theo Giống Lúa */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs overflow-x-auto">
+                      <h3 className="text-sm font-black text-slate-900 mb-3">Chi Tiết Theo Từng Máy Lức</h3>
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                            <th className="py-2 pr-2">Máy</th>
+                            <th className="py-2 pr-2 text-right">Mẻ</th>
+                            <th className="py-2 pr-2 text-right">LK Xay (T)</th>
+                            <th className="py-2 pr-2 text-right">Gạo Sầy (T)</th>
+                            <th className="py-2 pr-2 text-right">Trấu (T)</th>
+                            <th className="py-2 text-right">Thu Hồi (/20)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {stats.millingOutput.byMachine.map((m) => (
+                            <tr key={m.machineId} className="hover:bg-slate-50">
+                              <td className="py-2 pr-2 font-black text-slate-900">{m.machineLabel}</td>
+                              <td className="py-2 pr-2 text-right">{m.batchCount}</td>
+                              <td className="py-2 pr-2 text-right">{fmtTons(m.totalDryMilledKg)}</td>
+                              <td className="py-2 pr-2 text-right font-bold text-emerald-700">{fmtTons(m.brownRiceKg)}</td>
+                              <td className="py-2 pr-2 text-right">{fmtTons(m.huskKg)}</td>
+                              <td className="py-2 text-right font-bold text-teal-700">
+                                {m.dryRecoveryPer20Kg} <span className="text-[10px] text-slate-400">({m.rawRecoveryPer20Kg} ĐV)</span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs overflow-x-auto">
+                      <h3 className="text-sm font-black text-slate-900 mb-3">Hiệu Suất Gạo Sầy Theo Điểm Sấy</h3>
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                            <th className="py-2 pr-2">Điểm Sấy</th>
+                            <th className="py-2 pr-2 text-right">Mẻ</th>
+                            <th className="py-2 pr-2 text-right">Đầu Vào (T)</th>
+                            <th className="py-2 pr-2 text-right">Gạo Sầy (T)</th>
+                            <th className="py-2 pr-2 text-right">Hao Sấy</th>
+                            <th className="py-2 text-right">TH LK / ĐV</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {stats.millingOutput.byDryingPoint.map((d) => (
+                            <tr key={d.dryingPoint} className="hover:bg-slate-50">
+                              <td className="py-2 pr-2 font-bold text-slate-900">{d.dryingPoint}</td>
+                              <td className="py-2 pr-2 text-right">{d.batchCount}</td>
+                              <td className="py-2 pr-2 text-right">{fmtTons(d.inputRawKg)}</td>
+                              <td className="py-2 pr-2 text-right font-bold text-emerald-700">{fmtTons(d.brownRiceKg)}</td>
+                              <td className="py-2 pr-2 text-right text-rose-700">{d.dryingLossPct}%</td>
+                              <td className="py-2 text-right font-bold text-teal-700">
+                                {d.dryRecoveryPer20Kg} / {d.rawRecoveryPer20Kg}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Bảng theo Giống lúa */}
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs overflow-x-auto">
+                    <h3 className="text-sm font-black text-slate-900 mb-3">Thu Hồi Gạo Sầy &amp; Trấu Theo Từng Giống Lúa</h3>
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                          <th className="py-2 pr-3">Loại Lúa</th>
+                          <th className="py-2 pr-3 text-right">Số Mẻ</th>
+                          <th className="py-2 pr-3 text-right">Đầu Vào (Tấn)</th>
+                          <th className="py-2 pr-3 text-right">Lúa Khô Xay (Tấn)</th>
+                          <th className="py-2 pr-3 text-right">Gạo Sầy (Tấn)</th>
+                          <th className="py-2 pr-3 text-right">Trấu (Tấn)</th>
+                          <th className="py-2 pr-3 text-right">Thu Hồi LK (/20)</th>
+                          <th className="py-2 pr-3 text-right">Thu Hồi ĐV (/20)</th>
+                          <th className="py-2 text-right">Trấu (/20)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {stats.millingOutput.byVariety.map((v) => (
+                          <tr key={v.variety} className="hover:bg-slate-50">
+                            <td className="py-2 pr-3 font-bold text-slate-900">{v.variety}</td>
+                            <td className="py-2 pr-3 text-right">{v.batchCount}</td>
+                            <td className="py-2 pr-3 text-right">{fmtTons(v.inputRawKg)}</td>
+                            <td className="py-2 pr-3 text-right">{fmtTons(v.totalDryMilledKg)}</td>
+                            <td className="py-2 pr-3 text-right font-bold text-emerald-700">{fmtTons(v.brownRiceKg)} ({v.sharePercent}%)</td>
+                            <td className="py-2 pr-3 text-right">{fmtTons(v.huskKg)}</td>
+                            <td className="py-2 pr-3 text-right font-bold text-teal-700">{v.dryRecoveryPer20Kg}</td>
+                            <td className="py-2 pr-3 text-right font-semibold text-blue-700">{v.rawRecoveryPer20Kg}</td>
+                            <td className="py-2 text-right">{v.huskPer20Kg}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Cảnh báo mẻ xay bất thường */}
+                  {stats.millingOutput.alerts.length > 0 && (
+                    <div className="rounded-2xl border border-rose-200 bg-white p-5 shadow-xs overflow-x-auto">
+                      <h3 className="text-sm font-black text-rose-800 mb-3">
+                        ⚠️ Cảnh Báo Mẻ Xay Thu Hồi Thấp / Lệch Cân ({stats.millingOutput.alerts.length} mẻ)
+                      </h3>
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                            <th className="py-2 pr-2">Máy</th>
+                            <th className="py-2 pr-2">Ngày Xay</th>
+                            <th className="py-2 pr-2">Mã Xay / Lô</th>
+                            <th className="py-2 pr-2">Loại Lúa</th>
+                            <th className="py-2 pr-2 text-right">LK Xay (Kg)</th>
+                            <th className="py-2 pr-2 text-right">Gạo Sầy (Kg)</th>
+                            <th className="py-2 pr-2 text-right">Thu Hồi (/20)</th>
+                            <th className="py-2">Cảnh Báo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {stats.millingOutput.alerts.slice(0, 40).map((a, idx) => (
+                            <tr key={`${a.millingCode}-${idx}`} className="hover:bg-rose-50/40">
+                              <td className="py-2 pr-2 font-bold">{a.machineLabel}</td>
+                              <td className="py-2 pr-2">{a.millingDate}</td>
+                              <td className="py-2 pr-2 font-mono">{a.millingCode} · {a.lotCode}</td>
+                              <td className="py-2 pr-2">{a.variety}</td>
+                              <td className="py-2 pr-2 text-right">{fmtNum(a.totalDryMilledKg)}</td>
+                              <td className="py-2 pr-2 text-right font-semibold">{fmtNum(a.brownRiceKg)}</td>
+                              <td className="py-2 pr-2 text-right font-bold text-rose-700">{a.dryRecoveryPer20Kg}</td>
+                              <td className="py-2 text-rose-700 font-medium">{a.alertReason}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+
               <MillingCharts milling={stats.milling} />
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase">Đã Xay / Tổng Lô</p>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">Lô Nhập Đã Có Ngày Xay</p>
                   <p className="mt-1 text-xl font-black text-emerald-700">
                     {stats.milling.milledLots} / {stats.milling.totalLots} lô
                   </p>
@@ -1004,6 +1296,177 @@ export default function RiceMonthlyStatsView() {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 8: END-TO-END PIPELINE & LOT TRACEABILITY */}
+          {activeTab === 'pipeline' && stats.pipeline && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="rounded-2xl border border-blue-200 bg-white p-4">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">Đầu Vào → Lúa Khô → Gạo Sầy</p>
+                  <p className="mt-1 text-lg font-black text-blue-700">
+                    {fmtTons(stats.pipeline.intakeTotalRawKg)}t → {fmtTons(stats.pipeline.brownRiceOutputKg)}t
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Hiệu suất LK→GS: <strong>{stats.pipeline.overallBrownRiceYieldPct}%</strong>
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-emerald-200 bg-white p-4">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">Gạo Sầy &amp; Trấu Đầu Ra</p>
+                  <p className="mt-1 text-lg font-black text-emerald-700">
+                    {fmtTons(stats.pipeline.brownRiceOutputKg)}t GS · {fmtTons(stats.pipeline.huskOutputKg)}t Trấu
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Đang chờ xay tại lức: {fmtTons(stats.pipeline.waitingMillDryKg)}t
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-indigo-200 bg-white p-4">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">Mẻ Khớp Chuỗi Mã Lô</p>
+                  <p className="mt-1 text-lg font-black text-indigo-700">
+                    {stats.pipeline.matchedBatchCount} mẻ khớp đầy đủ
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Đầu vào khớp: {fmtTons(stats.pipeline.matchedIntakeRawKg)}t → {fmtTons(stats.pipeline.matchedBrownRiceKg)}t GS
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-teal-200 bg-white p-4">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">Giá Thành Thực Tế / Kg Gạo Sầy</p>
+                  <p className="mt-1 text-lg font-black text-teal-700">
+                    {stats.pipeline.matchedBrownRiceCostPerKg > 0
+                      ? `${fmtNum(stats.pipeline.matchedBrownRiceCostPerKg)} đ/kg`
+                      : stats.millingOutput?.estimatedBrownRiceUnitCostPerKg
+                        ? `~${fmtNum(stats.millingOutput.estimatedBrownRiceUnitCostPerKg)} đ/kg`
+                        : '—'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Tính trên chi phí mua + cước + sấy đến gạo sầy
+                  </p>
+                </div>
+              </div>
+
+              <PipelineFunnelChart pipeline={stats.pipeline} />
+
+              {/* Bảng đối chiếu KCS dự kiến vs Thu hồi Gạo Sầy Thực Tế */}
+              {stats.millingOutput && stats.millingOutput.kcsVsActual.length > 0 && (
+                <div className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-xs overflow-x-auto">
+                  <h3 className="text-sm font-black text-indigo-900 mb-3">
+                    Đối Chiếu KCS Dự Kiến Lúc Mua Vào vs Thu Hồi Gạo Sầy Thực Tế (Khớp Theo Mã Lô)
+                  </h3>
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                        <th className="py-2 pr-3">Loại Lúa</th>
+                        <th className="py-2 pr-3 text-right">Số Mẻ Khớp</th>
+                        <th className="py-2 pr-3 text-right">Gạo Sầy Thực Tế (T)</th>
+                        <th className="py-2 pr-3 text-right">KCS Dự Kiến (/20)</th>
+                        <th className="py-2 pr-3 text-right">Thực Tế ĐV (/20)</th>
+                        <th className="py-2 pr-3 text-right">Thực Tế LK (/20)</th>
+                        <th className="py-2 text-right">Chênh Lệch (Thực ĐV - KCS)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {stats.millingOutput.kcsVsActual.map((k) => (
+                        <tr key={k.variety} className="hover:bg-slate-50">
+                          <td className="py-2 pr-3 font-bold text-slate-900">{k.variety}</td>
+                          <td className="py-2 pr-3 text-right">{k.matchedLots}</td>
+                          <td className="py-2 pr-3 text-right font-bold text-emerald-700">{fmtTons(k.actualBrownRiceKg)}</td>
+                          <td className="py-2 pr-3 text-right font-semibold">{k.avgKcsPredictedPer20Kg}</td>
+                          <td className="py-2 pr-3 text-right font-bold text-blue-700">{k.actualRawRecoveryPer20Kg}</td>
+                          <td className="py-2 pr-3 text-right font-bold text-teal-700">{k.actualDryRecoveryPer20Kg}</td>
+                          <td className={`py-2 text-right font-black ${k.variancePer20Kg >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {k.variancePer20Kg > 0 ? `+${k.variancePer20Kg}` : k.variancePer20Kg}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Bảng Truy Xuất Từng Mã Lô */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3 overflow-x-auto">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-black text-slate-900">
+                    Truy Xuất Từng Mã Lô Xuyên Suốt 5 File ({filteredLotTraceability.length} lô)
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['all', 'Đã ra gạo sầy', 'Chờ xay tại lức', 'Chưa đưa vào lức xay'] as TraceStatusFilter[]).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setTraceFilter(st)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                          traceFilter === st
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {st === 'all' ? 'Tất cả' : st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                      <th className="py-2 pr-2">Mã Lô</th>
+                      <th className="py-2 pr-2">Nguồn / Ngày</th>
+                      <th className="py-2 pr-2">NCC / Loại Lúa</th>
+                      <th className="py-2 pr-2 text-right">Đầu Vào (Kg)</th>
+                      <th className="py-2 pr-2 text-right">Sau Sấy (Kg)</th>
+                      <th className="py-2 pr-2">Máy &amp; Ngày Xay</th>
+                      <th className="py-2 pr-2 text-right">Gạo Sầy (Kg)</th>
+                      <th className="py-2 pr-2 text-right">Thu Hồi (/20)</th>
+                      <th className="py-2 pr-2 text-right">Giá Thành GS</th>
+                      <th className="py-2">Bồn / Trạng Thái</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredLotTraceability.slice(0, 120).map((lot, idx) => (
+                      <tr key={`${lot.lotCode}-${idx}`} className="hover:bg-slate-50">
+                        <td className="py-2 pr-2 font-mono font-bold text-slate-900">{lot.lotCode}</td>
+                        <td className="py-2 pr-2">
+                          <span className="font-semibold">{lot.source}</span>
+                          <div className="text-[10px] text-slate-400">{lot.intakeDate}</div>
+                        </td>
+                        <td className="py-2 pr-2">
+                          <div className="font-semibold text-slate-800">{lot.supplier}</div>
+                          <div className="text-[10px] text-slate-500">{lot.variety} · {lot.dryingFacility}</div>
+                        </td>
+                        <td className="py-2 pr-2 text-right">{fmtNum(lot.intakeRawKg)}</td>
+                        <td className="py-2 pr-2 text-right">{fmtNum(lot.afterDryingKg)}</td>
+                        <td className="py-2 pr-2">
+                          <div className="font-bold text-slate-800">{lot.millingMachine}</div>
+                          <div className="text-[10px] text-slate-500">{lot.millingDate}</div>
+                        </td>
+                        <td className="py-2 pr-2 text-right font-black text-emerald-700">
+                          {lot.brownRiceKg > 0 ? fmtNum(lot.brownRiceKg) : '—'}
+                        </td>
+                        <td className="py-2 pr-2 text-right font-bold text-teal-700">
+                          {lot.dryRecoveryPer20Kg > 0 ? `${lot.dryRecoveryPer20Kg} LK` : '—'}
+                        </td>
+                        <td className="py-2 pr-2 text-right font-semibold text-indigo-700">
+                          {lot.brownRiceCostPerKg > 0 ? `${fmtNum(lot.brownRiceCostPerKg)} đ` : '—'}
+                        </td>
+                        <td className="py-2">
+                          <span
+                            className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              lot.status === 'Đã ra gạo sầy'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : lot.status === 'Chờ xay tại lức'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {lot.riceSilo !== '-' ? `Bồn ${lot.riceSilo} · ` : ''}{lot.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

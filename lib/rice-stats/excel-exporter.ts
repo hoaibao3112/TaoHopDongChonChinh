@@ -541,6 +541,129 @@ export async function buildRiceStatsExcelBuffer(
     });
   }
 
+  // ============================================================================
+  // SHEET 8 (NẾU CÓ FILE LỨC XAY): HIỆU SUẤT LỨC XAY & SẢN LƯỢNG GẠO SẦY / TRẤU
+  // ============================================================================
+  if (stats.millingOutput) {
+    const mo = stats.millingOutput;
+    const ws8 = wb.addWorksheet('5b. Luc Xay & Gao Say');
+    setupSheetPrint(ws8, 'FF059669');
+    ws8.columns = [
+      { width: 22 }, { width: 12 }, { width: 16 }, { width: 16 }, { width: 16 },
+      { width: 16 }, { width: 16 }, { width: 14 }, { width: 14 }, { width: 14 },
+    ];
+    addBanner(
+      ws8,
+      10,
+      `THỐNG KÊ LỨC XAY & SẢN LƯỢNG GẠO SẦY / TRẤU — ${periodLabel}`,
+      `Tổng hợp từ Lức 1, Lức 2 & Lức NSX • Giá thành BQ gạo sầy: ${mo.estimatedBrownRiceUnitCostPerKg.toLocaleString('vi-VN')} đ/kg • ${exportTime}`,
+      'FF047857'
+    );
+
+    addSectionHeading(ws8, 5, 10, 'I. HIỆU SUẤT THEO TỪNG MÁY LỨC (LỨC 1 / LỨC 2 / LỨC NSX)', 'FF047857');
+    const mHead = ws8.getRow(6);
+    mHead.values = [
+      'MÁY LỨC', 'SỐ MẺ', 'ĐẦU VÀO (KG)', 'LÚA KHÔ XAY (KG)', 'GẠO SẦY (KG)',
+      'TRẤU THU (KG)', 'CHỜ XAY (KG)', 'THU HỒI LK (/20)', 'THU HỒI ĐV (/20)', '% GẠO SẦY',
+    ];
+    styleTableHeader(mHead, 10, 'FF047857');
+
+    mo.byMachine.forEach((m, idx) => {
+      const r = ws8.getRow(7 + idx);
+      r.values = [
+        m.machineLabel, m.batchCount, m.inputRawKg, m.totalDryMilledKg, m.brownRiceKg,
+        m.huskKg, m.waitingDryKg, m.dryRecoveryPer20Kg, m.rawRecoveryPer20Kg, m.brownRiceRatePct,
+      ];
+      styleDataRow(r, 10, idx % 2 === 1, { numCols: [2, 3, 4, 5, 6, 7, 8, 9], pctCols: [10], boldCols: [1, 5, 8] });
+    });
+
+    const vStart = 8 + mo.byMachine.length;
+    addSectionHeading(ws8, vStart, 10, 'II. SẢN LƯỢNG GẠO SẦY & THU HỒI THEO GIỐNG LÚA', 'FF0F766E');
+    const vHead = ws8.getRow(vStart + 1);
+    vHead.values = [
+      'LOẠI LÚA', 'SỐ MẺ', 'ĐẦU VÀO (KG)', 'LÚA KHÔ XAY (KG)', 'GẠO SẦY (KG)',
+      'TRẤU THU (KG)', 'THU HỒI LK (/20)', 'THU HỒI ĐV (/20)', 'TRẤU (/20)', '% TỶ TRỌNG',
+    ];
+    styleTableHeader(vHead, 10, 'FF0F766E');
+
+    mo.byVariety.forEach((v, idx) => {
+      const r = ws8.getRow(vStart + 2 + idx);
+      r.values = [
+        v.variety, v.batchCount, v.inputRawKg, v.totalDryMilledKg, v.brownRiceKg,
+        v.huskKg, v.dryRecoveryPer20Kg, v.rawRecoveryPer20Kg, v.huskPer20Kg, v.sharePercent,
+      ];
+      styleDataRow(r, 10, idx % 2 === 1, { numCols: [2, 3, 4, 5, 6, 7, 8, 9], pctCols: [10], boldCols: [1, 5] });
+    });
+
+    const chartRow8 = vStart + 3 + mo.byVariety.length;
+    if (charts.millingOutput) {
+      embedChartImage(wb, ws8, charts.millingOutput, 0, chartRow8, 600, 290);
+    }
+
+    const dStart = chartRow8 + 16;
+    addSectionHeading(ws8, dStart, 10, 'III. HIỆU SUẤT THU HỒI GẠO SẦY THEO ĐIỂM SẤY', 'FF0284C7');
+    const dHead = ws8.getRow(dStart + 1);
+    dHead.values = [
+      'ĐIỂM SẤY', 'SỐ MẺ', 'ĐẦU VÀO (KG)', 'LÚA KHÔ XAY (KG)', 'GẠO SẦY (KG)',
+      'TRẤU THU (KG)', '% HAO HỤT SẤY', 'THU HỒI LK (/20)', 'THU HỒI ĐV (/20)',
+    ];
+    styleTableHeader(dHead, 9, 'FF0284C7');
+
+    mo.byDryingPoint.forEach((d, idx) => {
+      const r = ws8.getRow(dStart + 2 + idx);
+      r.values = [
+        d.dryingPoint, d.batchCount, d.inputRawKg, d.totalDryMilledKg, d.brownRiceKg,
+        d.huskKg, d.dryingLossPct, d.dryRecoveryPer20Kg, d.rawRecoveryPer20Kg,
+      ];
+      styleDataRow(r, 9, idx % 2 === 1, { numCols: [2, 3, 4, 5, 6, 8, 9], pctCols: [7], boldCols: [1, 5] });
+    });
+  }
+
+  // ============================================================================
+  // SHEET 9 (NẾU CÓ PIPELINE / TRUY XUẤT MÃ LÔ): CHUỖI QUY TRÌNH & TRUY XUẤT MÃ LÔ
+  // ============================================================================
+  if (stats.pipeline && stats.lotTraceability) {
+    const p = stats.pipeline;
+    const ws9 = wb.addWorksheet('8. Quy Trinh & Ma Lo');
+    setupSheetPrint(ws9, 'FF1D4ED8');
+    ws9.columns = [
+      { width: 16 }, { width: 12 }, { width: 13 }, { width: 22 }, { width: 12 },
+      { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 14 },
+      { width: 14 }, { width: 16 }, { width: 18 },
+    ];
+    addBanner(
+      ws9,
+      13,
+      `CHUỖI QUY TRÌNH TRỌN VÒNG ĐẾN GẠO SẦY & TRUY XUẤT MÃ LÔ — ${periodLabel}`,
+      `Khớp ${p.matchedBatchCount} mẻ theo Mã Lô • Giá thành gạo sầy khớp lô: ${p.matchedBrownRiceCostPerKg.toLocaleString('vi-VN')} đ/kg • ${exportTime}`,
+      'FF1E40AF'
+    );
+
+    if (charts.pipeline) {
+      embedChartImage(wb, ws9, charts.pipeline, 0, 4.5, 620, 300);
+    }
+
+    const traceStart = 21;
+    addSectionHeading(ws9, traceStart, 13, `TRUY XUẤT TỪNG MÃ LÔ XUYÊN SUỐT QUY TRÌNH (${stats.lotTraceability.length} LÔ)`, 'FF1E40AF');
+    const tHead = ws9.getRow(traceStart + 1);
+    tHead.values = [
+      'MÃ LÔ', 'NGUỒN', 'NGÀY NHẬP', 'NHÀ CUNG CẤP', 'LOẠI LÚA',
+      'ĐẦU VÀO (KG)', 'SAU SẤY (KG)', 'MÁY LỨC', 'NGÀY XAY',
+      'GẠO SẦY (KG)', 'THU HỒI LK (/20)', 'GIÁ THÀNH GS (Đ/KG)', 'TRẠNG THÁI',
+    ];
+    styleTableHeader(tHead, 13, 'FF1E40AF');
+
+    stats.lotTraceability.forEach((lot, idx) => {
+      const r = ws9.getRow(traceStart + 2 + idx);
+      r.values = [
+        lot.lotCode, lot.source, lot.intakeDate, lot.supplier, lot.variety,
+        lot.intakeRawKg, lot.afterDryingKg, lot.millingMachine, lot.millingDate,
+        lot.brownRiceKg, lot.dryRecoveryPer20Kg, lot.brownRiceCostPerKg, lot.status,
+      ];
+      styleDataRow(r, 13, idx % 2 === 1, { numCols: [6, 7, 10, 11, 12], boldCols: [1, 10, 13] });
+    });
+  }
+
   const outBuf = await wb.xlsx.writeBuffer();
   return Buffer.from(outBuf);
 }

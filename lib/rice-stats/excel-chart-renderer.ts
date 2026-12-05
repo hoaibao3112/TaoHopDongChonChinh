@@ -16,6 +16,8 @@ export interface RenderedStatsCharts {
   milling: Buffer;
   financial: Buffer;
   contract?: Buffer;
+  millingOutput?: Buffer;
+  pipeline?: Buffer;
 }
 
 export async function renderAllChartsServerFallback(
