@@ -5,11 +5,15 @@ export type QueryDateMode =
   | 'all'
   | 'today'
   | 'yesterday'
+  | 'this_week'
+  | 'this_month'
   | 'latest_in_file'
   | 'exact_date'
   | 'month'
   | 'last_n_days'
   | 'date_range';
+
+export type RiceQueryIntentType = 'filter' | 'availability';
 
 export type FreshDryingFilter =
   | 'all'
@@ -118,6 +122,7 @@ export interface RiceFilterPlan {
   missingPriceOnly: boolean;
   minWeightKg?: number | null;
   sortBy: QuerySortMode;
+  intentType?: RiceQueryIntentType;
 }
 
 export interface RiceFilterTotals {
@@ -141,9 +146,33 @@ export interface AppliedFilterChip {
   label: string;
 }
 
+export interface RiceAvailabilityBreakdownItem {
+  name: string;
+  count: number;
+  kg: number;
+  tons: number;
+}
+
+export interface RiceAvailabilitySummary {
+  isAvailabilityCheck: boolean;
+  hasStock: boolean;
+  totalKg: number;
+  totalTons: number;
+  freshTons: number;
+  dryTons: number;
+  byVariety: RiceAvailabilityBreakdownItem[];
+  lastMatchingDate: {
+    date: string;
+    count: number;
+    totalKg: number;
+    totalTons: number;
+  } | null;
+}
+
 export interface RiceFilterExecutionResult {
   rows: RiceQueryRow[];
   totals: RiceFilterTotals;
   appliedChips: AppliedFilterChip[];
   fallbackLatestDateHint?: string | null;
+  availabilitySummary: RiceAvailabilitySummary;
 }

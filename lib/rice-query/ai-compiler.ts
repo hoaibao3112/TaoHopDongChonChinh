@@ -95,14 +95,17 @@ QUY TẮC ÁNH XẠ NGHIỆP VỤ QUAN TRỌNG:
    - "advance_only": "tạm ứng"
    - "all": không lọc thanh toán.
 5. "dateMode":
-   - "today" ("hôm nay"), "yesterday" ("hôm qua"), "latest_in_file" ("mới nhất", "ngày gần nhất"),
+   - "today" ("hôm nay"), "yesterday" ("hôm qua"), "this_week" ("tuần này"), "this_month" ("tháng này"), "latest_in_file" ("mới nhất", "ngày gần nhất"),
    - "exact_date" (kèm dateValue "DD/MM/YYYY", mặc định năm ${input.todayDmy.slice(-4)}),
    - "month" (kèm monthValue "MM/YYYY"),
    - "last_n_days" (kèm lastNDays số nguyên),
    - "date_range" (kèm dateValue và dateEndValue "DD/MM/YYYY"),
    - "all" nếu không giới hạn ngày.
-6. Các trường lọc văn bản khác (để null nếu không có):
-   - supplierQuery, buyerQuery, varietyQuery (vd "OM18", "ĐT8", "5451", "NẾP", "ST25"), vehicleQuery, lotCodeQuery, contractNoQuery, facilityQuery, teamQuery, textQuery.
+6. "intentType":
+   - "availability" nếu người dùng hỏi kiểu kiểm tra có hàng về hay không & tổng bao nhiêu tấn (vd: "OM18 hôm nay có về không, bao nhiêu tấn?", "tuần này Nếp có về không?", "ST25 có về chưa?"). Chú ý: các câu hỏi dạng này KHÔNG đặt dryStatus="not_weighed_warehouse" trừ khi họ nói rõ "chưa về/đang về".
+   - "filter" cho các yêu cầu lọc danh sách khác.
+7. Các trường lọc văn bản khác (để null nếu không có):
+   - supplierQuery, buyerQuery, varietyQuery (vd "OM18", "ĐT8", "5451", "NẾP", "ST25", "ST24", "JASMINE", "RVT", "JAPONICA"), vehicleQuery, lotCodeQuery, contractNoQuery, facilityQuery, teamQuery, textQuery.
    - missingPriceOnly (boolean): true nếu hỏi "chưa có giá" / "thiếu giá".
    - minWeightKg (number|null), sortBy ("date_desc" | "date_asc" | "weight_desc" | "amount_desc" | "supplier_asc").
 

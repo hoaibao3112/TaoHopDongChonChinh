@@ -42,9 +42,25 @@ describe('rice-smart-filter parser & engine', () => {
     expect(q4.varietyQuery).toBe('ĐT8');
     expect(q4.facilityQuery).toBe('CƠ SỞ I');
     expect(q4.missingPriceOnly).toBe(true);
+
+    const q5 = parseRiceQueryRuleBased('Hôm nay OM18 có về không bao nhiêu tấn', {
+      todayDmy: '05/12/2026',
+    });
+    expect(q5.dataset).toBe('both');
+    expect(q5.dateMode).toBe('today');
+    expect(q5.varietyQuery).toBe('OM18');
+    expect(q5.dryStatus).toBe('all');
+    expect(q5.intentType).toBe('availability');
+
+    const q6 = parseRiceQueryRuleBased('Tuần này lúa Nếp có về không mấy tấn', {
+      todayDmy: '05/12/2026',
+    });
+    expect(q6.dateMode).toBe('this_week');
+    expect(q6.varietyQuery).toBe('NẾP');
+    expect(q6.intentType).toBe('availability');
   });
 
-  it('doc va loc chinh xac tren 2 file Excel thuc te cua Chon Chinh + xuat file Excel co SUM', async () => {
+  it('doc va loc chinh xac tren 2 file Excel thuc te cua Chon Chinh + kiem tra co ve / so tan + xuat Excel', async () => {
     expect(fs.existsSync(FRESH_FILE)).toBe(true);
     expect(fs.existsSync(DRY_FILE)).toBe(true);
 
@@ -110,5 +126,34 @@ describe('rice-smart-filter parser & engine', () => {
       formula: expect.stringContaining('SUM(J4:J'),
     });
     expect(outWs?.actualRowCount).toBe(3 + res24.rows.length);
+
+    // 5. Hỏi loại lúa OM18 ngày 24/11/2026 có về không bao nhiêu tấn
+    const om18Plan = parseRiceQueryRuleBased('24/11/2026 OM18 có về không bao nhiêu tấn', {
+      todayDmy: '05/12/2026',
+    });
+    const om18Res = executeRiceFilterPlan(
+      freshParsed.rows,
+      dryParsed.rows,
+      om18Plan,
+      '05/12/2026'
+    );
+    expect(om18Res.availabilitySummary.isAvailabilityCheck).toBe(true);
+    expect(om18Res.availabilitySummary.hasStock).toBe(true);
+    expect(om18Res.availabilitySummary.totalKg).toBeGreaterThan(200000);
+    expect(om18Res.availabilitySummary.totalTons).toBeGreaterThan(200);
+
+    // 6. Hỏi ST25 hôm nay (không có ngày 05/12) -> tự gợi ý ngày gần nhất có ST25 về
+    const st25TodayPlan = parseRiceQueryRuleBased('Hôm nay ST25 có về không bao nhiêu tấn', {
+      todayDmy: '05/12/2026',
+    });
+    const st25Res = executeRiceFilterPlan(
+      freshParsed.rows,
+      dryParsed.rows,
+      st25TodayPlan,
+      '05/12/2026'
+    );
+    expect(st25Res.availabilitySummary.hasStock).toBe(false);
+    expect(st25Res.availabilitySummary.lastMatchingDate).not.toBeNull();
+    expect(st25Res.availabilitySummary.lastMatchingDate?.totalTons).toBeGreaterThan(0);
   });
 });

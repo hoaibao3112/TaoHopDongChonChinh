@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { normalizeAsciiHeader, parseExcelDateInfo } from '@/lib/rice-stats/excel-utils';
 import {
   AppliedFilterChip,
+  RiceAvailabilitySummary,
   RiceDatasetScope,
   RiceFilterExecutionResult,
   RiceFilterPlan,
@@ -16,6 +17,8 @@ export const RiceFilterPlanSchema = z.object({
       'all',
       'today',
       'yesterday',
+      'this_week',
+      'this_month',
       'latest_in_file',
       'exact_date',
       'month',
@@ -64,6 +67,7 @@ export const RiceFilterPlanSchema = z.object({
   sortBy: z
     .enum(['date_desc', 'date_asc', 'weight_desc', 'amount_desc', 'supplier_asc'])
     .default('date_desc'),
+  intentType: z.enum(['filter', 'availability']).optional().default('filter'),
 });
 
 export const DEFAULT_RICE_FILTER_PLAN: RiceFilterPlan = {
@@ -88,6 +92,7 @@ export const DEFAULT_RICE_FILTER_PLAN: RiceFilterPlan = {
   missingPriceOnly: false,
   minWeightKg: null,
   sortBy: 'date_desc',
+  intentType: 'filter',
 };
 
 function toAsciiUpper(val: string | null | undefined): string {
@@ -175,11 +180,29 @@ export function parseRiceQueryRuleBased(
   if (mentionsFresh && !mentionsDry) plan.dataset = 'fresh';
   else if (mentionsDry && !mentionsFresh) plan.dataset = 'dry';
 
+  // Nhận diện ý định hỏi "có về không / bao nhiêu tấn / mấy xe..."
+  if (
+    q.includes('CO VE KHONG') ||
+    q.includes('CO VE CHUA') ||
+    q.includes('VE KHONG') ||
+    q.includes('BAO NHIEU TAN') ||
+    q.includes('MAY TAN') ||
+    q.includes('BAO NHIEU KG') ||
+    q.includes('BAO NHIEU KY') ||
+    q.includes('VE BAO NHIEU')
+  ) {
+    plan.intentType = 'availability';
+  }
+
   // Ngày cân
   if (q.includes('HOM NAY') || q.includes('NGAY NAY')) {
     plan.dateMode = 'today';
   } else if (q.includes('HOM QUA')) {
     plan.dateMode = 'yesterday';
+  } else if (q.includes('TUAN NAY')) {
+    plan.dateMode = 'this_week';
+  } else if (q.includes('THANG NAY')) {
+    plan.dateMode = 'this_month';
   } else if (q.includes('MOI NHAT') || q.includes('GAN NHAT')) {
     plan.dateMode = 'latest_in_file';
   } else {
@@ -276,6 +299,10 @@ export function parseRiceQueryRuleBased(
   else if (q.includes('STCPC')) plan.varietyQuery = 'STCPC';
   else if (q.includes('NEP')) plan.varietyQuery = 'NẾP';
   else if (q.includes('504')) plan.varietyQuery = '504';
+  else if (q.includes('JASMINE')) plan.varietyQuery = 'JASMINE';
+  else if (q.includes('JAPONICA') || q.includes('DS1')) plan.varietyQuery = 'JAPONICA';
+  else if (q.includes('RVT')) plan.varietyQuery = 'RVT';
+  else if (q.includes('CA NGAY')) plan.varietyQuery = 'CÀ NGAY';
 
   // Cơ sở sấy
   if (q.includes('CO SO I') || q.includes('CO SO 1') || q.includes('CS1')) plan.facilityQuery = 'CƠ SỞ I';
@@ -359,6 +386,38 @@ function resolveTargetDateBounds(
       maxTs: null,
       resolvedLabel: `Hôm qua (${yest})`,
     };
+  }
+
+  if (plan.dateMode === 'this_week') {
+    const todayTs = parseDmyTs(todayDmy);
+    if (todayTs !== null) {
+      const d = new Date(todayTs);
+      const dayOfWeek = d.getUTCDay(); // 0=CN, 1=T2..6=T7
+      const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+      const mondayTs = todayTs + diffToMonday * 86400 * 1000;
+      const sundayTs = mondayTs + 6 * 86400 * 1000;
+      return {
+        exactTs: null,
+        monthKey: null,
+        minTs: mondayTs,
+        maxTs: sundayTs,
+        resolvedLabel: 'Tuần này',
+      };
+    }
+  }
+
+  if (plan.dateMode === 'this_month') {
+    const mParts = todayDmy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (mParts) {
+      const monthKey = `${mParts[2]}/${mParts[3]}`;
+      return {
+        exactTs: null,
+        monthKey,
+        minTs: null,
+        maxTs: null,
+        resolvedLabel: `Tháng ${monthKey}`,
+      };
+    }
   }
 
   if (plan.dateMode === 'latest_in_file') {
@@ -465,6 +524,125 @@ function buildTotals(rows: RiceQueryRow[]): RiceFilterTotals {
   );
 }
 
+function passesNonDateFilters(row: RiceQueryRow, plan: RiceFilterPlan): boolean {
+  if (row.source === 'fresh') {
+    if (plan.dryingStatus === 'not_weighed_drying' && !row.isNotWeighedDrying) return false;
+    if (plan.dryingStatus === 'waiting_intake' && !row.isWaitingIntakeDrying) return false;
+    if (plan.dryingStatus === 'weighed_drying' && row.canThucTeKg <= 0) return false;
+    if (plan.dryingStatus === 'no_dry_output' && row.luaKhoSauSayKg > 0) return false;
+    if (plan.dryingStatus === 'unmilled' && row.isMilled) return false;
+    if (plan.dryingStatus === 'milled' && !row.isMilled) return false;
+  } else {
+    if (plan.dryStatus === 'not_arrived_or_waiting_tt' && !(row.isPtNotArrived || row.isWaitingNsx)) {
+      return false;
+    }
+    if (plan.dryStatus === 'waiting_nsx' && !row.isWaitingNsx) return false;
+    if (plan.dryStatus === 'not_weighed_warehouse' && !row.isNotWeighedWarehouse) return false;
+    if (plan.dryStatus === 'weighed_warehouse' && row.canThucTeKg <= 0) return false;
+    if (plan.dryStatus === 'unmilled' && row.isMilled) return false;
+    if (plan.dryStatus === 'milled' && !row.isMilled) return false;
+  }
+
+  if (plan.paymentStatus === 'unpaid' && !row.isUnpaid) return false;
+  if (plan.paymentStatus === 'paid' && row.isUnpaid) return false;
+  if (plan.paymentStatus === 'advance_only' && row.tamUng <= 0) return false;
+
+  if (plan.supplierQuery && !matchesFuzzyField(row.nhaCungCap, plan.supplierQuery)) return false;
+  if (plan.buyerQuery && !matchesFuzzyField(row.nhanVienThuMua, plan.buyerQuery)) return false;
+  if (plan.varietyQuery && !matchesVariety(row, plan.varietyQuery)) return false;
+  if (
+    plan.vehicleQuery &&
+    !matchesFuzzyField(row.phuongTien.replace(/-/g, ' '), plan.vehicleQuery.replace(/-/g, ' '))
+  ) {
+    return false;
+  }
+  if (plan.lotCodeQuery && !matchesFuzzyField(row.maLo, plan.lotCodeQuery)) return false;
+  if (plan.contractNoQuery && !matchesFuzzyField(row.soHd, plan.contractNoQuery)) return false;
+  if (plan.facilityQuery && !matchesFuzzyField(row.noiNhapHoacKho, plan.facilityQuery)) return false;
+  if (plan.teamQuery && !matchesFuzzyField(row.doiNhapCty, plan.teamQuery)) return false;
+  if (plan.missingPriceOnly && row.donGia > 0) return false;
+  if (plan.minWeightKg != null && row.soLuongKg < plan.minWeightKg) return false;
+
+  if (plan.textQuery) {
+    const combined = [
+      row.soHd,
+      row.ngayCan,
+      row.nhanVienThuMua,
+      row.nhaCungCap,
+      row.phuongTien,
+      row.loaiLua,
+      row.maLo,
+      row.nganHang,
+      row.noiNhapHoacKho,
+      row.trangThai,
+      row.diaDiemCan,
+      row.doiNhapCty,
+      row.ghiChu,
+    ].join(' ');
+    if (!matchesFuzzyField(combined, plan.textQuery)) return false;
+  }
+
+  return true;
+}
+
+function buildAvailabilitySummary(
+  matchedRows: RiceQueryRow[],
+  nonDateMatchedPool: RiceQueryRow[],
+  plan: RiceFilterPlan
+): RiceAvailabilitySummary {
+  const varietyMap = new Map<string, { count: number; kg: number }>();
+  let totalKg = 0;
+  let freshKg = 0;
+  let dryKg = 0;
+
+  for (const r of matchedRows) {
+    totalKg += r.soLuongKg;
+    if (r.source === 'fresh') freshKg += r.soLuongKg;
+    else dryKg += r.soLuongKg;
+
+    const vName = r.loaiLuaChuan || r.loaiLua || 'KHÁC';
+    const prev = varietyMap.get(vName) ?? { count: 0, kg: 0 };
+    prev.count += 1;
+    prev.kg += r.soLuongKg;
+    varietyMap.set(vName, prev);
+  }
+
+  const byVariety = Array.from(varietyMap.entries())
+    .map(([name, info]) => ({
+      name,
+      count: info.count,
+      kg: info.kg,
+      tons: Number((info.kg / 1000).toFixed(2)),
+    }))
+    .sort((a, b) => b.kg - a.kg);
+
+  let lastMatchingDate: RiceAvailabilitySummary['lastMatchingDate'] = null;
+  if (matchedRows.length === 0 && plan.dateMode !== 'all' && nonDateMatchedPool.length > 0) {
+    const maxTs = nonDateMatchedPool.reduce((m, r) => (r.dateTs > m ? r.dateTs : m), 0);
+    const onLastDay = nonDateMatchedPool.filter((r) => r.dateTs === maxTs);
+    if (onLastDay.length > 0) {
+      const dayKg = onLastDay.reduce((s, r) => s + r.soLuongKg, 0);
+      lastMatchingDate = {
+        date: onLastDay[0].ngayCan,
+        count: onLastDay.length,
+        totalKg: dayKg,
+        totalTons: Number((dayKg / 1000).toFixed(2)),
+      };
+    }
+  }
+
+  return {
+    isAvailabilityCheck: plan.intentType === 'availability',
+    hasStock: matchedRows.length > 0,
+    totalKg,
+    totalTons: Number((totalKg / 1000).toFixed(2)),
+    freshTons: Number((freshKg / 1000).toFixed(2)),
+    dryTons: Number((dryKg / 1000).toFixed(2)),
+    byVariety,
+    lastMatchingDate,
+  };
+}
+
 /**
  * Thực thi kế hoạch lọc RiceFilterPlan trực tiếp trên toàn bộ dòng Excel đã đọc (100% chính xác số liệu).
  */
@@ -483,66 +661,13 @@ export function executeRiceFilterPlan(
 
   const dateBounds = resolveTargetDateBounds(pool, plan, todayDmy);
 
-  const filtered = pool.filter((row) => {
+  const nonDateMatchedPool = pool.filter((row) => passesNonDateFilters(row, plan));
+
+  const filtered = nonDateMatchedPool.filter((row) => {
     if (dateBounds.exactTs !== null && row.dateTs !== dateBounds.exactTs) return false;
     if (dateBounds.monthKey !== null && row.monthKey !== dateBounds.monthKey) return false;
     if (dateBounds.minTs !== null && row.dateTs < dateBounds.minTs) return false;
     if (dateBounds.maxTs !== null && row.dateTs > dateBounds.maxTs) return false;
-
-    if (row.source === 'fresh') {
-      if (plan.dryingStatus === 'not_weighed_drying' && !row.isNotWeighedDrying) return false;
-      if (plan.dryingStatus === 'waiting_intake' && !row.isWaitingIntakeDrying) return false;
-      if (plan.dryingStatus === 'weighed_drying' && row.canThucTeKg <= 0) return false;
-      if (plan.dryingStatus === 'no_dry_output' && row.luaKhoSauSayKg > 0) return false;
-      if (plan.dryingStatus === 'unmilled' && row.isMilled) return false;
-      if (plan.dryingStatus === 'milled' && !row.isMilled) return false;
-    } else {
-      if (plan.dryStatus === 'not_arrived_or_waiting_tt' && !(row.isPtNotArrived || row.isWaitingNsx)) {
-        return false;
-      }
-      if (plan.dryStatus === 'waiting_nsx' && !row.isWaitingNsx) return false;
-      if (plan.dryStatus === 'not_weighed_warehouse' && !row.isNotWeighedWarehouse) return false;
-      if (plan.dryStatus === 'weighed_warehouse' && row.canThucTeKg <= 0) return false;
-      if (plan.dryStatus === 'unmilled' && row.isMilled) return false;
-      if (plan.dryStatus === 'milled' && !row.isMilled) return false;
-    }
-
-    if (plan.paymentStatus === 'unpaid' && !row.isUnpaid) return false;
-    if (plan.paymentStatus === 'paid' && row.isUnpaid) return false;
-    if (plan.paymentStatus === 'advance_only' && row.tamUng <= 0) return false;
-
-    if (plan.supplierQuery && !matchesFuzzyField(row.nhaCungCap, plan.supplierQuery)) return false;
-    if (plan.buyerQuery && !matchesFuzzyField(row.nhanVienThuMua, plan.buyerQuery)) return false;
-    if (plan.varietyQuery && !matchesVariety(row, plan.varietyQuery)) return false;
-    if (plan.vehicleQuery && !matchesFuzzyField(row.phuongTien.replace(/-/g, ' '), plan.vehicleQuery.replace(/-/g, ' '))) {
-      return false;
-    }
-    if (plan.lotCodeQuery && !matchesFuzzyField(row.maLo, plan.lotCodeQuery)) return false;
-    if (plan.contractNoQuery && !matchesFuzzyField(row.soHd, plan.contractNoQuery)) return false;
-    if (plan.facilityQuery && !matchesFuzzyField(row.noiNhapHoacKho, plan.facilityQuery)) return false;
-    if (plan.teamQuery && !matchesFuzzyField(row.doiNhapCty, plan.teamQuery)) return false;
-    if (plan.missingPriceOnly && row.donGia > 0) return false;
-    if (plan.minWeightKg != null && row.soLuongKg < plan.minWeightKg) return false;
-
-    if (plan.textQuery) {
-      const combined = [
-        row.soHd,
-        row.ngayCan,
-        row.nhanVienThuMua,
-        row.nhaCungCap,
-        row.phuongTien,
-        row.loaiLua,
-        row.maLo,
-        row.nganHang,
-        row.noiNhapHoacKho,
-        row.trangThai,
-        row.diaDiemCan,
-        row.doiNhapCty,
-        row.ghiChu,
-      ].join(' ');
-      if (!matchesFuzzyField(combined, plan.textQuery)) return false;
-    }
-
     return true;
   });
 
@@ -623,10 +748,13 @@ export function executeRiceFilterPlan(
     }
   }
 
+  const availabilitySummary = buildAvailabilitySummary(sorted, nonDateMatchedPool, plan);
+
   return {
     rows: sorted,
     totals: buildTotals(sorted),
     appliedChips,
     fallbackLatestDateHint,
+    availabilitySummary,
   };
 }

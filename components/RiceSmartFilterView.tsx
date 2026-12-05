@@ -44,6 +44,16 @@ interface QuickPromptPreset {
 
 const QUICK_PRESETS: readonly QuickPromptPreset[] = [
   {
+    label: 'OM18 hôm nay có về không, mấy tấn?',
+    query: 'OM18 hôm nay có về không bao nhiêu tấn',
+    preferredDataset: 'both',
+  },
+  {
+    label: 'Tuần này Nếp có về không, bao nhiêu tấn?',
+    query: 'Tuần này lúa Nếp có về không bao nhiêu tấn',
+    preferredDataset: 'both',
+  },
+  {
     label: 'Lúa tươi hôm nay chưa cân nhập sấy',
     query: 'Lúa tươi hôm nay mã nào chưa được cân nhập sấy',
     preferredDataset: 'fresh',
@@ -567,7 +577,7 @@ export default function RiceSmartFilterView() {
             onChange={(e) => setQueryInput(e.target.value)}
             placeholder={
               hasData
-                ? 'Gõ điều kiện muốn lọc... VD: "Lúa tươi hôm nay mã nào chưa được cân nhập sấy" hoặc "Lúa khô ghe nào chờ TT / đang về"'
+                ? 'VD: "Hôm nay OM18 có về không bao nhiêu tấn?", "Lúa tươi hôm nay mã nào chưa cân nhập sấy", "Lúa khô ghe nào chờ TT / đang về"...'
                 : 'Vui lòng chọn File Lúa Tươi / Lúa Khô hoặc bấm Nạp File Mặc Định trước...'
             }
             className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none disabled:bg-slate-100"
@@ -719,7 +729,71 @@ export default function RiceSmartFilterView() {
               </div>
             )}
 
-            {execution.fallbackLatestDateHint && (
+            {execution.availabilitySummary.isAvailabilityCheck && (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm font-bold ${
+                  execution.availabilitySummary.hasStock
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                    : 'border-rose-300 bg-rose-50 text-rose-900'
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {execution.availabilitySummary.hasStock ? (
+                    <>
+                      <span>
+                        ✅ CÓ VỀ:{' '}
+                        <span className="text-base font-black text-emerald-700 tabular-nums">
+                          {execution.availabilitySummary.totalTons.toLocaleString('vi-VN', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{' '}
+                          tấn
+                        </span>{' '}
+                        ({fmtNum(execution.availabilitySummary.totalKg)} kg · {fmtNum(execution.totals.rowCount)} chuyến)
+                      </span>
+                      <span className="text-xs font-semibold text-emerald-800">
+                        (Tươi: {execution.availabilitySummary.freshTons.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tấn · Khô:{' '}
+                        {execution.availabilitySummary.dryTons.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tấn)
+                      </span>
+                      {execution.availabilitySummary.byVariety.length > 0 && (
+                        <span className="text-xs font-medium text-emerald-900">
+                          {execution.availabilitySummary.byVariety
+                            .slice(0, 5)
+                            .map((v) => `${v.name}: ${v.tons.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}T`)
+                            .join(' | ')}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span>❌ KHÔNG CÓ CHUYẾN NÀO VỀ theo điều kiện vừa hỏi.</span>
+                  )}
+                </div>
+
+                {!execution.availabilitySummary.hasStock && execution.availabilitySummary.lastMatchingDate && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFilterPlan((prev) => ({
+                        ...prev,
+                        dateMode: 'exact_date',
+                        dateValue: execution.availabilitySummary.lastMatchingDate?.date || null,
+                      }))
+                    }
+                    className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-black text-white hover:bg-rose-700 cursor-pointer"
+                  >
+                    Ngày gần nhất có về: {execution.availabilitySummary.lastMatchingDate.date} (
+                    {execution.availabilitySummary.lastMatchingDate.totalTons.toLocaleString('vi-VN', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    tấn) → Xem
+                  </button>
+                )}
+              </div>
+            )}
+
+            {execution.fallbackLatestDateHint &&
+              !(execution.availabilitySummary.isAvailabilityCheck && execution.availabilitySummary.lastMatchingDate) && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900">
                 <span>
                   Không có dữ liệu ngày {todayDmy} trong file đang nạp. Ngày mới nhất có trong file là{' '}
