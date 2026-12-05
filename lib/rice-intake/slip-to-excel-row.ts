@@ -364,15 +364,15 @@ export function buildExcelClipboardPayload(
 
     htmlRows.push(
       `<tr>` +
-        `<td style="${baseTdStyle}mso-number-format:'\\@';">${escapeHtml(colA)}</td>` +
-        `<td style="${baseTdStyle}${dateFormatRule}text-align:right;">${escapeHtml(colB)}</td>` +
-        `<td style="${baseTdStyle}">${escapeHtml(colC)}</td>` +
-        `<td style="${baseTdStyle}">${escapeHtml(colD)}</td>` +
-        `<td style="${baseTdStyle}">${escapeHtml(colE)}</td>` +
-        `<td style="${baseTdStyle}">${escapeHtml(colF)}</td>` +
-        `<td style="${baseTdStyle}mso-number-format:'\\@';">${escapeHtml(colG)}</td>` +
-        `<td style="${baseTdStyle}${colH ? numFormatRule : 'text-align:right;'}">${escapeHtml(colH)}</td>` +
-        `<td style="${baseTdStyle}${colI ? numFormatRule : 'text-align:right;'}">${escapeHtml(colI)}</td>` +
+      `<td style="${baseTdStyle}mso-number-format:'\\@';">${escapeHtml(colA)}</td>` +
+      `<td style="${baseTdStyle}${dateFormatRule}text-align:right;">${escapeHtml(colB)}</td>` +
+      `<td style="${baseTdStyle}">${escapeHtml(colC)}</td>` +
+      `<td style="${baseTdStyle}">${escapeHtml(colD)}</td>` +
+      `<td style="${baseTdStyle}">${escapeHtml(colE)}</td>` +
+      `<td style="${baseTdStyle}">${escapeHtml(colF)}</td>` +
+      `<td style="${baseTdStyle}mso-number-format:'\\@';">${escapeHtml(colG)}</td>` +
+      `<td style="${baseTdStyle}${colH ? numFormatRule : 'text-align:right;'}">${escapeHtml(colH)}</td>` +
+      `<td style="${baseTdStyle}${colI ? numFormatRule : 'text-align:right;'}">${escapeHtml(colI)}</td>` +
       `</tr>`
     );
 

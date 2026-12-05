@@ -81,7 +81,7 @@ export function proxy(request: NextRequest): NextResponse {
     }
   }
 
-  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay, /bao-cao-luc-xay, /thong-ke-lua và /nhap-phieu-can
+  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay, /bao-cao-luc-xay, /thong-ke-lua, /nhap-phieu-can và /loc-file-lua
   if (role === 'baocao') {
     if (
       !pathname.startsWith('/bao-cao-chua-xay') &&
@@ -89,18 +89,20 @@ export function proxy(request: NextRequest): NextResponse {
       !pathname.startsWith('/bao-cao-hop-dong') &&
       !pathname.startsWith('/thong-ke-lua') &&
       !pathname.startsWith('/nhap-phieu-can') &&
+      !pathname.startsWith('/loc-file-lua') &&
       !pathname.startsWith('/api/')
     ) {
       return NextResponse.redirect(new URL('/bao-cao-chua-xay', request.url));
     }
   }
 
-  // 5. Phân quyền cho Chị Ngọc ('chingoc') với mật khẩu chingoc: Vào /bao-cao-nhap-ngay, /bao-cao-hop-dong và /nhap-phieu-can
+  // 5. Phân quyền cho Chị Ngọc ('chingoc') với mật khẩu chingoc: Vào /bao-cao-nhap-ngay, /bao-cao-hop-dong, /nhap-phieu-can và /loc-file-lua
   if (role === 'chingoc') {
     if (
       !pathname.startsWith('/bao-cao-nhap-ngay') &&
       !pathname.startsWith('/bao-cao-hop-dong') &&
       !pathname.startsWith('/nhap-phieu-can') &&
+      !pathname.startsWith('/loc-file-lua') &&
       !pathname.startsWith('/api/')
     ) {
       return NextResponse.redirect(new URL('/bao-cao-nhap-ngay', request.url));
@@ -113,9 +115,13 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.next();
   }
 
-  // 7. Phân quyền cho Kiểm Tra Lỗi Lúa ('kiemtra') với mật khẩu KIEMTRA: Chỉ vào /kiem-tra-lua
+  // 7. Phân quyền cho Kiểm Tra Lỗi Lúa ('kiemtra') với mật khẩu KIEMTRA: Vào /kiem-tra-lua và /loc-file-lua
   if (role === 'kiemtra') {
-    if (!pathname.startsWith('/kiem-tra-lua') && !pathname.startsWith('/api/')) {
+    if (
+      !pathname.startsWith('/kiem-tra-lua') &&
+      !pathname.startsWith('/loc-file-lua') &&
+      !pathname.startsWith('/api/')
+    ) {
       return NextResponse.redirect(new URL('/kiem-tra-lua', request.url));
     }
   }

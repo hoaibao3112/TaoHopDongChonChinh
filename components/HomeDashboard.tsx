@@ -164,6 +164,12 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         description: 'Quét nhiều ảnh phiếu cân ra sẵn 9 cột A–I để copy dán vào file Excel Lúa',
       },
       {
+        label: 'Lọc File Lúa Thông Minh',
+        href: '/loc-file-lua',
+        icon: '⚡',
+        description: 'Gõ yêu cầu lọc tự nhiên trên File Lúa Tươi & Khô → ra bảng Excel + Tổng Cộng',
+      },
+      {
         label: 'Kiểm Tra Lỗi File Lúa',
         href: '/kiem-tra-lua',
         icon: '🔍',

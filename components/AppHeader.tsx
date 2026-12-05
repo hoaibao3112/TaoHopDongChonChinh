@@ -43,6 +43,7 @@ export default function AppHeader() {
   const isBaoCaoLucXay = pathname.startsWith('/bao-cao-luc-xay');
   const isDangTai = pathname.startsWith('/dang-tai');
   const isNhapPhieuCan = pathname.startsWith('/nhap-phieu-can');
+  const isLocFileLua = pathname.startsWith('/loc-file-lua');
   const isThongKeLua = pathname.startsWith('/thong-ke-lua');
   const isKiemTraLua = pathname.startsWith('/kiem-tra-lua');
   const isDieuPhoiPT = pathname.startsWith('/dieu-phoi-pt');
@@ -151,6 +152,15 @@ export default function AppHeader() {
     role === 'contracts' ||
     role === 'chingoc' ||
     role === 'baocao' ||
+    role === null;
+  const canAccessLocFileLua =
+    role === 'admin' ||
+    role === 'dangtai' ||
+    role === 'payroll' ||
+    role === 'contracts' ||
+    role === 'chingoc' ||
+    role === 'baocao' ||
+    role === 'kiemtra' ||
     role === null;
   const canAccessThongKeLua =
     role === 'admin' || role === 'payroll' || role === 'baocao' || role === 'contracts' || role === null;
@@ -566,6 +576,23 @@ export default function AppHeader() {
               <span className="text-sm sm:text-base">📷</span>
               <span>Quét Phiếu → Excel</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+
+          {canAccessLocFileLua && (
+            <Link
+              href="/loc-file-lua"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isLocFileLua
+                  ? 'bg-white text-indigo-800 shadow-sm ring-2 ring-indigo-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">⚡</span>
+              <span>Lọc File Lúa</span>
+              <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
             </Link>
