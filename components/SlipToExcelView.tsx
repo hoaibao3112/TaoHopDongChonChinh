@@ -11,6 +11,15 @@ import {
   reorderRowInList,
 } from '@/lib/rice-intake/lot-code';
 import {
+  clearAllSlipImageBlobs,
+  clearSlipDraftState,
+  deleteSlipImageBlob,
+  loadSlipDraftState,
+  loadSlipImageBlobs,
+  saveSlipDraftState,
+  saveSlipImageBlob,
+} from '@/lib/rice-intake/slip-draft-storage';
+import {
   buildExcelClipboardPayload,
   DatePasteFormat,
   DEFAULT_BUYER_NAMES,
@@ -102,6 +111,7 @@ async function copyPlainTextToClipboard(text: string): Promise<boolean> {
 export default function SlipToExcelView() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewUrlsRef = useRef<Set<string>>(new Set());
+  const isDraftHydratedRef = useRef(false);
 
   const [rows, setRows] = useState<ClientSlipRow[]>([]);
   const [defaultContractNo, setDefaultContractNo] = useState('00');
@@ -131,6 +141,56 @@ export default function SlipToExcelView() {
       tracked.clear();
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const hydrateDraft = async () => {
+      const saved = loadSlipDraftState();
+      if (saved) {
+        const blobs = await loadSlipImageBlobs(saved.rows.map((r) => r.id));
+        if (cancelled) return;
+
+        const restoredRows: ClientSlipRow[] = saved.rows.map((r) => {
+          const blob = blobs[r.id];
+          if (!blob) return r;
+          const url = URL.createObjectURL(blob);
+          previewUrlsRef.current.add(url);
+          return { ...r, previewUrl: url };
+        });
+
+        setRows(restoredRows);
+        setDefaultContractNo(saved.settings.defaultContractNo);
+        setDefaultBuyer(saved.settings.defaultBuyer);
+        setDatePasteFormat(saved.settings.datePasteFormat);
+        setIncludeHeaders(saved.settings.includeHeaders);
+        setAutoLotCode(saved.settings.autoLotCode);
+        setLotStartSeq(saved.settings.lotStartSeq);
+      } else {
+        await Promise.resolve();
+      }
+      if (!cancelled) {
+        isDraftHydratedRef.current = true;
+      }
+    };
+
+    void hydrateDraft();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isDraftHydratedRef.current) return;
+    saveSlipDraftState(rows, {
+      defaultContractNo,
+      defaultBuyer,
+      datePasteFormat,
+      includeHeaders,
+      autoLotCode,
+      lotStartSeq,
+    });
+  }, [rows, defaultContractNo, defaultBuyer, datePasteFormat, includeHeaders, autoLotCode, lotStartSeq]);
 
   useEffect(() => {
     if (!copyFeedback) return;
@@ -182,7 +242,7 @@ export default function SlipToExcelView() {
               const uploadFile = new File([compressedBlob], normalizedName, {
                 type: compressedBlob.type || 'image/jpeg',
               });
-              return { uploadFile, previewUrl, fileName: normalizedName };
+              return { uploadFile, compressedBlob, previewUrl, fileName: normalizedName };
             })
           );
 
@@ -217,6 +277,9 @@ export default function SlipToExcelView() {
             results.forEach((item, idx) => {
               const localMeta = compressedChunk[idx];
               if (item.success && item.row) {
+                if (localMeta?.compressedBlob) {
+                  void saveSlipImageBlob(item.row.id, localMeta.compressedBlob);
+                }
                 newRows.push({
                   ...item.row,
                   previewUrl: localMeta?.previewUrl,
@@ -346,6 +409,7 @@ export default function SlipToExcelView() {
       }
       return applyLotOrderIfEnabled(prev.filter((r) => r.id !== id));
     });
+    void deleteSlipImageBlob(id);
     if (previewModalRow?.id === id) {
       setPreviewModalRow(null);
     }
@@ -358,6 +422,8 @@ export default function SlipToExcelView() {
         previewUrlsRef.current.delete(r.previewUrl);
       }
     });
+    clearSlipDraftState();
+    void clearAllSlipImageBlobs();
     setRows([]);
     setScanFailures([]);
     setPreviewModalRow(null);
@@ -820,6 +886,9 @@ export default function SlipToExcelView() {
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 tabular-nums">
                 Tổng trọng lượng: {totalKg.toLocaleString('vi-VN')} kg
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                💾 Tự lưu khi tải lại trang
               </span>
               {missingBuyerCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
