@@ -116,6 +116,8 @@ export async function POST(req: NextRequest) {
         warningMessage: processResult.warningMessage,
         phieu: item.ocrData,
         updatedXe: processResult.updatedXe,
+        suggestedMatches: processResult.suggestedMatches,
+        ...(!processResult.matched ? { slipImageDataUrl: item.base64Image } : {}),
       });
     }
 

@@ -1,6 +1,15 @@
-import { XeDangTai, OcrPhieuCanResult, MatchPhieuCanResult } from './types';
-import { arePlatesMatching } from './plate';
+import { XeDangTai, OcrPhieuCanResult } from './types';
+import { arePlatesMatching, formatPlateDisplay, plateEditDistance } from './plate';
 import { normalizeCustomerName, CustomerAlias, MasterCustomer } from './customers';
+
+export interface SuggestedTruckMatch {
+  id: string;
+  stt: number;
+  bienSoXe: string;
+  nhaCungCap?: string;
+  trangThai: XeDangTai['trangThai'];
+  distance: number;
+}
 
 export interface ProcessSlipResult {
   phieu: OcrPhieuCanResult;
@@ -11,6 +20,7 @@ export interface ProcessSlipResult {
   updatedXe?: XeDangTai;
   danhSachCapNhat: XeDangTai[];
   unweighedEarlierTrucks?: { stt: number; bienSoXe: string }[];
+  suggestedMatches?: SuggestedTruckMatch[];
 }
 
 /**
@@ -33,23 +43,56 @@ export function processWeighingSlip(
   options?: {
     customAliases?: CustomerAlias[];
     customCustomers?: MasterCustomer[];
+    targetTruckId?: string;
+    updatePlateFromSlip?: boolean;
   }
 ): ProcessSlipResult {
   const soXePhieu = phieu.soXe || '';
   const soPhieu = phieu.soPhieu || '?';
 
-  // 1. Tìm xe có biển số khớp trong danh sách đăng tài
-  const xeIndex = danhSachXe.findIndex((xe) => arePlatesMatching(xe.bienSoXe, soXePhieu));
+  // 1. Tìm xe theo targetTruckId (nếu người dùng ghép tay) hoặc khớp biển số xe trong danh sách
+  const xeIndex = options?.targetTruckId
+    ? danhSachXe.findIndex((xe) => xe.id === options.targetTruckId)
+    : danhSachXe.findIndex((xe) => arePlatesMatching(xe.bienSoXe, soXePhieu));
 
   if (xeIndex === -1) {
-    // Không tìm thấy biển số trong danh sách
-    const warningMessage = `⚠️ Phiếu cân số ${soPhieu} có Biển số "${soXePhieu || 'Không rõ'}" chưa được đăng tài trước! Vui lòng kiểm tra lại biển số hoặc đăng tài xe trước.`;
+    // Gợi ý các xe có biển số gần giống (lệch 1-2 ký tự như 0/8, 1/7) để ghép 1 chạm
+    const suggestedMatches: SuggestedTruckMatch[] = soXePhieu
+      ? danhSachXe
+          .map((xe) => ({
+            id: xe.id,
+            stt: xe.stt,
+            bienSoXe: xe.bienSoXe,
+            nhaCungCap: xe.nhaCungCap || xe.khachHangCan,
+            trangThai: xe.trangThai,
+            distance: plateEditDistance(xe.bienSoXe, soXePhieu),
+          }))
+          .filter((m) => m.distance <= 2)
+          .sort((a, b) => {
+            if (a.distance !== b.distance) return a.distance - b.distance;
+            const aWaiting = a.trangThai === 'cho_can' ? 0 : 1;
+            const bWaiting = b.trangThai === 'cho_can' ? 0 : 1;
+            if (aWaiting !== bWaiting) return aWaiting - bWaiting;
+            return a.stt - b.stt;
+          })
+          .slice(0, 3)
+      : [];
+
+    const suggestSuffix =
+      suggestedMatches.length > 0
+        ? ` Gợi ý gần giống: ${suggestedMatches
+            .map((m) => `STT ${m.stt} (${m.bienSoXe}${m.nhaCungCap ? ` - ${m.nhaCungCap}` : ''})`)
+            .join(', ')}.`
+        : '';
+
+    const warningMessage = `⚠️ Phiếu cân số ${soPhieu} có Biển số "${soXePhieu || 'Không rõ'}" chưa được đăng tài trước! Vui lòng kiểm tra lại biển số hoặc đăng tài xe trước.${suggestSuffix}`;
     return {
       phieu,
       matched: false,
       isValidOrder: false,
       warningMessage,
       danhSachCapNhat: danhSachXe,
+      suggestedMatches,
     };
   }
 
@@ -107,6 +150,8 @@ export function processWeighingSlip(
 
   const updatedXe: XeDangTai = {
     ...xeMatched,
+    bienSoXe:
+      options?.updatePlateFromSlip && soXePhieu ? formatPlateDisplay(soXePhieu) : xeMatched.bienSoXe,
     trangThai: isValidOrder ? 'da_can' : xeMatched.daChapNhanHopLe ? 'da_can' : 'sai_stt',
     canHopLeSTT: isValidOrder || !!xeMatched.daChapNhanHopLe,
     canhBaoSTT: warningMessage || xeMatched.canhBaoSTT,

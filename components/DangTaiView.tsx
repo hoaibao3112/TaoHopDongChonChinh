@@ -19,6 +19,7 @@ import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang
 import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import { formatDangTaiZaloHtml } from '@/lib/clipboard/zaloReportHtml';
+import { processWeighingSlip, SuggestedTruckMatch } from '@/lib/dang-tai/orderValidator';
 import {
   formatGioDangTaiDisplay,
   formatShortDateVi,
@@ -58,6 +59,8 @@ interface ScanResultItem {
   error?: string;
   phieu?: OcrPhieuCanResult;
   updatedXe?: XeDangTai;
+  suggestedMatches?: SuggestedTruckMatch[];
+  slipImageDataUrl?: string;
 }
 
 export default function DangTaiView() {
@@ -129,6 +132,8 @@ export default function DangTaiView() {
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [scanResults, setScanResults] = useState<ScanResultItem[]>([]);
   const [showScanResultModal, setShowScanResultModal] = useState<boolean>(false);
+  const [manualMatchSelection, setManualMatchSelection] = useState<Record<number, string>>({});
+  const [manualMatchFixPlate, setManualMatchFixPlate] = useState<boolean>(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Trạng thái Quét Sổ Đăng Tài Viết Tay
@@ -990,6 +995,8 @@ export default function DangTaiView() {
       }
       if (data.results) {
         setScanResults(data.results);
+        setManualMatchSelection({});
+        setManualMatchFixPlate(true);
         setShowScanResultModal(true);
       }
 
@@ -1000,6 +1007,63 @@ export default function DangTaiView() {
     } finally {
       setIsScanning(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  // Ghép tay phiếu cân vào một xe đã đăng tài (khi biển số gõ nhầm 1-2 ký tự như 0/8)
+  const handleManualLinkSlipToTruck = async (scanIdx: number, truckId: string) => {
+    const targetRes = scanResults[scanIdx];
+    if (!targetRes?.phieu || !truckId) return;
+
+    const processResult = processWeighingSlip(
+      targetRes.phieu,
+      items,
+      targetRes.slipImageDataUrl,
+      {
+        customAliases: customerAliases,
+        customCustomers: customCustomers,
+        targetTruckId: truckId,
+        updatePlateFromSlip: manualMatchFixPlate,
+      }
+    );
+
+    if (!processResult.matched || !processResult.updatedXe) {
+      showToast('Không tìm thấy xe đã chọn để ghép phiếu cân', 'error');
+      return;
+    }
+
+    const updatedList = processResult.danhSachCapNhat;
+    setItems(updatedList);
+    setScanResults((prev) =>
+      prev.map((s, i) =>
+        i === scanIdx
+          ? {
+              ...s,
+              matched: true,
+              isValidOrder: processResult.isValidOrder,
+              warningMessage: processResult.warningMessage,
+              updatedXe: processResult.updatedXe,
+              suggestedMatches: undefined,
+            }
+          : s
+      )
+    );
+
+    try {
+      await fetch('/api/dang-tai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_all',
+          date: selectedDate,
+          items: updatedList,
+        }),
+      });
+      showToast(
+        `✅ Đã ghép phiếu cân #${targetRes.phieu.soPhieu || '?'} vào xe STT ${processResult.updatedXe.stt} (${processResult.updatedXe.bienSoXe})`
+      );
+    } catch {
+      showToast('Lỗi lưu dữ liệu ghép phiếu lên máy chủ', 'error');
     }
   };
 
@@ -2977,10 +3041,81 @@ ${varietyStr}
                         </div>
                       )}
 
-                      {/* Ghi nhận tự động điền */}
+                      {/* Ghi nhận tự động điền hoặc Ghép tay khi sai/lệch biển số */}
                       {res.matched && (
                         <div className="mt-2 text-xs font-semibold text-emerald-800">
-                          ✓ Đã tự động điền thông tin cân vào đúng biển số xe {res.phieu?.soXe} trên bảng đăng tài.
+                          ✓ Đã tự động điền thông tin cân vào đúng biển số xe{' '}
+                          {res.updatedXe?.bienSoXe || res.phieu?.soXe} trên bảng đăng tài.
+                        </div>
+                      )}
+
+                      {!res.matched && res.phieu && (
+                        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 p-3 space-y-2.5">
+                          <div className="text-xs font-bold text-amber-950">
+                            🔗 Biển số chưa khớp tuyệt đối (có thể gõ nhầm 1-2 số như 0/8, 1/7)? Chọn xe để ghép phiếu ngay:
+                          </div>
+
+                          {res.suggestedMatches && res.suggestedMatches.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {res.suggestedMatches.map((m) => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => void handleManualLinkSlipToTruck(idx, m.id)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition cursor-pointer"
+                                >
+                                  <span>🔗</span>
+                                  <span>
+                                    Khớp STT {m.stt} · {m.bienSoXe}
+                                    {m.nhaCungCap ? ` (${m.nhaCungCap})` : ''}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {items.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={manualMatchSelection[idx] || ''}
+                                onChange={(e) =>
+                                  setManualMatchSelection((prev) => ({ ...prev, [idx]: e.target.value }))
+                                }
+                                className="flex-1 min-w-[200px] rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                              >
+                                <option value="">-- Hoặc chọn xe khác trong danh sách --</option>
+                                {items.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    STT {t.stt} · {t.bienSoXe}
+                                    {t.nhaCungCap ? ` - ${t.nhaCungCap}` : ''} (
+                                    {t.trangThai === 'cho_can' ? 'Chờ cân' : 'Đã cân'})
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={!manualMatchSelection[idx]}
+                                onClick={() =>
+                                  void handleManualLinkSlipToTruck(idx, manualMatchSelection[idx])
+                                }
+                                className="rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                              >
+                                Ghép vào xe này
+                              </button>
+                            </div>
+                          )}
+
+                          {res.phieu.soXe && (
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={manualMatchFixPlate}
+                                onChange={(e) => setManualMatchFixPlate(e.target.checked)}
+                                className="h-3.5 w-3.5 rounded border-amber-400 accent-blue-600"
+                              />
+                              <span>Cập nhật luôn biển số trên bảng thành {res.phieu.soXe}</span>
+                            </label>
+                          )}
                         </div>
                       )}
 

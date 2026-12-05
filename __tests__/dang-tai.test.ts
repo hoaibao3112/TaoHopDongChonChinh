@@ -473,3 +473,56 @@ describe('7. Thời gian đăng tài từ tối đêm qua (dangTaiDemQua)', () =
     expect(String(detail!.getRow(9).getCell(2).value)).toBe('14:00');
   });
 });
+
+describe('8. Gợi ý & Ghép tay khi biển số lệch 1-2 ký tự (vd 63C-15077 vs 63C-15877)', () => {
+  it('gợi ý đúng xe gần giống và cho phép ghép tay cập nhật biển số + số liệu cân', async () => {
+    const { plateEditDistance } = await import('../lib/dang-tai/plate');
+    expect(plateEditDistance('63C-15077', '63C-15877')).toBe(1);
+
+    const registered: XeDangTai[] = [
+      {
+        id: 'xe-ut-bac-hoa',
+        stt: 1,
+        ngayDangTai: '2026-12-04',
+        gioDangTai: '21:05',
+        dangTaiDemQua: true,
+        bienSoXe: '63C-15077',
+        nhaCungCap: 'ÚT BẮC HÒA',
+        loaiLua: 'LÚA TƯƠI D THƠM 8',
+        soLuongUocTinh: 35000,
+        trangThai: 'cho_can',
+        createdAt: '2026-12-05T00:00:00Z',
+        updatedAt: '2026-12-05T00:00:00Z',
+      },
+    ];
+
+    const slip: OcrPhieuCanResult = {
+      soPhieu: '9',
+      soXe: '63C-15877',
+      khachHang: 'UT BAC HOA',
+      loaiHang: 'LUA TUOI DAI THOM',
+      ngayCan: '05/12/2026',
+      gioCan: '09:57:03',
+      tlXeHangKg: 51530,
+      tlXeKg: 14320,
+      tlHangKg: 37210,
+    };
+
+    const initialRes = processWeighingSlip(slip, registered);
+    expect(initialRes.matched).toBe(false);
+    expect(initialRes.suggestedMatches).toHaveLength(1);
+    expect(initialRes.suggestedMatches?.[0].bienSoXe).toBe('63C-15077');
+    expect(initialRes.warningMessage).toContain('Gợi ý gần giống: STT 1 (63C-15077 - ÚT BẮC HÒA)');
+
+    const linkedRes = processWeighingSlip(slip, registered, undefined, {
+      targetTruckId: 'xe-ut-bac-hoa',
+      updatePlateFromSlip: true,
+    });
+    expect(linkedRes.matched).toBe(true);
+    expect(linkedRes.isValidOrder).toBe(true);
+    expect(linkedRes.updatedXe?.bienSoXe).toBe('63C-15877');
+    expect(linkedRes.updatedXe?.tlHangKg).toBe(37210);
+    expect(linkedRes.updatedXe?.chenhLechKg).toBe(2210);
+    expect(linkedRes.updatedXe?.trangThai).toBe('da_can');
+  });
+});

@@ -23,6 +23,32 @@ export function arePlatesMatching(plate1: string | undefined | null, plate2: str
 }
 
 /**
+ * Tính khoảng cách Levenshtein giữa 2 biển số đã chuẩn hóa (dùng gợi ý khi sai 1-2 ký tự như 0/8, 1/7).
+ */
+export function plateEditDistance(plate1: string | undefined | null, plate2: string | undefined | null): number {
+  const a = normalizePlate(plate1);
+  const b = normalizePlate(plate2);
+  if (!a || !b) return Math.max(a.length, b.length);
+  if (a === b) return 0;
+
+  const dp: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = dp[j];
+      if (a[i - 1] === b[j - 1]) {
+        dp[j] = prev;
+      } else {
+        dp[j] = 1 + Math.min(prev, dp[j], dp[j - 1]);
+      }
+      prev = temp;
+    }
+  }
+  return dp[b.length];
+}
+
+/**
  * Định dạng hiển thị biển số xe đẹp mắt, tiêu chuẩn Việt Nam:
  * Ví dụ: "70H03268" -> "70H-03268"
  *        "66C12345" -> "66C-12345"
