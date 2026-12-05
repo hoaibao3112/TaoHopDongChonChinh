@@ -6,6 +6,11 @@ import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
 import { MASTER_CUSTOMERS, normalizeCustomerName } from '@/lib/dang-tai/customers';
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import {
+  assignLotCodesByRowOrder,
+  moveRowInList,
+  reorderRowInList,
+} from '@/lib/rice-intake/lot-code';
+import {
   buildExcelClipboardPayload,
   DatePasteFormat,
   DEFAULT_BUYER_NAMES,
@@ -103,6 +108,10 @@ export default function SlipToExcelView() {
   const [defaultBuyer, setDefaultBuyer] = useState('');
   const [datePasteFormat, setDatePasteFormat] = useState<DatePasteFormat>('iso');
   const [includeHeaders, setIncludeHeaders] = useState(false);
+  const [autoLotCode, setAutoLotCode] = useState(true);
+  const [lotStartSeq, setLotStartSeq] = useState(1);
+  const [draggedRowIdx, setDraggedRowIdx] = useState<number | null>(null);
+  const [dragOverRowIdx, setDragOverRowIdx] = useState<number | null>(null);
 
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
@@ -232,7 +241,10 @@ export default function SlipToExcelView() {
         }
 
         if (newRows.length > 0) {
-          setRows((prev) => sortSlipExcelRowsByDate([...prev, ...newRows]) as ClientSlipRow[]);
+          setRows((prev) => {
+            const sorted = sortSlipExcelRowsByDate([...prev, ...newRows]) as ClientSlipRow[];
+            return autoLotCode ? assignLotCodesByRowOrder(sorted, { startSeq: lotStartSeq }) : sorted;
+          });
         }
         if (newFailures.length > 0) {
           setScanFailures(newFailures);
@@ -252,7 +264,7 @@ export default function SlipToExcelView() {
         }
       }
     },
-    [defaultBuyer, defaultContractNo]
+    [autoLotCode, defaultBuyer, defaultContractNo, lotStartSeq]
   );
 
   // Cho phép Ctrl+V dán trực tiếp ảnh chụp phiếu cân từ Zalo hoặc Snipping Tool
@@ -289,12 +301,40 @@ export default function SlipToExcelView() {
     return () => window.removeEventListener('paste', handlePaste);
   }, [handleScanFiles]);
 
+  const applyLotOrderIfEnabled = useCallback(
+    (list: ClientSlipRow[]) =>
+      autoLotCode ? assignLotCodesByRowOrder(list, { startSeq: lotStartSeq }) : list,
+    [autoLotCode, lotStartSeq]
+  );
+
   const updateRowField = <K extends keyof ClientSlipRow>(
     id: string,
     field: K,
     value: ClientSlipRow[K]
   ) => {
-    setRows((prev) => prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)));
+    setRows((prev) => {
+      const updated = prev.map((row) => (row.id === id ? { ...row, [field]: value } : row));
+      if (autoLotCode && (field === 'khachHang' || field === 'ngayCan')) {
+        return assignLotCodesByRowOrder(updated, { startSeq: lotStartSeq });
+      }
+      return updated;
+    });
+  };
+
+  const handleMoveRow = (index: number, direction: 'up' | 'down') => {
+    setRows((prev) => applyLotOrderIfEnabled(moveRowInList(prev, index, direction)));
+  };
+
+  const handleReorderRow = (fromIndex: number, toIndex: number) => {
+    setRows((prev) => applyLotOrderIfEnabled(reorderRowInList(prev, fromIndex, toIndex)));
+  };
+
+  const handleRecalculateLotCodes = () => {
+    setRows((prev) => assignLotCodesByRowOrder(prev, { startSeq: lotStartSeq }));
+  };
+
+  const handleClearLotCodes = () => {
+    setRows((prev) => prev.map((row) => ({ ...row, maLo: '' })));
   };
 
   const handleRemoveRow = (id: string) => {
@@ -304,7 +344,7 @@ export default function SlipToExcelView() {
         URL.revokeObjectURL(target.previewUrl);
         previewUrlsRef.current.delete(target.previewUrl);
       }
-      return prev.filter((r) => r.id !== id);
+      return applyLotOrderIfEnabled(prev.filter((r) => r.id !== id));
     });
     if (previewModalRow?.id === id) {
       setPreviewModalRow(null);
@@ -703,6 +743,43 @@ export default function SlipToExcelView() {
               />
               <span>Copy kèm dòng tiêu đề cột A–I (tắt khi dán nối tiếp vào file cũ)</span>
             </label>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoLotCode}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setAutoLotCode(next);
+                    if (next) {
+                      setRows((prev) => assignLotCodesByRowOrder(prev, { startSeq: lotStartSeq }));
+                    }
+                  }}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>Tự đánh Mã Lô theo thứ tự (A–Z theo từng NCC)</span>
+              </label>
+
+              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                <span>STT từ:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={lotStartSeq}
+                  onChange={(e) => {
+                    const nextSeq = Math.max(1, Math.min(99, Number(e.target.value) || 1));
+                    setLotStartSeq(nextSeq);
+                    if (autoLotCode) {
+                      setRows((prev) => assignLotCodesByRowOrder(prev, { startSeq: nextSeq }));
+                    }
+                  }}
+                  className="w-12 rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-center font-mono text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+                  title="Số thứ tự bắt đầu (VD: nhập 2 nếu trong ngày đã có lô 01 ở file Excel)"
+                />
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -754,11 +831,33 @@ export default function SlipToExcelView() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setRows((prev) => sortSlipExcelRowsByDate(prev) as ClientSlipRow[])}
+                onClick={() =>
+                  setRows((prev) =>
+                    applyLotOrderIfEnabled(sortSlipExcelRowsByDate(prev) as ClientSlipRow[])
+                  )
+                }
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 title="Sắp xếp tăng dần theo Cột B (Ngày cân)"
               >
                 ⇅ Xếp Theo Ngày Cân
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRecalculateLotCodes}
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                title="Đánh lại toàn bộ Mã Lô từ 01 theo thứ tự dòng hiện tại"
+              >
+                🏷️ Đánh Lại Mã Lô
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearLotCodes}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                title="Xóa trống toàn bộ cột Mã Lô"
+              >
+                Xóa Mã Lô
               </button>
 
               <button
@@ -821,7 +920,7 @@ export default function SlipToExcelView() {
             <table className="w-full min-w-[1160px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-100/90 text-[11px] font-extrabold uppercase tracking-wide text-slate-700">
-                  <th className="w-10 px-2.5 py-2.5 text-center">#</th>
+                  <th className="w-20 px-2 py-2.5 text-center">Thứ tự</th>
                   <th className="w-20 px-2 py-2.5 text-center">
                     <span className="block text-[10px] text-emerald-700">Cột A</span>
                     SỐ HĐ
@@ -846,8 +945,8 @@ export default function SlipToExcelView() {
                     <span className="block text-[10px] text-emerald-700">Cột F</span>
                     LOẠI LÚA
                   </th>
-                  <th className="w-30 px-2 py-2.5">
-                    <span className="block text-[10px] text-slate-500">Cột G</span>
+                  <th className="w-32 px-2 py-2.5">
+                    <span className="block text-[10px] text-emerald-700">Cột G</span>
                     MÃ LÔ
                   </th>
                   <th className="w-32 px-2 py-2.5 text-right">
@@ -868,9 +967,70 @@ export default function SlipToExcelView() {
                   const missingBuyer = !row.nhanVienThuMua.trim();
 
                   return (
-                    <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-2.5 py-2 text-center font-mono text-xs font-bold text-slate-500">
-                        {idx + 1}
+                    <tr
+                      key={row.id}
+                      onDragOver={(e) => {
+                        if (draggedRowIdx === null) return;
+                        e.preventDefault();
+                        if (dragOverRowIdx !== idx) setDragOverRowIdx(idx);
+                      }}
+                      onDrop={(e) => {
+                        if (draggedRowIdx === null) return;
+                        e.preventDefault();
+                        handleReorderRow(draggedRowIdx, idx);
+                        setDraggedRowIdx(null);
+                        setDragOverRowIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedRowIdx(null);
+                        setDragOverRowIdx(null);
+                      }}
+                      className={`transition-colors ${
+                        dragOverRowIdx === idx && draggedRowIdx !== idx
+                          ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400'
+                          : draggedRowIdx === idx
+                          ? 'opacity-55 bg-slate-100'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <td className="px-1.5 py-1.5">
+                        <div className="flex items-center justify-center gap-1">
+                          <span
+                            draggable
+                            onDragStart={(e) => {
+                              setDraggedRowIdx(idx);
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', String(idx));
+                            }}
+                            title="Kéo thả để đổi thứ tự dòng"
+                            className="cursor-grab active:cursor-grabbing rounded px-1 py-0.5 text-xs font-bold text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 select-none"
+                          >
+                            ⋮⋮
+                          </span>
+                          <span className="w-5 text-center font-mono text-xs font-bold text-slate-600">
+                            {idx + 1}
+                          </span>
+                          <div className="flex flex-col leading-none">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveRow(idx, 'up')}
+                              title="Đưa dòng này lên trước (Mã lô đánh số trước)"
+                              className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-500 hover:bg-emerald-100 hover:text-emerald-800 disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                            >
+                              ▲
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === rows.length - 1}
+                              onClick={() => handleMoveRow(idx, 'down')}
+                              title="Đưa dòng này xuống sau"
+                              className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-500 hover:bg-emerald-100 hover:text-emerald-800 disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                            >
+                              ▼
+                            </button>
+                          </div>
+                        </div>
                       </td>
 
                       {/* Cột A: SỐ HĐ */}
