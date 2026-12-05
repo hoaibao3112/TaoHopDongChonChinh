@@ -22,7 +22,7 @@ export const SAMPLE_CONTRACT_REPORT_TEXT = `Dạ em gửi BÁO CÁO ngày 01/12/
 - Lúa tươi ST24: 75.000 kg ( LÚA NHÀ )
 - Lúa khô OM18: 200.000 Kg
 - Lúa khô OM18: 140.000 Kg (dự kiến)
-- Nếp khô 4625: 70.000 kg
+- Nếp khô: 70.000 kg
 
 2. Kế hoạch nhận lúa THỨ 5 ngày 03/12/2026 là 721.000 kg (dự kiến)
 - Lúa tươi OM18: 100.000 kg
@@ -46,41 +46,41 @@ export const SAMPLE_CONTRACT_REPORT_TEXT = `Dạ em gửi BÁO CÁO ngày 01/12/
 - Lúa tươi OM18: 50.000 kg
 
 8. Kế hoạch nhận lúa THỨ 5 ngày 17/12/2026 là 170.000 kg (dự kiến)
-- Nếp tươi 4625: 100.000 kg
+- Nếp tươi: 100.000 kg
 - Lúa tươi OM18: 70.000 kg
 
 9. Kế hoạch nhận lúa THỨ 6 ngày 18/12/2026 là 100.000 kg
-- Nếp tươi 4625: 50.000 kg (dự kiến)
+- Nếp tươi: 50.000 kg (dự kiến)
 - Lúa tươi OM18: 50.000 kg
 
 10. Kế hoạch nhận lúa THỨ 7 ngày 19/12/2026 là 100.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 - Lúa tươi OM18: 50.000 kg
 
 11. Kế hoạch nhận lúa CHỦ NHẬT ngày 20/12/2026 là 50.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 
 12. Kế hoạch nhận lúa THỨ 2 ngày 21/12/2026 là 100.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 - Lúa tươi OM18: 50.000 kg
 
 13. Kế hoạch nhận lúa THỨ 3 ngày 22/12/2026 là 50.000 kg
 - Lúa tươi OM18: 50.000 kg
 
 14. Kế hoạch nhận lúa THỨ 4 ngày 23/12/2026 là 50.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 
 15. Kế hoạch nhận lúa THỨ 5 ngày 24/12/2026 là 50.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 
 16. Kế hoạch nhận lúa THỨ 6 ngày 25/12/2026 là 50.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 
 17. Kế hoạch nhận lúa THỨ 7 ngày 26/12/2026 là 50.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 
 18. Kế hoạch nhận lúa CHỦ NHẬT ngày 27/12/2026 là 50.000 kg
-- Nếp tươi 4625: 50.000 kg
+- Nếp tươi: 50.000 kg
 
 GHI CHÚ:
 - Ngày 02/12/2026: lúa khô OM18 140.000 kg là lượng dự kiến, các loại còn lại đã chốt.
@@ -107,7 +107,8 @@ export function normalizeContractPlanSpacing(rawText: string): string[] {
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((l) => l.trim().replace(/\s{2,}/g, ' '))
-    .map((l) => l.replace(/^-([^\s])/, '- $1'));
+    .map((l) => l.replace(/^-([^\s])/, '- $1'))
+    .map((l) => l.replace(/\b(Nếp\s+(?:tươi|khô))\s+4625\b/gi, '$1'));
 
   const out: string[] = [];
   let seenTrongDo = false;
@@ -259,17 +260,29 @@ function styleNumberedPlanLine(line: string): { segments: StyledSegment[]; kg: n
 
 /**
  * Tô màu dòng chi tiết loại lúa ("- Lúa tươi ST24: 75.000 kg ( LÚA NHÀ )", "(dự kiến)", "(trong đó 170 tấn lượng đã chốt)")
+ * - Phần đầu trước dấu ":" (vd "- Lúa tươi OM18:", "- Nếp tươi:") in đậm đen rõ ràng.
  */
 function styleBulletDetailLine(line: string): StyledSegment[] {
   const segments: StyledSegment[] = [];
+  const colonIdx = line.indexOf(':');
+  let body = line;
+
+  if (colonIdx !== -1 && colonIdx <= 60) {
+    const beforeColon = line.slice(0, colonIdx + 1);
+    if (!beforeColon.includes('(')) {
+      segments.push({ text: beforeColon, color: 'dark', bold: true });
+      body = line.slice(colonIdx + 1);
+    }
+  }
+
   const parenRe = /(\([^)]+\))/g;
   let lastIdx = 0;
 
-  for (const match of line.matchAll(parenRe)) {
+  for (const match of body.matchAll(parenRe)) {
     const idx = match.index ?? 0;
     const token = match[0];
     if (idx > lastIdx) {
-      segments.push({ text: line.slice(lastIdx, idx), color: 'default' });
+      segments.push({ text: body.slice(lastIdx, idx), color: 'default' });
     }
     segments.push({
       text: token,
@@ -280,8 +293,8 @@ function styleBulletDetailLine(line: string): StyledSegment[] {
     lastIdx = idx + token.length;
   }
 
-  if (lastIdx < line.length) {
-    segments.push({ text: line.slice(lastIdx), color: 'default' });
+  if (lastIdx < body.length) {
+    segments.push({ text: body.slice(lastIdx), color: 'default' });
   }
 
   return segments.length > 0 ? segments : [{ text: line, color: 'default' }];

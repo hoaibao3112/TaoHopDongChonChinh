@@ -34,6 +34,10 @@ GHI CHÚ:
     expect(normalized).toContain('- Lúa tươi ST24: 75.000 kg ( LÚA NHÀ )');
     expect(normalized).toContain('- Lúa khô OM18: 200.000 Kg');
 
+    // Tự động bỏ mã 4625 sau Nếp tươi / Nếp khô
+    expect(normalized).toContain('- Nếp khô: 70.000 kg');
+    expect(normalized.join('\n')).not.toContain('4625');
+
     // Chèn dòng trống giữa mục 4 và mục 5 dù input gốc không có dòng trống
     const idx4Detail = normalized.indexOf('- Lúa khô OM18: 285.000 kg');
     expect(normalized[idx4Detail + 1]).toBe('');
@@ -62,6 +66,8 @@ GHI CHÚ:
     expect(parsed.html).toContain('<font color="#15a85f"><b>100.000</b></font>');
     expect(parsed.html).toContain('<font color="#db342e"><i>(dự kiến)</i></font>');
     expect(parsed.html).toContain('<font color="#db342e"><b><i>( LÚA NHÀ )</i></b></font>');
+    expect(parsed.html).toContain('<font color="#0f172a"><b>- Lúa tươi OM18:</b></font>');
+    expect(parsed.html).toContain('<font color="#0f172a"><b>- Nếp khô:</b></font>');
     expect(parsed.html).toContain('<font color="#db342e"><b>GHI CHÚ:</b></font>');
   });
 

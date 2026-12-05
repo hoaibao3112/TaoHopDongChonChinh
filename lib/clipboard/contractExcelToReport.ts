@@ -146,6 +146,9 @@ function formatPaddyCategory(rawCategory: string): string {
 
 function buildRiceLabel(paddyCategory: string, riceType: string): string {
   const cat = formatPaddyCategory(paddyCategory);
+  if (cat.toUpperCase().startsWith('NẾP')) {
+    return cat;
+  }
   const type = riceType.trim().replace(/\s+/g, ' ').toUpperCase();
   return type ? `${cat} ${type}` : cat;
 }
