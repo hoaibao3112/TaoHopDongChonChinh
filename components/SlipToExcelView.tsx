@@ -323,12 +323,32 @@ export default function SlipToExcelView() {
     if (ok) {
       setCopyFeedback({
         type: 'success',
-        message: `Đã copy ${payload.rowCount} dòng (cột A → I, giữ nguyên '00')! Qua Excel bấm Ctrl + V để dán.`,
+        message: `Đã copy ${payload.rowCount} dòng (cột A → I, giữ nguyên '00', viền đen & Times New Roman 14pt)! Qua Excel bấm Ctrl + V để dán.`,
       });
     } else {
       setCopyFeedback({
         type: 'error',
         message: 'Trình duyệt chặn ghi Clipboard. Vui lòng thử bấm lại hoặc dùng nút Tải Excel.',
+      });
+    }
+  };
+
+  const handleCopyPlainTsvToExcel = async () => {
+    if (rows.length === 0) return;
+    const payload = buildExcelClipboardPayload(rows, {
+      datePasteFormat,
+      includeHeaders,
+    });
+    try {
+      await navigator.clipboard.writeText(payload.plainText);
+      setCopyFeedback({
+        type: 'success',
+        message: `Đã copy giá trị thuần (${payload.rowCount} dòng)! Khi dán giữ nguyên 100% khung viền/màu sẵn có trên file Excel.`,
+      });
+    } catch {
+      setCopyFeedback({
+        type: 'error',
+        message: 'Trình duyệt chặn ghi Clipboard. Vui lòng thử nút Copy mặc định hoặc Tải Excel.',
       });
     }
   };
@@ -732,6 +752,15 @@ export default function SlipToExcelView() {
 
               <button
                 type="button"
+                onClick={handleCopyPlainTsvToExcel}
+                title="Chỉ copy chữ & số để dán đè không đổi định dạng/viền sẵn có của Excel (dùng nếu cột A đã format Text)"
+                className="rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+              >
+                Copy Giữ Khung Cũ
+              </button>
+
+              <button
+                type="button"
                 onClick={handleCopyAllToExcel}
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-[0.98] cursor-pointer"
               >
@@ -748,8 +777,15 @@ export default function SlipToExcelView() {
                   : 'border-rose-200 bg-rose-50 text-rose-800'
               }`}
             >
-              {copyFeedback.type === 'success' ? '✅ ' : '⚠ '}
-              {copyFeedback.message}
+              <div>
+                {copyFeedback.type === 'success' ? '✅ ' : '⚠ '}
+                {copyFeedback.message}
+              </div>
+              {copyFeedback.type === 'success' && (
+                <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                  Mẹo: Nếu trong Excel bạn đang <strong>ẩn cột F → AK</strong>, các cột Loại lúa (F), Mã lô (G), Số lượng (H), Giá (I) vẫn đã được dán đúng vào ô ẩn đó (bấm Unhide cột F–I là thấy).
+                </p>
+              )}
             </div>
           )}
 

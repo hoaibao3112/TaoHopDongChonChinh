@@ -316,9 +316,13 @@ export function buildExcelClipboardPayload(
   const htmlRows: string[] = [];
   const tsvLines: string[] = [];
 
+  const baseTdStyle =
+    "font-family:'Times New Roman',serif;font-size:14pt;color:#000000;border:.5pt solid windowtext;vertical-align:middle;";
+
   if (includeHeaders) {
     const headerCellsHtml = EXCEL_COLUMN_DEFS.map(
-      (col) => `<th style="font-weight:bold;background:#f1f5f9;">${escapeHtml(col.label)}</th>`
+      (col) =>
+        `<th style="${baseTdStyle}font-weight:bold;background:#f1f5f9;text-align:center;">${escapeHtml(col.label)}</th>`
     ).join('');
     htmlRows.push(`<tr>${headerCellsHtml}</tr>`);
     tsvLines.push(EXCEL_COLUMN_DEFS.map((col) => col.label).join('\t'));
@@ -335,19 +339,20 @@ export function buildExcelClipboardPayload(
     const colH = normalizeNumericCellForExcel(row.soLuongKg);
     const colI = normalizeNumericCellForExcel(row.giaLua);
 
-    const dateStyle = datePasteFormat === 'dmy-text' ? ` style="mso-number-format:'\\@';"` : '';
+    const dateFormatRule = datePasteFormat === 'dmy-text' ? "mso-number-format:'\\@';" : '';
+    const numFormatRule = "mso-number-format:'#,##0';text-align:right;";
 
     htmlRows.push(
       `<tr>` +
-        `<td style="mso-number-format:'\\@';">${escapeHtml(colA)}</td>` +
-        `<td${dateStyle}>${escapeHtml(colB)}</td>` +
-        `<td>${escapeHtml(colC)}</td>` +
-        `<td>${escapeHtml(colD)}</td>` +
-        `<td>${escapeHtml(colE)}</td>` +
-        `<td>${escapeHtml(colF)}</td>` +
-        `<td style="mso-number-format:'\\@';">${escapeHtml(colG)}</td>` +
-        `<td>${escapeHtml(colH)}</td>` +
-        `<td>${escapeHtml(colI)}</td>` +
+        `<td style="${baseTdStyle}mso-number-format:'\\@';">${escapeHtml(colA)}</td>` +
+        `<td style="${baseTdStyle}${dateFormatRule}text-align:right;">${escapeHtml(colB)}</td>` +
+        `<td style="${baseTdStyle}">${escapeHtml(colC)}</td>` +
+        `<td style="${baseTdStyle}">${escapeHtml(colD)}</td>` +
+        `<td style="${baseTdStyle}">${escapeHtml(colE)}</td>` +
+        `<td style="${baseTdStyle}">${escapeHtml(colF)}</td>` +
+        `<td style="${baseTdStyle}mso-number-format:'\\@';">${escapeHtml(colG)}</td>` +
+        `<td style="${baseTdStyle}${colH ? numFormatRule : 'text-align:right;'}">${escapeHtml(colH)}</td>` +
+        `<td style="${baseTdStyle}${colI ? numFormatRule : 'text-align:right;'}">${escapeHtml(colI)}</td>` +
       `</tr>`
     );
 
@@ -356,7 +361,7 @@ export function buildExcelClipboardPayload(
     );
   }
 
-  const html = `<table><tbody>${htmlRows.join('')}</tbody></table>`;
+  const html = `<table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;"><tbody>${htmlRows.join('')}</tbody></table>`;
   const plainText = tsvLines.join('\n');
 
   return {

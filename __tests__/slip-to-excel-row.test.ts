@@ -137,7 +137,10 @@ describe('slip-to-excel-row helpers', () => {
     expect(payload.plainText).toBe(
       '00\t2026-12-05\tNHƠN\tÚT BẮC HÒA & CO\t63C-15877\tĐT8\t\t37210\t7500'
     );
-    expect(payload.html).toContain(`<td style="mso-number-format:'\\@';">00</td>`);
+    expect(payload.html).toContain("mso-number-format:'\\@';\">00</td>");
+    expect(payload.html).toContain('<table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">');
+    expect(payload.html).toContain("font-family:'Times New Roman',serif;font-size:14pt;");
+    expect(payload.html).toContain('border:.5pt solid windowtext;');
     expect(payload.html).toContain('ÚT BẮC HÒA &amp; CO');
 
     const withHeader = buildExcelClipboardPayload([row], {
@@ -148,6 +151,6 @@ describe('slip-to-excel-row helpers', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('SỐ HĐ\tNGÀY CÂN\tNHÂN VIÊN THU MUA');
     expect(lines[1]).toContain('00\t05/12/2026\tNHƠN');
-    expect(withHeader.html).toContain(`<td style="mso-number-format:'\\@';">05/12/2026</td>`);
+    expect(withHeader.html).toContain("mso-number-format:'\\@';text-align:right;\">05/12/2026</td>");
   });
 });
