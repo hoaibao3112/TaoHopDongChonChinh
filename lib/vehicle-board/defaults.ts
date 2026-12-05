@@ -74,7 +74,7 @@ export const VEHICLE_LEGEND_ROWS: VehicleLegendRow[] = [
   {
     colId: 'pt_nhan_lua_tuoi',
     label: 'PT NHẬN LÚA TƯƠI',
-    redDesc: 'ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP',
+    redDesc: 'ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP',
   },
   {
     colId: 'pt_tang_bo',
