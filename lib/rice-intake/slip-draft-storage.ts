@@ -52,6 +52,13 @@ function sanitizeRows(rawRows: unknown): SlipExcelRow[] {
     maLo: typeof r.maLo === 'string' ? r.maLo : '',
     soLuongKg: typeof r.soLuongKg === 'number' && Number.isFinite(r.soLuongKg) ? r.soLuongKg : '',
     giaLua: typeof r.giaLua === 'string' ? r.giaLua : '',
+    nganHang: typeof r.nganHang === 'string' && r.nganHang.trim() ? r.nganHang : 'CHƯA TT',
+    maLau:
+      typeof r.maLau === 'number' && Number.isFinite(r.maLau)
+        ? r.maLau
+        : typeof r.soLuongKg === 'number' && Number.isFinite(r.soLuongKg)
+        ? r.soLuongKg
+        : '',
     ...(typeof r.ghiChuOcr === 'string' ? { ghiChuOcr: r.ghiChuOcr } : {}),
   }));
 }

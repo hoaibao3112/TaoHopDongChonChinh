@@ -28,6 +28,10 @@ export interface SlipExcelRow {
   soLuongKg: number | '';
   /** Cột I: GIÁ LÚA (tùy chọn / để trống) */
   giaLua: string;
+  /** Cột O: NGÂN HÀNG / TRẠNG THÁI TT (mặc định 'CHƯA TT') */
+  nganHang?: string;
+  /** Cột AK: MÃ LAU (mặc định = SỐ LƯỢNG KG) */
+  maLau?: number | '';
   /** Ghi chú phụ đọc được trên phiếu để tham khảo */
   ghiChuOcr?: string;
 }
@@ -206,6 +210,8 @@ export function buildSlipExcelRow({
     maLo: '',
     soLuongKg: weightRaw,
     giaLua: '',
+    nganHang: 'CHƯA TT',
+    maLau: weightRaw,
     ghiChuOcr: ocrData.ghiChu ? ocrData.ghiChu.trim() : undefined,
   };
 }
@@ -397,4 +403,35 @@ export function buildExcelClipboardPayload(
     excelPasteText,
     rowCount: rows.length,
   };
+}
+
+export const PAYMENT_STATUS_SUGGESTIONS: readonly string[] = [
+  'CHƯA TT',
+  'MBBANK',
+  'VIETINBANK',
+  'VCB',
+  'AGRIBANK',
+  'BIDV',
+  'ACB',
+  'TIỀN MẶT',
+] as const;
+
+/**
+ * Tạo chuỗi TSV dọc (mỗi dòng 1 giá trị) để dán thẳng vào Cột O ('CHƯA TT') hoặc Cột AK ('MÃ LAU')
+ * trong Excel mà không ghi đè công thức các cột nằm giữa (K..N, R, U, X, AC..AD).
+ */
+export function buildSingleColumnClipboardText(
+  rows: SlipExcelRow[],
+  column: 'O' | 'AK'
+): string {
+  return rows
+    .map((row) => {
+      if (column === 'O') {
+        const val = (row.nganHang ?? 'CHƯA TT').trim().toUpperCase();
+        return sanitizeTsvCell(val || 'CHƯA TT');
+      }
+      const rawMaLau = row.maLau !== undefined ? row.maLau : row.soLuongKg;
+      return sanitizeTsvCell(normalizeNumericCellForExcel(rawMaLau));
+    })
+    .join('\n');
 }

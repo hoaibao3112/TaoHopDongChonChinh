@@ -73,6 +73,8 @@ describe('slip-draft-storage persistence', () => {
     expect(restored?.rows).toHaveLength(1);
     expect(restored?.rows[0].khachHang).toBe('ÚT BẮC HÒA');
     expect(restored?.rows[0].maLo).toBe('UBH05122601');
+    expect(restored?.rows[0].nganHang).toBe('CHƯA TT');
+    expect(restored?.rows[0].maLau).toBe(37210);
     expect((restored?.rows[0] as { previewUrl?: string }).previewUrl).toBeUndefined();
     expect(restored?.settings.defaultBuyer).toBe('KHÁNH');
     expect(restored?.settings.lotStartSeq).toBe(2);

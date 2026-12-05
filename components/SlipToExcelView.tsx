@@ -21,11 +21,13 @@ import {
 } from '@/lib/rice-intake/slip-draft-storage';
 import {
   buildExcelClipboardPayload,
+  buildSingleColumnClipboardText,
   DatePasteFormat,
   DEFAULT_BUYER_NAMES,
   EXCEL_COLUMN_DEFS,
   formatVehicleForExcel,
   normalizeNumericCellForExcel,
+  PAYMENT_STATUS_SUGGESTIONS,
   SlipExcelRow,
   sortSlipExcelRowsByDate,
   STANDARD_VARIETY_SUGGESTIONS,
@@ -69,6 +71,8 @@ function createEmptyManualRow(defaultContractNo: string, defaultBuyer: string): 
     maLo: '',
     soLuongKg: '',
     giaLua: '',
+    nganHang: 'CHƯA TT',
+    maLau: '',
   };
 }
 
@@ -377,7 +381,19 @@ export default function SlipToExcelView() {
     value: ClientSlipRow[K]
   ) => {
     setRows((prev) => {
-      const updated = prev.map((row) => (row.id === id ? { ...row, [field]: value } : row));
+      const updated = prev.map((row) => {
+        if (row.id !== id) return row;
+        if (field === 'soLuongKg') {
+          const nextKg = value as number | '';
+          const shouldSyncMaLau = row.maLau === undefined || row.maLau === row.soLuongKg;
+          return {
+            ...row,
+            soLuongKg: nextKg,
+            ...(shouldSyncMaLau ? { maLau: nextKg } : {}),
+          };
+        }
+        return { ...row, [field]: value };
+      });
       if (autoLotCode && (field === 'khachHang' || field === 'ngayCan')) {
         return assignLotCodesByRowOrder(updated, { startSeq: lotStartSeq });
       }
@@ -487,6 +503,26 @@ export default function SlipToExcelView() {
     }
   };
 
+  const handleCopySingleColumn = async (column: 'O' | 'AK') => {
+    if (rows.length === 0) return;
+    const text = buildSingleColumnClipboardText(rows, column);
+    const ok = await copyPlainTextToClipboard(text);
+    if (ok) {
+      setCopyFeedback({
+        type: 'success',
+        message:
+          column === 'O'
+            ? `Đã copy ${rows.length} dòng Cột O (CHƯA TT)! Bấm vào ô Cột O (NGÂN HÀNG) trên Excel rồi nhấn Ctrl + V để dán (không đè công thức K–N).`
+            : `Đã copy ${rows.length} dòng Cột AK (MÃ LAU)! Bấm vào ô Cột AK (MÃ LAU) trên Excel rồi nhấn Ctrl + V để dán (không đè công thức ở giữa).`,
+      });
+    } else {
+      setCopyFeedback({
+        type: 'error',
+        message: 'Trình duyệt chặn ghi Clipboard. Vui lòng thử bấm lại hoặc dùng nút Tải Excel.',
+      });
+    }
+  };
+
   const handleCopySingleRow = async (row: ClientSlipRow) => {
     const payload = buildExcelClipboardPayload([row], {
       datePasteFormat,
@@ -509,6 +545,8 @@ export default function SlipToExcelView() {
 
     const headers = EXCEL_COLUMN_DEFS.map((c) => c.label);
     const headerRow = ws.addRow(headers);
+    headerRow.getCell(15).value = 'NGÂN HÀNG';
+    headerRow.getCell(37).value = 'MÃ LAU';
     headerRow.font = { bold: true, size: 11 };
     headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
     headerRow.eachCell((cell) => {
@@ -557,6 +595,13 @@ export default function SlipToExcelView() {
         added.getCell(9).numFmt = '#,##0';
         added.getCell(9).alignment = { horizontal: 'right' };
       }
+      added.getCell(15).value = (r.nganHang ?? 'CHƯA TT').trim().toUpperCase() || 'CHƯA TT';
+      const maLauStr = normalizeNumericCellForExcel(r.maLau ?? r.soLuongKg);
+      if (maLauStr) {
+        added.getCell(37).value = Number(maLauStr);
+        added.getCell(37).numFmt = '#,##0';
+        added.getCell(37).alignment = { horizontal: 'right' };
+      }
     });
 
     ws.columns = [
@@ -603,6 +648,12 @@ export default function SlipToExcelView() {
       <datalist id="variety-suggestions">
         {STANDARD_VARIETY_SUGGESTIONS.map((v) => (
           <option key={v} value={v} />
+        ))}
+      </datalist>
+
+      <datalist id="payment-status-suggestions">
+        {PAYMENT_STATUS_SUGGESTIONS.map((s) => (
+          <option key={s} value={s} />
         ))}
       </datalist>
 
@@ -957,10 +1008,28 @@ export default function SlipToExcelView() {
 
               <button
                 type="button"
+                onClick={() => handleCopySingleColumn('O')}
+                title="Copy riêng Cột O (CHƯA TT) để dán vào ô O trên Excel mà không đụng công thức K–N"
+                className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+              >
+                📋 Copy Cột O (CHƯA TT)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCopySingleColumn('AK')}
+                title="Copy riêng Cột AK (MÃ LAU) để dán vào ô AK trên Excel"
+                className="rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 hover:bg-indigo-100 cursor-pointer"
+              >
+                📋 Copy Cột AK (MÃ LAU)
+              </button>
+
+              <button
+                type="button"
                 onClick={handleCopyAllToExcel}
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-[0.98] cursor-pointer"
               >
-                <span>📋 Copy Dán Vào Excel ({rows.length} dòng)</span>
+                <span>📋 Copy Cột A → I ({rows.length} dòng)</span>
               </button>
             </div>
           </div>
@@ -1026,6 +1095,14 @@ export default function SlipToExcelView() {
                   <th className="w-28 px-2 py-2.5 text-right">
                     <span className="block text-[10px] text-slate-500">Cột I</span>
                     GIÁ LÚA
+                  </th>
+                  <th className="w-28 px-2 py-2.5">
+                    <span className="block text-[10px] text-amber-700">Cột O</span>
+                    NGÂN HÀNG
+                  </th>
+                  <th className="w-28 px-2 py-2.5 text-right">
+                    <span className="block text-[10px] text-indigo-700">Cột AK</span>
+                    MÃ LAU
                   </th>
                   <th className="w-28 px-2.5 py-2.5 text-center">Thao tác</th>
                 </tr>
@@ -1245,6 +1322,40 @@ export default function SlipToExcelView() {
                           onChange={(e) => updateRowField(row.id, 'giaLua', e.target.value)}
                           placeholder="Để trống..."
                           className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs font-semibold text-slate-800 placeholder:font-sans placeholder:text-slate-400 tabular-nums focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none"
+                        />
+                      </td>
+
+                      {/* Cột O: NGÂN HÀNG (mặc định CHƯA TT) */}
+                      <td className="px-1.5 py-1.5">
+                        <input
+                          type="text"
+                          list="payment-status-suggestions"
+                          value={row.nganHang ?? 'CHƯA TT'}
+                          onChange={(e) =>
+                            updateRowField(row.id, 'nganHang', e.target.value.toUpperCase())
+                          }
+                          placeholder="CHƯA TT"
+                          className="w-full rounded-lg border border-amber-200 bg-amber-50/40 px-2 py-1.5 text-xs font-bold text-amber-950 focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none"
+                        />
+                      </td>
+
+                      {/* Cột AK: MÃ LAU (mặc định = SỐ LƯỢNG KG) */}
+                      <td className="px-1.5 py-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={row.maLau ?? row.soLuongKg}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            updateRowField(
+                              row.id,
+                              'maLau',
+                              raw === '' ? '' : Math.max(0, Math.round(Number(raw) || 0))
+                            );
+                          }}
+                          placeholder="0"
+                          className="w-full rounded-lg border border-indigo-200 bg-indigo-50/35 px-2 py-1.5 text-right font-mono text-xs font-bold text-indigo-950 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
                         />
                       </td>
 

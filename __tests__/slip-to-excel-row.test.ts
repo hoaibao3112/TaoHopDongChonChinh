@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildExcelClipboardPayload,
+  buildSingleColumnClipboardText,
   buildSlipExcelRow,
   extractVarietyFromSlip,
   formatDateForClipboard,
@@ -76,6 +77,8 @@ describe('slip-to-excel-row helpers', () => {
     expect(row.maLo).toBe('');
     expect(row.soLuongKg).toBe(37210);
     expect(row.giaLua).toBe('');
+    expect(row.nganHang).toBe('CHƯA TT');
+    expect(row.maLau).toBe(37210);
   });
 
   it('sap xep dong theo ngay can va gio can tang dan, day dong thieu ngay xuong cuoi', () => {
@@ -166,5 +169,25 @@ describe('slip-to-excel-row helpers', () => {
     expect(lines[0]).toContain('SỐ HĐ\tNGÀY CÂN\tNHÂN VIÊN THU MUA');
     expect(lines[1]).toContain('00\t05/12/2026\tNHƠN');
     expect(withHeader.html).toContain("mso-number-format:'\\@';text-align:right;\">05/12/2026</td>");
+  });
+
+  it('copy doc rieng Cot O (CHUA TT) va Cot AK (MA LAU) khong cham cong thuc o giua', () => {
+    const r1 = buildSlipExcelRow({
+      id: '1',
+      fileName: 'a.jpg',
+      ocrData: makeOcrSlip({ tlHangKg: 37210 }),
+      normalizedCustomerName: 'ÚT BẮC HÒA',
+    });
+    const r2 = buildSlipExcelRow({
+      id: '2',
+      fileName: 'b.jpg',
+      ocrData: makeOcrSlip({ tlHangKg: 16220 }),
+      normalizedCustomerName: 'VŨ TẤN HỒNG',
+    });
+    r2.nganHang = 'MBBANK';
+    r2.maLau = 53430;
+
+    expect(buildSingleColumnClipboardText([r1, r2], 'O')).toBe('CHƯA TT\nMBBANK');
+    expect(buildSingleColumnClipboardText([r1, r2], 'AK')).toBe('37210\n53430');
   });
 });
