@@ -8,6 +8,7 @@ export interface XeDangTai {
   stt: number; // Số thứ tự tài xe (1, 2, 3...)
   ngayDangTai: string; // Định dạng DD/MM/YYYY hoặc YYYY-MM-DD
   gioDangTai: string; // Định dạng HH:mm
+  dangTaiDemQua?: boolean; // true nếu xe đăng tài vào tối đêm qua (ngày trước ngày bảng hiện tại)
   bienSoXe: string; // Biển số xe (ví dụ: "70H-03268")
   nhaCungCap?: string; // Nhà cung cấp / Khách hàng (ví dụ: "A LAM TAY NINH")
   loaiLua: string; // Loại lúa (ví dụ: "5451", "OM18", "Đài Thơm 8"...)
@@ -88,6 +89,7 @@ export interface OcrBangDangTaiItem {
   tempId: string;
   stt: number;
   gioDangTai: string;
+  dangTaiDemQua?: boolean;
   bienSoXe: string;
   nhaCungCap?: string; // Nhà cung cấp / Khách hàng
   loaiLua: string;

@@ -399,3 +399,77 @@ describe('6. Xuất Excel 2 Sheet (Tổng Quan Điều Phối & Chi Tiết Đăn
     expect(String(detail!.getRow(8).getCell(17).value)).toContain('NGUYÊN NGUYÊN 01');
   });
 });
+
+describe('7. Thời gian đăng tài từ tối đêm qua (dangTaiDemQua)', () => {
+  it('nhận diện và hiển thị rõ ràng giờ đăng tài vào tối đêm qua cho người xem, lọc ca sáng và xuất Excel', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const { buildDangTaiExcelBuffer } = await import('../lib/dang-tai/export-excel');
+    const {
+      formatGioDangTaiDisplay,
+      isMorningShiftRegistration,
+      isOvernightRegistration,
+      shiftIsoDate,
+    } = await import('../lib/dang-tai/registrationTime');
+
+    expect(shiftIsoDate('2026-12-05', -1)).toBe('2026-12-04');
+
+    const overnightByFlag: XeDangTai = {
+      id: 'xe-dem-1',
+      stt: 1,
+      ngayDangTai: '2026-12-04',
+      gioDangTai: '22:30',
+      dangTaiDemQua: true,
+      bienSoXe: '63C-15877',
+      loaiLua: 'OM18',
+      soLuongUocTinh: 30000,
+      trangThai: 'cho_can',
+      createdAt: '2026-12-05T00:00:00Z',
+      updatedAt: '2026-12-05T00:00:00Z',
+    };
+
+    const overnightByDateOnly: XeDangTai = {
+      ...overnightByFlag,
+      id: 'xe-dem-2',
+      dangTaiDemQua: undefined,
+      ngayDangTai: '04/12/2026',
+      gioDangTai: '23:15',
+    };
+
+    const afternoonSameDay: XeDangTai = {
+      ...overnightByFlag,
+      id: 'xe-chieu',
+      stt: 2,
+      ngayDangTai: '2026-12-05',
+      gioDangTai: '14:00',
+      dangTaiDemQua: undefined,
+    };
+
+    expect(isOvernightRegistration(overnightByFlag, '2026-12-05')).toBe(true);
+    expect(isOvernightRegistration(overnightByDateOnly, '2026-12-05')).toBe(true);
+    expect(isOvernightRegistration(afternoonSameDay, '2026-12-05')).toBe(false);
+
+    const disp1 = formatGioDangTaiDisplay(overnightByFlag, '2026-12-05');
+    expect(disp1.isOvernight).toBe(true);
+    expect(disp1.overnightDateLabel).toBe('04/12');
+    expect(disp1.fullText).toBe('22:30 (Đêm qua 04/12)');
+
+    const dispSame = formatGioDangTaiDisplay(afternoonSameDay, '2026-12-05');
+    expect(dispSame.isOvernight).toBe(false);
+    expect(dispSame.fullText).toBe('14:00');
+
+    // Lọc ca sáng trước 11:30 phải giữ lại xe đăng tài tối đêm qua
+    expect(isMorningShiftRegistration(overnightByFlag, '2026-12-05')).toBe(true);
+    expect(isMorningShiftRegistration(afternoonSameDay, '2026-12-05')).toBe(false);
+
+    // Xuất Excel hiển thị rõ "22:30 (Đêm qua 04/12)" ở cột Giờ Đăng Tài (24h)
+    const buf = await buildDangTaiExcelBuffer({
+      date: '2026-12-05',
+      items: [overnightByFlag, afternoonSameDay],
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(buf) as unknown as ArrayBuffer);
+    const detail = wb.getWorksheet('Chi_Tiet_Xe_Dang_Tai');
+    expect(String(detail!.getRow(8).getCell(2).value)).toBe('22:30 (Đêm qua 04/12)');
+    expect(String(detail!.getRow(9).getCell(2).value)).toBe('14:00');
+  });
+});

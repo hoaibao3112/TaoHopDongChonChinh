@@ -19,6 +19,13 @@ import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang
 import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import { formatDangTaiZaloHtml } from '@/lib/clipboard/zaloReportHtml';
+import {
+  formatGioDangTaiDisplay,
+  formatShortDateVi,
+  isMorningShiftRegistration,
+  isOvernightRegistration,
+  shiftIsoDate,
+} from '@/lib/dang-tai/registrationTime';
 
 function getTodayString(): string {
   const now = new Date();
@@ -108,6 +115,7 @@ export default function DangTaiView() {
   const [formTenTaiXe, setFormTenTaiXe] = useState<string>('');
   const [formSdtTaiXe, setFormSdtTaiXe] = useState<string>('');
   const [formGioDangTai, setFormGioDangTai] = useState<string>(getCurrentTimeString);
+  const [formDangTaiDemQua, setFormDangTaiDemQua] = useState<boolean>(false);
   const [formNgayCan, setFormNgayCan] = useState<string>('');
   const [formGioCan, setFormGioCan] = useState<string>('');
   const [formGhiChu, setFormGhiChu] = useState<string>('');
@@ -278,6 +286,7 @@ export default function DangTaiView() {
     setFormTenTaiXe('');
     setFormSdtTaiXe('');
     setFormGioDangTai(getCurrentTimeString());
+    setFormDangTaiDemQua(false);
     setFormNgayCan('');
     setFormGioCan('');
     setFormGhiChu('');
@@ -297,6 +306,7 @@ export default function DangTaiView() {
     setFormTenTaiXe(truck.tenTaiXe || '');
     setFormSdtTaiXe(truck.sdtTaiXe || '');
     setFormGioDangTai(truck.gioDangTai || getCurrentTimeString());
+    setFormDangTaiDemQua(isOvernightRegistration(truck, selectedDate));
     setFormNgayCan(
       truck.ngayCan || (truck.ngayGioCan && truck.ngayGioCan.includes(' ') ? truck.ngayGioCan.split(' ')[0] : '')
     );
@@ -673,6 +683,9 @@ export default function DangTaiView() {
       }
 
       const cleanNCC = formNhaCungCap.trim() ? normalizeCustomerName(formNhaCungCap) : undefined;
+      const effectiveNgayDangTai = formDangTaiDemQua
+        ? shiftIsoDate(selectedDate, -1) || selectedDate
+        : selectedDate;
 
       const updated: XeDangTai = {
         ...editingTruck,
@@ -684,7 +697,9 @@ export default function DangTaiView() {
         soLuongUocTinh: uocTinhKg,
         tenTaiXe: formTenTaiXe.trim() || undefined,
         sdtTaiXe: formSdtTaiXe.trim() || undefined,
+        ngayDangTai: effectiveNgayDangTai,
         gioDangTai: formGioDangTai || getCurrentTimeString(),
+        dangTaiDemQua: formDangTaiDemQua ? true : undefined,
         ngayCan: formNgayCan.trim() || undefined,
         gioCan: formGioCan.trim() || undefined,
         ngayGioCan: updatedNgayGio,
@@ -700,12 +715,16 @@ export default function DangTaiView() {
     } else {
       // Thêm mới
       const cleanNCC = formNhaCungCap.trim() ? normalizeCustomerName(formNhaCungCap) : undefined;
+      const effectiveNgayDangTai = formDangTaiDemQua
+        ? shiftIsoDate(selectedDate, -1) || selectedDate
+        : selectedDate;
 
       const newTruck: XeDangTai = {
         id: `truck_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         stt: formStt,
-        ngayDangTai: selectedDate,
+        ngayDangTai: effectiveNgayDangTai,
         gioDangTai: formGioDangTai || getCurrentTimeString(),
+        ...(formDangTaiDemQua ? { dangTaiDemQua: true } : {}),
         bienSoXe: cleanPlate,
         nhaCungCap: cleanNCC,
         khachHangCan: cleanNCC,
@@ -1102,11 +1121,13 @@ export default function DangTaiView() {
     }
 
     // Chuyển đổi thành XeDangTai
+    const prevDateIso = shiftIsoDate(selectedDate, -1) || selectedDate;
     const newTrucks: XeDangTai[] = logPreviewItems.map((item, idx) => ({
       id: `truck_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       stt: item.stt,
-      ngayDangTai: selectedDate,
+      ngayDangTai: item.dangTaiDemQua ? prevDateIso : selectedDate,
       gioDangTai: item.gioDangTai || getCurrentTimeString(),
+      ...(item.dangTaiDemQua ? { dangTaiDemQua: true } : {}),
       bienSoXe: formatPlateDisplay(item.bienSoXe),
       nhaCungCap: item.nhaCungCap || undefined,
       loaiLua: item.loaiLua || '5451',
@@ -1155,7 +1176,7 @@ export default function DangTaiView() {
 
     let targetTrucks = trucksList;
     if (shift === 'trua' && onlyMorning) {
-      targetTrucks = trucksList.filter((t) => !t.gioDangTai || t.gioDangTai <= '11:30');
+      targetTrucks = trucksList.filter((t) => isMorningShiftRegistration(t, selectedDate, '11:30'));
     }
 
     const tongXe = targetTrucks.length;
@@ -2007,7 +2028,22 @@ ${varietyStr}
 
                       {/* Giờ đăng tài (người dùng điền) */}
                       <td className="py-2 px-2 text-center text-slate-700 font-mono font-bold text-xs whitespace-nowrap">
-                        {item.gioDangTai || '—'}
+                        {(() => {
+                          const info = formatGioDangTaiDisplay(item, selectedDate);
+                          if (!info.time) return '—';
+                          if (!info.isOvernight) return info.time;
+                          return (
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <span>{info.time}</span>
+                              <span
+                                title={`Đăng tài vào tối đêm qua (${info.overnightDateLabel})`}
+                                className="rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-sans text-[10px] font-bold text-indigo-700"
+                              >
+                                🌙 Đêm qua {info.overnightDateLabel}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Biển số xe */}
@@ -2396,6 +2432,49 @@ ${varietyStr}
                   />
                 </div>
               </div>
+
+              {/* Chọn ngày đăng tài: Trong ngày hoặc Tối đêm qua */}
+              {(() => {
+                const todayShort = formatShortDateVi(selectedDate);
+                const prevDateIso = shiftIsoDate(selectedDate, -1);
+                const prevShort = formatShortDateVi(prevDateIso);
+                return (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700">Ngày Đăng Tài Xe</span>
+                      {formDangTaiDemQua && (
+                        <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                          Hiển thị: {formGioDangTai || '00:00'} (Đêm qua {prevShort})
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setFormDangTaiDemQua(false)}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                          !formDangTaiDemQua
+                            ? 'border-blue-500 bg-blue-50 text-blue-800 shadow-2xs'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        ☀️ Trong ngày ({todayShort})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormDangTaiDemQua(true)}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                          formDangTaiDemQua
+                            ? 'border-indigo-500 bg-indigo-600 text-white shadow-2xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-indigo-50'
+                        }`}
+                      >
+                        🌙 Tối đêm qua ({prevShort})
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -3121,12 +3200,28 @@ ${varietyStr}
 
                             {/* Giờ đăng tài */}
                             <td className="py-2 px-1 text-center">
-                              <input
-                                type="text"
-                                value={item.gioDangTai}
-                                onChange={(e) => handleLogItemChange(item.tempId, 'gioDangTai', e.target.value)}
-                                className="w-14 text-center text-xs bg-slate-50 rounded-md py-1 border border-slate-200"
-                              />
+                              <div className="flex flex-col items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={item.gioDangTai}
+                                  onChange={(e) => handleLogItemChange(item.tempId, 'gioDangTai', e.target.value)}
+                                  className="w-14 text-center text-xs bg-slate-50 rounded-md py-1 border border-slate-200"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleLogItemChange(item.tempId, 'dangTaiDemQua', !item.dangTaiDemQua)
+                                  }
+                                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                                    item.dangTaiDemQua
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'bg-slate-100 text-slate-600 hover:bg-indigo-50'
+                                  }`}
+                                  title="Bấm để đánh dấu xe này đăng tài vào tối đêm qua"
+                                >
+                                  {item.dangTaiDemQua ? '🌙 Đêm qua' : '☀️ Hôm nay'}
+                                </button>
+                              </div>
                             </td>
 
                             {/* Biển số xe (TÔ ĐỎ NẾU SAI REGEX, TÔ VÀNG NẾU NGHI NGỜ 1/7, 0/6, 3/8, 4/9) */}
@@ -3756,7 +3851,7 @@ ${varietyStr}
                             {truck.tlHangKg ? `${truck.tlHangKg.toLocaleString('vi-VN')} kg` : 'Chờ cân'}
                           </span>
                           <span className="text-slate-400 text-[10px]">
-                            {truck.gioCan || truck.gioDangTai || ''}
+                            {truck.gioCan || formatGioDangTaiDisplay(truck, selectedDate).fullText || ''}
                           </span>
                         </div>
                         {truck.nhaCungCap && (

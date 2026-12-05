@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { calculateDangTaiSummary } from '@/lib/dang-tai/orderValidator';
+import { formatGioDangTaiDisplay } from '@/lib/dang-tai/registrationTime';
 import { DieuphoiHuongTangBo, XeDangTai } from '@/lib/dang-tai/types';
 import { getEffectiveCapacityRange } from '@/lib/vehicle-board/defaults';
 import { VehicleItem } from '@/lib/vehicle-board/types';
@@ -167,7 +168,7 @@ function renderTruckGroupRows(
     row.getCell(5).numFmt = '#,##0.00';
 
     row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-    row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     row.getCell(3).alignment = { horizontal: 'left', vertical: 'middle' };
     row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
     row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
@@ -747,9 +748,10 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
     if (chenhLechNum !== null) sumChenhLech += chenhLechNum;
 
     const dispatchInfo = formatDispatchLabel(item);
+    const gioDangTaiInfo = formatGioDangTaiDisplay(item, date);
 
     row.getCell(1).value = item.stt;
-    row.getCell(2).value = item.gioDangTai || '';
+    row.getCell(2).value = gioDangTaiInfo.fullText || '';
     row.getCell(3).value = item.bienSoXe;
     row.getCell(4).value = item.nhaCungCap || item.khachHangCan || '';
     row.getCell(5).value = item.loaiLua || '5451';
@@ -778,7 +780,7 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
     if (chenhLechNum !== null) row.getCell(16).numFmt = '+#,##0;-#,##0;0';
 
     row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-    row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
     row.getCell(4).alignment = { horizontal: 'left', vertical: 'middle' };
     row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
@@ -820,6 +822,9 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
     }
 
     row.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true };
+    if (gioDangTaiInfo.isOvernight) {
+      row.getCell(2).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF3730A3' } };
+    }
     row.getCell(3).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
     row.getCell(5).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF1E40AF' } };
     row.getCell(11).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
@@ -908,7 +913,7 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
   }
   totalRow.height = 28;
 
-  const colWidths = [7, 14, 16, 24, 13, 16, 22, 15, 13, 12, 11, 15, 13, 15, 14, 15, 28, 16, 40];
+  const colWidths = [7, 20, 16, 24, 13, 16, 22, 15, 13, 12, 11, 15, 13, 15, 14, 15, 28, 16, 40];
   colWidths.forEach((w, idx) => {
     sheet.getColumn(idx + 1).width = w;
   });
