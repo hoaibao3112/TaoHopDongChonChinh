@@ -150,13 +150,26 @@ const DASHBOARD_MODULES: DashboardModule[] = [
     href: '/thong-ke-lua',
   },
   {
-    key: 'bao-loi-file-lua',
-    label: 'Báo Lỗi File Lúa',
-    icon: '🔍',
+    key: 'file-lua',
+    label: 'File Lúa',
+    icon: '🌾',
     circleBg: 'bg-rose-500',
     textColor: 'text-slate-800',
     borderColor: 'border-slate-200/80 hover:border-rose-300',
-    href: '/kiem-tra-lua',
+    subTabs: [
+      {
+        label: 'Quét Phiếu → Copy Excel',
+        href: '/nhap-phieu-can',
+        icon: '📷',
+        description: 'Quét nhiều ảnh phiếu cân ra sẵn 9 cột A–I để copy dán vào file Excel Lúa',
+      },
+      {
+        label: 'Kiểm Tra Lỗi File Lúa',
+        href: '/kiem-tra-lua',
+        icon: '🔍',
+        description: 'Rà soát sai lệch, thiếu sót và đối chiếu lỗi trong file Excel nhập lúa',
+      },
+    ],
   },
 ];
 

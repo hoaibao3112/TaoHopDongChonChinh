@@ -81,24 +81,26 @@ export function proxy(request: NextRequest): NextResponse {
     }
   }
 
-  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay, /bao-cao-luc-xay và /thong-ke-lua
+  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay, /bao-cao-luc-xay, /thong-ke-lua và /nhap-phieu-can
   if (role === 'baocao') {
     if (
       !pathname.startsWith('/bao-cao-chua-xay') &&
       !pathname.startsWith('/bao-cao-luc-xay') &&
       !pathname.startsWith('/bao-cao-hop-dong') &&
       !pathname.startsWith('/thong-ke-lua') &&
+      !pathname.startsWith('/nhap-phieu-can') &&
       !pathname.startsWith('/api/')
     ) {
       return NextResponse.redirect(new URL('/bao-cao-chua-xay', request.url));
     }
   }
 
-  // 5. Phân quyền cho Chị Ngọc ('chingoc') với mật khẩu chingoc: Vào /bao-cao-nhap-ngay và /bao-cao-hop-dong
+  // 5. Phân quyền cho Chị Ngọc ('chingoc') với mật khẩu chingoc: Vào /bao-cao-nhap-ngay, /bao-cao-hop-dong và /nhap-phieu-can
   if (role === 'chingoc') {
     if (
       !pathname.startsWith('/bao-cao-nhap-ngay') &&
       !pathname.startsWith('/bao-cao-hop-dong') &&
+      !pathname.startsWith('/nhap-phieu-can') &&
       !pathname.startsWith('/api/')
     ) {
       return NextResponse.redirect(new URL('/bao-cao-nhap-ngay', request.url));

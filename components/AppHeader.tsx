@@ -42,6 +42,7 @@ export default function AppHeader() {
   const isBaoCaoHopDong = pathname.startsWith('/bao-cao-hop-dong');
   const isBaoCaoLucXay = pathname.startsWith('/bao-cao-luc-xay');
   const isDangTai = pathname.startsWith('/dang-tai');
+  const isNhapPhieuCan = pathname.startsWith('/nhap-phieu-can');
   const isThongKeLua = pathname.startsWith('/thong-ke-lua');
   const isKiemTraLua = pathname.startsWith('/kiem-tra-lua');
   const isDieuPhoiPT = pathname.startsWith('/dieu-phoi-pt');
@@ -143,6 +144,14 @@ export default function AppHeader() {
   const canAccessBaoCaoHopDong =
     role === 'baocao' || role === 'chingoc' || role === 'contracts' || role === 'dangtai' || role === 'admin' || role === null;
   const canAccessDangTai = role === 'dangtai' || role === 'admin';
+  const canAccessNhapPhieuCan =
+    role === 'admin' ||
+    role === 'dangtai' ||
+    role === 'payroll' ||
+    role === 'contracts' ||
+    role === 'chingoc' ||
+    role === 'baocao' ||
+    role === null;
   const canAccessThongKeLua =
     role === 'admin' || role === 'payroll' || role === 'baocao' || role === 'contracts' || role === null;
   const canAccessKiemTraLua =
@@ -540,6 +549,23 @@ export default function AppHeader() {
               <span className="text-sm sm:text-base">🚛</span>
               <span>Đăng Tài &amp; Lịch Nhận Hàng</span>
               <span className="rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+
+          {canAccessNhapPhieuCan && (
+            <Link
+              href="/nhap-phieu-can"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isNhapPhieuCan
+                  ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">📷</span>
+              <span>Quét Phiếu → Excel</span>
+              <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
             </Link>
