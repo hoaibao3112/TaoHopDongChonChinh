@@ -49,6 +49,45 @@ export const VEHICLE_COLUMNS: VehicleColumnMeta[] = [
 
 export const VALID_COLUMN_IDS: readonly VehicleColumnId[] = VEHICLE_COLUMNS.map((c) => c.id);
 
+export interface VehicleLegendRow {
+  colId: VehicleColumnId;
+  label: string;
+  redDesc: string;
+}
+
+export const VEHICLE_LEGEND_ROWS: VehicleLegendRow[] = [
+  {
+    colId: 'pt_trong',
+    label: 'PT TRỐNG',
+    redDesc: 'KHÔNG CÓ LỊCH NHẬN HÀNG, NGHỈ PHÉP, BẢO TRÌ,...',
+  },
+  {
+    colId: 'pt_cho',
+    label: 'PT CHỜ',
+    redDesc: 'CÓ LỊCH GỌI NHẬN HÀNG, ĐANG ĐI NHẬN HÀNG HOẶC CHỜ NHẬN',
+  },
+  {
+    colId: 'pt_nhan_lua_kho',
+    label: 'PT NHẬN LÚA KHÔ',
+    redDesc: 'ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP',
+  },
+  {
+    colId: 'pt_nhan_lua_tuoi',
+    label: 'PT NHẬN LÚA TƯƠI',
+    redDesc: 'ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP',
+  },
+  {
+    colId: 'pt_tang_bo',
+    label: 'PT TĂNG BO',
+    redDesc: 'ĐANG TĂNG BO',
+  },
+  {
+    colId: 'pt_nhan_gao',
+    label: 'PT NHẬN GẠO/TẤM/CÁM',
+    redDesc: 'ĐANG NHẬN GẠO, TẤM, CÁM',
+  },
+];
+
 export function normalizeVehicleName(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toUpperCase();
 }

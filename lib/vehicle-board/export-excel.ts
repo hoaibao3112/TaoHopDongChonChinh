@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { isVehicleOnLeave, sortVehiclesWithLeaveLast, VEHICLE_COLUMNS } from './defaults';
+import { isVehicleOnLeave, sortVehiclesWithLeaveLast, VEHICLE_COLUMNS, VEHICLE_LEGEND_ROWS } from './defaults';
 import { VehicleBoardState, VehicleColumnId } from './types';
 
 const NAVY_BG = 'FF1B365D';
@@ -16,39 +16,6 @@ const COLUMN_HEADER_STYLE: Record<
   pt_tang_bo: { label: 'PT TĂNG BO', fillHex: 'FF2E6B80' }, // Xanh cổ vịt đậm
   pt_nhan_gao: { label: 'PT NHẬN GẠO/TẤM/CÁM', fillHex: 'FFFFFFFF' }, // Trắng
 };
-
-const LEGEND_ROWS: { colId: VehicleColumnId; label: string; redDesc: string }[] = [
-  {
-    colId: 'pt_trong',
-    label: 'PT TRỐNG',
-    redDesc: 'KHÔNG CÓ LỊCH NHẬN HÀNG, NGHỈ PHÉP, BẢO TRÌ,...',
-  },
-  {
-    colId: 'pt_cho',
-    label: 'PT CHỜ',
-    redDesc: 'CÓ LỊCH GỌI NHẬN HÀNG, ĐANG ĐI NHẬN HÀNG HOẶC CHỜ NHẬN',
-  },
-  {
-    colId: 'pt_nhan_lua_kho',
-    label: 'PT NHẬN LÚA KHÔ',
-    redDesc: 'ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY',
-  },
-  {
-    colId: 'pt_nhan_lua_tuoi',
-    label: 'PT NHẬN LÚA TƯƠI',
-    redDesc: 'ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY',
-  },
-  {
-    colId: 'pt_tang_bo',
-    label: 'PT TĂNG BO',
-    redDesc: 'ĐANG TĂNG BO',
-  },
-  {
-    colId: 'pt_nhan_gao',
-    label: 'PT NHẬN GẠO/TẤM/CÁM',
-    redDesc: 'ĐANG NHẬN GẠO, TẤM, CÁM',
-  },
-];
 
 function formatDateVN(dateStr?: string, isoStr?: string): string {
   if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -223,7 +190,7 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
   legendHeader.alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(legendTitleIdx).height = 26;
 
-  LEGEND_ROWS.forEach((lr, idx) => {
+  VEHICLE_LEGEND_ROWS.forEach((lr, idx) => {
     const rIdx = legendTitleIdx + 1 + idx;
     const row = ws.getRow(rIdx);
     row.height = 22;

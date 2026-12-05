@@ -219,5 +219,32 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
     expect(ws).toBeDefined();
     const summaryCell = String(ws!.getRow(3).getCell(1).value || '');
     expect(summaryCell).toContain('chạy (+1 nghỉ)');
+
+    // Kiểm tra bảng CHÚ THÍCH trong Excel có đủ 6 dòng & bổ sung ĐANG CHỜ NHẬP cho lúa khô / lúa tươi
+    const legendValues: string[] = [];
+    let inLegendSection = false;
+    ws!.eachRow((row) => {
+      const col1 = String(row.getCell(1).value ?? '');
+      if (col1 === 'CHÚ THÍCH') {
+        inLegendSection = true;
+        return;
+      }
+      if (!inLegendSection) return;
+      const rawCol2 = row.getCell(2).value;
+      const col2 =
+        rawCol2 && typeof rawCol2 === 'object' && 'richText' in rawCol2
+          ? rawCol2.richText.map((r) => r.text).join('')
+          : String(rawCol2 ?? '');
+      if (col1) {
+        legendValues.push(`${col1}: ${col2}`);
+      }
+    });
+    expect(legendValues).toHaveLength(6);
+    expect(legendValues).toContain(
+      'PT NHẬN LÚA KHÔ: PHƯƠNG TIỆN ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP'
+    );
+    expect(legendValues).toContain(
+      'PT NHẬN LÚA TƯƠI: PHƯƠNG TIỆN ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP'
+    );
   });
 });

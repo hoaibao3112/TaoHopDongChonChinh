@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   VEHICLE_COLUMNS,
+  VEHICLE_LEGEND_ROWS,
   createDefaultVehicleBoardState,
   getEffectiveCapacityRange,
   isVehicleOnLeave,
@@ -1011,6 +1012,34 @@ export default function VehicleBoardView() {
           );
         })}
       </div>
+
+      {/* Bảng CHÚ THÍCH đồng bộ với file Excel xuất ra */}
+      <section
+        aria-label="Chú thích trạng thái phương tiện"
+        className="overflow-hidden rounded-2xl border border-[#8EA9DB] bg-white shadow-xs"
+      >
+        <div className="bg-[#1B365D] px-4 py-2 text-center text-xs sm:text-sm font-black uppercase tracking-wide text-white">
+          CHÚ THÍCH
+        </div>
+        <div className="divide-y divide-[#8EA9DB]/60">
+          {VEHICLE_LEGEND_ROWS.map((row, idx) => (
+            <div
+              key={row.colId}
+              className={`grid grid-cols-1 sm:grid-cols-[220px_1fr] ${
+                idx % 2 === 1 ? 'bg-[#F2F4F8]' : 'bg-white'
+              }`}
+            >
+              <div className="px-3.5 py-2 text-xs font-black uppercase text-slate-950 sm:border-r sm:border-[#8EA9DB]/60">
+                {row.label}
+              </div>
+              <div className="px-3.5 pb-2 pt-0 sm:py-2 text-xs font-medium text-slate-950">
+                <span>PHƯƠNG TIỆN </span>
+                <span className="text-red-600">{row.redDesc}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Modal chuyển nhanh cột trên điện thoại (1 chạm) */}
       {movingItem && (
