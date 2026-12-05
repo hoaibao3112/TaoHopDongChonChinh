@@ -1,5 +1,5 @@
 import { OcrPhieuCanResult } from '@/lib/dang-tai/types';
-import { formatPlateDisplay, normalizePlate } from '@/lib/dang-tai/plate';
+import { normalizePlate } from '@/lib/dang-tai/plate';
 import { removeVietnameseTones } from '@/lib/dang-tai/unaccent';
 
 export type DatePasteFormat = 'iso' | 'dmy' | 'dmy-text' | 'mdy';
@@ -151,18 +151,19 @@ export function normalizeSlipDateDmy(
 }
 
 /**
- * Định dạng biển số xe chuẩn VN (vd: 63C-15877); giữ nguyên tên ghe/sà lan có dấu tiếng Việt.
+ * Định dạng biển số xe chuẩn file Excel (dùng khoảng trắng thay dấu '-', vd: 55G 12345, 63C 15877); giữ nguyên tên ghe/sà lan có dấu.
  */
 export function formatVehicleForExcel(soXe: string | null | undefined): string {
   if (!soXe) return '';
-  const trimmed = soXe.trim().replace(/\s+/g, ' ');
+  const trimmed = soXe.trim().replace(/\s+/g, ' ').toUpperCase();
   if (!trimmed) return '';
 
   const compact = normalizePlate(trimmed);
-  if (/^[0-9]{2}[A-Z]{1,2}[0-9]{4,5}$/.test(compact)) {
-    return formatPlateDisplay(compact);
+  const truckMatch = compact.match(/^([0-9]{2}[A-Z]{1,2})([0-9]{4,5})$/);
+  if (truckMatch) {
+    return `${truckMatch[1]} ${truckMatch[2]}`;
   }
-  return trimmed.toUpperCase();
+  return trimmed.replace(/([0-9]{2}[A-Z]{1,2})\s*[-–.]\s*([0-9]{4,5})/g, '$1 $2');
 }
 
 export interface BuildSlipExcelRowInput {

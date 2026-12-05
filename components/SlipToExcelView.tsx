@@ -24,6 +24,7 @@ import {
   DatePasteFormat,
   DEFAULT_BUYER_NAMES,
   EXCEL_COLUMN_DEFS,
+  formatVehicleForExcel,
   normalizeNumericCellForExcel,
   SlipExcelRow,
   sortSlipExcelRowsByDate,
@@ -1177,7 +1178,13 @@ export default function SlipToExcelView() {
                           onChange={(e) =>
                             updateRowField(row.id, 'phuongTien', e.target.value.toUpperCase())
                           }
-                          placeholder="Biển số / ghe..."
+                          onBlur={(e) => {
+                            const formatted = formatVehicleForExcel(e.target.value);
+                            if (formatted && formatted !== row.phuongTien) {
+                              updateRowField(row.id, 'phuongTien', formatted);
+                            }
+                          }}
+                          placeholder="55G 12345 / Ghe..."
                           className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs font-bold text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none"
                         />
                       </td>

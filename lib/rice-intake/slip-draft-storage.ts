@@ -1,4 +1,4 @@
-import { DatePasteFormat, SlipExcelRow } from './slip-to-excel-row';
+import { DatePasteFormat, formatVehicleForExcel, SlipExcelRow } from './slip-to-excel-row';
 
 export const SLIP_DRAFT_STORAGE_KEY = 'chonchinh_slip_to_excel_draft_v1';
 const IMAGE_DB_NAME = 'chonchinh_slip_images_db';
@@ -47,7 +47,7 @@ function sanitizeRows(rawRows: unknown): SlipExcelRow[] {
     ngayCan: r.ngayCan || '',
     nhanVienThuMua: typeof r.nhanVienThuMua === 'string' ? r.nhanVienThuMua : '',
     khachHang: typeof r.khachHang === 'string' ? r.khachHang : '',
-    phuongTien: typeof r.phuongTien === 'string' ? r.phuongTien : '',
+    phuongTien: formatVehicleForExcel(typeof r.phuongTien === 'string' ? r.phuongTien : ''),
     loaiLua: typeof r.loaiLua === 'string' ? r.loaiLua : '',
     maLo: typeof r.maLo === 'string' ? r.maLo : '',
     soLuongKg: typeof r.soLuongKg === 'number' && Number.isFinite(r.soLuongKg) ? r.soLuongKg : '',

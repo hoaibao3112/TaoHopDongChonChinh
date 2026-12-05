@@ -50,9 +50,10 @@ describe('slip-to-excel-row helpers', () => {
     expect(normalizeSlipDateDmy('khong-hop-le')).toBe('');
   });
 
-  it('dinh dang bien so xe tai va giu nguyen ten ghe/salan co dau', () => {
-    expect(formatVehicleForExcel('63C15877')).toBe('63C-15877');
-    expect(formatVehicleForExcel('63C - 158.77')).toBe('63C-15877');
+  it('dinh dang bien so xe tai bo dau gach ngang thanh khoang trang va giu nguyen ten ghe/salan', () => {
+    expect(formatVehicleForExcel('55G-12345')).toBe('55G 12345');
+    expect(formatVehicleForExcel('63C15877')).toBe('63C 15877');
+    expect(formatVehicleForExcel('63C - 158.77')).toBe('63C 15877');
     expect(formatVehicleForExcel('  Ghe   Nhân ')).toBe('GHE NHÂN');
     expect(formatVehicleForExcel('Salan Đô')).toBe('SALAN ĐÔ');
   });
@@ -70,7 +71,7 @@ describe('slip-to-excel-row helpers', () => {
     expect(row.ngayCan).toBe('05/12/2026');
     expect(row.nhanVienThuMua).toBe('KHÁNH');
     expect(row.khachHang).toBe('ÚT BẮC HÒA');
-    expect(row.phuongTien).toBe('63C-15877');
+    expect(row.phuongTien).toBe('63C 15877');
     expect(row.loaiLua).toBe('ĐT8');
     expect(row.maLo).toBe('');
     expect(row.soLuongKg).toBe(37210);
@@ -135,10 +136,10 @@ describe('slip-to-excel-row helpers', () => {
 
     expect(payload.rowCount).toBe(1);
     expect(payload.plainText).toBe(
-      '00\t2026-12-05\tNHƠN\tÚT BẮC HÒA & CO\t63C-15877\tĐT8\t\t37210\t7500'
+      '00\t2026-12-05\tNHƠN\tÚT BẮC HÒA & CO\t63C 15877\tĐT8\t\t37210\t7500'
     );
     expect(payload.excelPasteText).toBe(
-      '="00"\t2026-12-05\tNHƠN\tÚT BẮC HÒA & CO\t63C-15877\tĐT8\t\t37210\t7500'
+      '="00"\t2026-12-05\tNHƠN\tÚT BẮC HÒA & CO\t63C 15877\tĐT8\t\t37210\t7500'
     );
     expect(payload.html).toContain("mso-number-format:'\\@';\">00</td>");
     expect(payload.html).toContain('<table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">');
