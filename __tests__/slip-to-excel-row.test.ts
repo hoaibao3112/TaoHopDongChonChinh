@@ -137,11 +137,24 @@ describe('slip-to-excel-row helpers', () => {
     expect(payload.plainText).toBe(
       '00\t2026-12-05\tNHƠN\tÚT BẮC HÒA & CO\t63C-15877\tĐT8\t\t37210\t7500'
     );
+    expect(payload.excelPasteText).toBe(
+      '="00"\t2026-12-05\tNHƠN\tÚT BẮC HÒA & CO\t63C-15877\tĐT8\t\t37210\t7500'
+    );
     expect(payload.html).toContain("mso-number-format:'\\@';\">00</td>");
     expect(payload.html).toContain('<table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">');
     expect(payload.html).toContain("font-family:'Times New Roman',serif;font-size:14pt;");
     expect(payload.html).toContain('border:.5pt solid windowtext;');
     expect(payload.html).toContain('ÚT BẮC HÒA &amp; CO');
+
+    const compoundRow = buildSlipExcelRow({
+      id: 'row-2',
+      fileName: 'phieu-10.jpg',
+      ocrData: makeOcrSlip(),
+      normalizedCustomerName: 'QUÂN HƯNG HÀ',
+      defaultContractNo: '01+02',
+    });
+    const compoundPayload = buildExcelClipboardPayload([compoundRow], { datePasteFormat: 'iso' });
+    expect(compoundPayload.excelPasteText).toMatch(/^01\+02\t/);
 
     const withHeader = buildExcelClipboardPayload([row], {
       datePasteFormat: 'dmy-text',

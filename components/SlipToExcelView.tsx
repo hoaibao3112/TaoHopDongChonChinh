@@ -67,6 +67,33 @@ function parseDmyToUtcDate(dmy: string): Date | null {
   return new Date(Date.UTC(yyyy, mm - 1, dd));
 }
 
+async function copyPlainTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fallback textarea
+    }
+  }
+  if (typeof document !== 'undefined') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-99999px';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export default function SlipToExcelView() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewUrlsRef = useRef<Set<string>>(new Set());
@@ -319,11 +346,11 @@ export default function SlipToExcelView() {
       datePasteFormat,
       includeHeaders,
     });
-    const ok = await copyRichZaloToClipboard(payload.html, payload.plainText);
+    const ok = await copyPlainTextToClipboard(payload.excelPasteText);
     if (ok) {
       setCopyFeedback({
         type: 'success',
-        message: `Đã copy ${payload.rowCount} dòng (cột A → I, giữ nguyên '00', viền đen & Times New Roman 14pt)! Qua Excel bấm Ctrl + V để dán.`,
+        message: `Đã copy ${payload.rowCount} dòng (giữ nguyên 100% font 14, đường kẻ ngang/dọc sẵn có của Excel và vẫn giữ số '00')! Qua Excel bấm Ctrl + V để dán.`,
       });
     } else {
       setCopyFeedback({
@@ -333,19 +360,19 @@ export default function SlipToExcelView() {
     }
   };
 
-  const handleCopyPlainTsvToExcel = async () => {
+  const handleCopyHtmlTableToExcel = async () => {
     if (rows.length === 0) return;
     const payload = buildExcelClipboardPayload(rows, {
       datePasteFormat,
       includeHeaders,
     });
-    try {
-      await navigator.clipboard.writeText(payload.plainText);
+    const ok = await copyRichZaloToClipboard(payload.html, payload.plainText);
+    if (ok) {
       setCopyFeedback({
         type: 'success',
-        message: `Đã copy giá trị thuần (${payload.rowCount} dòng)! Khi dán giữ nguyên 100% khung viền/màu sẵn có trên file Excel.`,
+        message: `Đã copy dạng bảng HTML (${payload.rowCount} dòng) để dán vào sheet mới chưa kẻ khung.`,
       });
-    } catch {
+    } else {
       setCopyFeedback({
         type: 'error',
         message: 'Trình duyệt chặn ghi Clipboard. Vui lòng thử nút Copy mặc định hoặc Tải Excel.',
@@ -358,7 +385,7 @@ export default function SlipToExcelView() {
       datePasteFormat,
       includeHeaders: false,
     });
-    const ok = await copyRichZaloToClipboard(payload.html, payload.plainText);
+    const ok = await copyPlainTextToClipboard(payload.excelPasteText);
     if (ok) {
       setCopiedRowId(row.id);
       window.setTimeout(() => {
@@ -752,11 +779,11 @@ export default function SlipToExcelView() {
 
               <button
                 type="button"
-                onClick={handleCopyPlainTsvToExcel}
-                title="Chỉ copy chữ & số để dán đè không đổi định dạng/viền sẵn có của Excel (dùng nếu cột A đã format Text)"
-                className="rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                onClick={handleCopyHtmlTableToExcel}
+                title="Chỉ dùng khi dán vào file Excel trắng chưa kẻ ô sẵn"
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
-                Copy Giữ Khung Cũ
+                Copy Kèm Bảng (HTML)
               </button>
 
               <button

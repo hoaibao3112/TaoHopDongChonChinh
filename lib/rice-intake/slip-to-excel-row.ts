@@ -292,6 +292,14 @@ function sanitizeTsvCell(text: string): string {
   return text.replace(/[\t\r\n]+/g, ' ').trim();
 }
 
+function formatPlainCellPreservingLeadingZero(text: string): string {
+  const cleaned = sanitizeTsvCell(text);
+  if (/^0\d+$/.test(cleaned)) {
+    return `="${cleaned}"`;
+  }
+  return cleaned;
+}
+
 export interface ExcelClipboardOptions {
   datePasteFormat?: DatePasteFormat;
   includeHeaders?: boolean;
@@ -300,6 +308,8 @@ export interface ExcelClipboardOptions {
 export interface ExcelClipboardPayload {
   html: string;
   plainText: string;
+  /** TSV chuyên dùng dán Ctrl+V giữ nguyên 100% font/đường kẻ sẵn có của Excel và vẫn giữ số '00' */
+  excelPasteText: string;
   rowCount: number;
 }
 
@@ -315,6 +325,7 @@ export function buildExcelClipboardPayload(
 
   const htmlRows: string[] = [];
   const tsvLines: string[] = [];
+  const excelPasteLines: string[] = [];
 
   const baseTdStyle =
     "font-family:'Times New Roman',serif;font-size:14pt;color:#000000;border:.5pt solid windowtext;vertical-align:middle;";
@@ -325,7 +336,9 @@ export function buildExcelClipboardPayload(
         `<th style="${baseTdStyle}font-weight:bold;background:#f1f5f9;text-align:center;">${escapeHtml(col.label)}</th>`
     ).join('');
     htmlRows.push(`<tr>${headerCellsHtml}</tr>`);
-    tsvLines.push(EXCEL_COLUMN_DEFS.map((col) => col.label).join('\t'));
+    const headerLine = EXCEL_COLUMN_DEFS.map((col) => col.label).join('\t');
+    tsvLines.push(headerLine);
+    excelPasteLines.push(headerLine);
   }
 
   for (const row of rows) {
@@ -356,17 +369,31 @@ export function buildExcelClipboardPayload(
       `</tr>`
     );
 
-    tsvLines.push(
-      [colA, colB, colC, colD, colE, colF, colG, colH, colI].map(sanitizeTsvCell).join('\t')
+    const rawCells = [colA, colB, colC, colD, colE, colF, colG, colH, colI];
+    tsvLines.push(rawCells.map(sanitizeTsvCell).join('\t'));
+    excelPasteLines.push(
+      [
+        formatPlainCellPreservingLeadingZero(colA),
+        sanitizeTsvCell(colB),
+        sanitizeTsvCell(colC),
+        sanitizeTsvCell(colD),
+        sanitizeTsvCell(colE),
+        sanitizeTsvCell(colF),
+        formatPlainCellPreservingLeadingZero(colG),
+        sanitizeTsvCell(colH),
+        sanitizeTsvCell(colI),
+      ].join('\t')
     );
   }
 
   const html = `<table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;"><tbody>${htmlRows.join('')}</tbody></table>`;
   const plainText = tsvLines.join('\n');
+  const excelPasteText = excelPasteLines.join('\n');
 
   return {
     html,
     plainText,
+    excelPasteText,
     rowCount: rows.length,
   };
 }
