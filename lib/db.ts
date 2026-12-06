@@ -245,6 +245,32 @@ export async function saveDangTaiListToDb(dateStr: string, list: XeDangTai[]): P
   }
 }
 
+export async function getDangTaiMonthCountsFromDb(
+  yearMonth: string
+): Promise<Record<string, number> | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT date, jsonb_array_length(items) AS cnt
+       FROM dang_tai_records
+       WHERE date LIKE $1 AND jsonb_typeof(items) = 'array' AND jsonb_array_length(items) > 0`,
+      [`${yearMonth}-%`]
+    );
+    const counts: Record<string, number> = {};
+    for (const row of res.rows) {
+      const d = String(row.date || '');
+      const cnt = Number(row.cnt) || 0;
+      if (d && cnt > 0) counts[d] = cnt;
+    }
+    return counts;
+  } catch (err) {
+    console.warn('[DB getDangTaiMonthCounts Warning]:', err);
+    return null;
+  }
+}
+
 /**
  * Đọc toàn bộ danh bạ tài xế từ Supabase Postgres
  */

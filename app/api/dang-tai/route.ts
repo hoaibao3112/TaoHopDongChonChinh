@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isRequestAuthenticated } from '@/lib/auth';
-import { getDangTaiList, saveDangTaiList } from '@/lib/dang-tai/storage';
+import {
+  getDangTaiList,
+  getDangTaiMonthCounts,
+  saveDangTaiList,
+} from '@/lib/dang-tai/storage';
 import { calculateDangTaiSummary } from '@/lib/dang-tai/orderValidator';
 import { XeDangTai } from '@/lib/dang-tai/types';
 
@@ -21,6 +25,17 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
+  const monthParam = searchParams.get('month');
+  if (monthParam) {
+    try {
+      const counts = await getDangTaiMonthCounts(monthParam);
+      return NextResponse.json({ success: true, month: monthParam, counts });
+    } catch (err: unknown) {
+      console.error('[API DangTai GET Month Error]:', err);
+      return NextResponse.json({ error: 'Lỗi tải lịch tháng đăng tài' }, { status: 500 });
+    }
+  }
+
   const date = searchParams.get('date') || getTodayString();
 
   try {

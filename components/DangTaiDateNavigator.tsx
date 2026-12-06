@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 interface DangTaiDateNavigatorProps {
   selectedDate: string; // YYYY-MM-DD
@@ -44,10 +44,27 @@ export default function DangTaiDateNavigator({
   onSelectDate,
 }: DangTaiDateNavigatorProps) {
   const [showMonthGrid, setShowMonthGrid] = useState(false);
+  const [monthCounts, setMonthCounts] = useState<Record<string, number>>({});
 
   const selectedObj = useMemo(() => parseIso(selectedDate), [selectedDate]);
   const selectedYear = selectedObj.getFullYear();
   const selectedMonth = selectedObj.getMonth() + 1; // 1..12
+
+  useEffect(() => {
+    const ym = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
+    let cancelled = false;
+    fetch(`/api/dang-tai?month=${encodeURIComponent(ym)}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { success?: boolean; counts?: Record<string, number> } | null) => {
+        if (!cancelled && data?.success && data.counts) {
+          setMonthCounts(data.counts);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedYear, selectedMonth]);
 
   // 7 ngày (T2 -> CN) của tuần chứa selectedDate
   const weekDays = useMemo(() => {
@@ -252,28 +269,48 @@ export default function DangTaiDateNavigator({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-1">
-            {monthCells.map((c) => (
-              <button
-                key={c.iso}
-                type="button"
-                onClick={() => {
-                  onSelectDate(c.iso);
-                  setShowMonthGrid(false);
-                }}
-                className={`rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
-                  c.isSelected
-                    ? 'bg-blue-600 text-white font-black shadow-sm'
-                    : c.isToday
-                    ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 font-black'
-                    : c.inMonth
-                    ? 'bg-slate-50 hover:bg-blue-50 text-slate-800'
-                    : 'bg-white text-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                {c.dayNum}
-              </button>
-            ))}
+          <div className="grid grid-cols-7 gap-2 justify-items-center">
+            {monthCells.map((c) => {
+              const count = monthCounts[c.iso] || 0;
+              const hasData = c.inMonth && count > 0;
+              return (
+                <button
+                  key={c.iso}
+                  type="button"
+                  onClick={() => {
+                    onSelectDate(c.iso);
+                    setShowMonthGrid(false);
+                  }}
+                  title={
+                    hasData
+                      ? `${count} xe đăng tài`
+                      : c.inMonth
+                      ? 'Chưa có đăng tài'
+                      : ''
+                  }
+                  className={`flex h-10 w-10 flex-col items-center justify-center rounded-full border text-xs font-bold transition cursor-pointer ${
+                    !c.inMonth
+                      ? 'border-transparent bg-transparent text-slate-300'
+                      : hasData
+                      ? 'bg-emerald-500 border-emerald-600 text-white shadow-xs hover:bg-emerald-600 font-black'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  } ${
+                    c.isSelected
+                      ? 'ring-2 ring-blue-600 ring-offset-2'
+                      : c.isToday && c.inMonth
+                      ? 'ring-2 ring-amber-400 ring-offset-1'
+                      : ''
+                  }`}
+                >
+                  <span className="leading-none">{c.dayNum}</span>
+                  {hasData && (
+                    <span className="text-[9px] font-bold leading-none mt-0.5 text-emerald-50">
+                      {count}x
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

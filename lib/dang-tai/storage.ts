@@ -1,7 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import { XeDangTai } from './types';
-import { getDangTaiListFromDb, saveDangTaiListToDb } from '@/lib/db';
+import {
+  getDangTaiListFromDb,
+  getDangTaiMonthCountsFromDb,
+  saveDangTaiListToDb,
+} from '@/lib/db';
 
 function getRedisConfig(): { url: string; token: string } | null {
   const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, '');
@@ -115,4 +119,44 @@ export async function saveDangTaiList(dateStr: string, list: XeDangTai[]): Promi
   }
 
   return true;
+}
+
+/**
+ * Lấy số lượng xe đăng tài theo từng ngày trong tháng (YYYY-MM)
+ */
+export async function getDangTaiMonthCounts(
+  yearMonth: string
+): Promise<Record<string, number>> {
+  const cleanYm = yearMonth.replace(/[^0-9-]/g, '').slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(cleanYm)) return {};
+
+  // 1. Ưu tiên PostgreSQL
+  try {
+    const dbCounts = await getDangTaiMonthCountsFromDb(cleanYm);
+    if (dbCounts !== null) return dbCounts;
+  } catch (err) {
+    console.warn('[Storage] Lỗi đọc tháng từ DB:', err);
+  }
+
+  // 2. Fallback file cục bộ data/dang-tai/YYYY-MM-*.json
+  const counts: Record<string, number> = {};
+  try {
+    const dir = path.join(process.cwd(), 'data', 'dang-tai');
+    if (fs.existsSync(dir)) {
+      const files = fs
+        .readdirSync(dir)
+        .filter((f) => f.startsWith(`${cleanYm}-`) && f.endsWith('.json'));
+      for (const f of files) {
+        try {
+          const raw = fs.readFileSync(path.join(dir, f), 'utf-8');
+          const list = JSON.parse(raw);
+          if (Array.isArray(list) && list.length > 0) {
+            counts[f.slice(0, -5)] = list.length;
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+
+  return counts;
 }

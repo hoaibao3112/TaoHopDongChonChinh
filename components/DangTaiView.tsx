@@ -13,6 +13,7 @@ import {
 import DriverCombobox from '@/components/DriverCombobox';
 import CustomerCombobox from '@/components/CustomerCombobox';
 import DangTaiDateNavigator from '@/components/DangTaiDateNavigator';
+import DangTaiMonthCalendarModal from '@/components/DangTaiMonthCalendarModal';
 import DangTaiDispatchView from '@/components/DangTaiDispatchView';
 import ContractScheduleView from '@/components/ContractScheduleView';
 import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang-tai/customers';
@@ -65,6 +66,7 @@ interface ScanResultItem {
 
 export default function DangTaiView() {
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString);
+  const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
   const [activeSubTab, setActiveSubTab] = useState<'list' | 'dispatch' | 'contracts'>('list');
   const [allowHistoryEdit, setAllowHistoryEdit] = useState<boolean>(false);
   const isHistoricalDate = selectedDate !== getTodayString();
@@ -1407,14 +1409,14 @@ ${varietyStr}
         <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2.5 sm:self-center">
           {/* Chọn ngày + Dãy nút 7 ngày gần nhất */}
           <div className="flex flex-col gap-1.5 w-full sm:w-auto">
-            <div className="flex items-center gap-2 rounded-2xl bg-white/10 px-3.5 py-2 ring-1 ring-white/20 backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => setShowCalendarModal(true)}
+              className="flex items-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 px-3.5 py-2 ring-1 ring-white/20 backdrop-blur-md transition cursor-pointer"
+              title="Ấn để mở lịch tròn cả tháng (ngày có đăng tài tô màu xanh)"
+            >
               <span className="text-xs font-semibold text-blue-200">📅 Ngày:</span>
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
-              />
+              <span className="text-xs font-bold text-white">{formatDateVN(selectedDate)}</span>
               <span
                 className={`rounded-lg px-2 py-0.5 text-[10px] font-bold border whitespace-nowrap ${
                   !isHistoricalDate
@@ -1426,7 +1428,7 @@ ${varietyStr}
               >
                 {!isHistoricalDate ? 'Hôm nay (24H)' : allowHistoryEdit ? 'Lịch Sử (Đang Sửa)' : 'Lịch Sử'}
               </span>
-            </div>
+            </button>
 
             {/* Dãy nút chuyển nhanh 7 ngày gần nhất */}
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 max-w-full">
@@ -1491,6 +1493,14 @@ ${varietyStr}
         selectedDate={selectedDate}
         todayStr={getTodayString()}
         onSelectDate={(iso) => setSelectedDate(iso)}
+      />
+
+      <DangTaiMonthCalendarModal
+        isOpen={showCalendarModal}
+        selectedDate={selectedDate}
+        todayStr={getTodayString()}
+        onSelectDate={(iso) => setSelectedDate(iso)}
+        onClose={() => setShowCalendarModal(false)}
       />
 
       {/* BANNER CHẾ ĐỘ LỊCH SỬ KHI XEM NGÀY CŨ (CHO PHÉP MỞ KHÓA CẬP NHẬT) */}
