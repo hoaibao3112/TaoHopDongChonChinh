@@ -40,7 +40,9 @@ export default function BaoCaoHopDongView() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [excelBuffer, setExcelBuffer] = useState<ArrayBuffer | null>(null);
   const [excelFileName, setExcelFileName] = useState<string>('');
+  const [excelFileSourceInfo, setExcelFileSourceInfo] = useState<string>('');
   const [isLoadingSample, setIsLoadingSample] = useState<boolean>(false);
+  const [isDraggingExcel, setIsDraggingExcel] = useState<boolean>(false);
 
   // Mặc định báo cáo hôm nay: lọc kế hoạch nhận từ ngày kế tiếp (reportDate + 1) đến hết, kiểm tra HĐ ký mới hôm qua
   const [reportDate, setReportDate] = useState<string>(todayIso);
@@ -52,14 +54,19 @@ export default function BaoCaoHopDongView() {
     useState<GeneratedContractExcelReport | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved !== null) {
-        setRawText(saved);
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved !== null) {
+          setRawText((prev) =>
+            prev === SAMPLE_CONTRACT_REPORT_TEXT ? saved : prev
+          );
+        }
+      } catch {
+        // ignore localStorage errors
       }
-    } catch {
-      // ignore localStorage errors
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const handleChangeText = (val: string) => {
@@ -128,16 +135,29 @@ export default function BaoCaoHopDongView() {
     }
   };
 
+  const loadSelectedExcelFile = async (file: File) => {
+    try {
+      const buffer = await file.arrayBuffer();
+      const modDate = new Date(file.lastModified);
+      const timeLabel = Number.isNaN(modDate.getTime())
+        ? 'file trên máy'
+        : `file trên máy, sửa lúc ${modDate.toLocaleTimeString('vi-VN', { hour12: false })} ${modDate.toLocaleDateString('vi-VN')}`;
+      setExcelBuffer(buffer);
+      setExcelFileName(file.name);
+      setExcelFileSourceInfo(timeLabel);
+      applyExcelBuffer(buffer, file.name);
+    } catch {
+      setErrorMessage(
+        'Không đọc được nội dung file Excel vừa chọn (có thể Excel đang lưu dở hoặc đổi file sau khi chọn). Hãy bấm Ctrl+S trong Excel rồi chọn nạp lại file.'
+      );
+    }
+  };
+
   const handleExcelFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const buffer = await file.arrayBuffer();
-      setExcelBuffer(buffer);
-      setExcelFileName(file.name);
-      applyExcelBuffer(buffer, file.name);
-    } catch {
-      setErrorMessage('Không đọc được nội dung file Excel vừa chọn.');
+      await loadSelectedExcelFile(file);
     } finally {
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
@@ -149,16 +169,27 @@ export default function BaoCaoHopDongView() {
     setIsLoadingSample(true);
     setErrorMessage(null);
     try {
-      const res = await fetch('/api/bao-cao-hop-dong/sample');
+      const res = await fetch(`/api/bao-cao-hop-dong/sample?t=${Date.now()}`, {
+        cache: 'no-store',
+      });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error || `HTTP ${res.status}`);
       }
       const buffer = await res.arrayBuffer();
       const rawName = res.headers.get('X-Sample-Filename');
+      const rawMtime = res.headers.get('X-Sample-Mtime');
       const fileName = rawName ? decodeURIComponent(rawName) : 'HỢP ĐỒNG LÚA NĂM 2026.xlsx';
+      let sourceLabel = 'file mẫu trên server (cần push code nếu vừa sửa trên máy)';
+      if (rawMtime) {
+        const mdt = new Date(rawMtime);
+        if (!Number.isNaN(mdt.getTime())) {
+          sourceLabel = `file mẫu server, lưu lúc ${mdt.toLocaleTimeString('vi-VN', { hour12: false })} ${mdt.toLocaleDateString('vi-VN')}`;
+        }
+      }
       setExcelBuffer(buffer);
       setExcelFileName(fileName);
+      setExcelFileSourceInfo(sourceLabel);
       applyExcelBuffer(buffer, fileName);
     } catch (err) {
       setErrorMessage(
@@ -341,7 +372,26 @@ export default function BaoCaoHopDongView() {
       )}
 
       {/* KHỐI NẠP FILE EXCEL HỢP ĐỒNG TỰ ĐỘNG */}
-      <section className="rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm space-y-4">
+      <section
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingExcel(true);
+        }}
+        onDragLeave={() => setIsDraggingExcel(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingExcel(false);
+          const dropped = Array.from(e.dataTransfer.files || []).find((f) =>
+            /\.(xlsx|xls)$/i.test(f.name)
+          );
+          if (dropped) {
+            void loadSelectedExcelFile(dropped);
+          }
+        }}
+        className={`rounded-3xl border bg-white p-5 shadow-sm space-y-4 transition-colors ${
+          isDraggingExcel ? 'border-emerald-500 bg-emerald-50/40' : 'border-emerald-200'
+        }`}
+      >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
           <div>
             <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
@@ -473,6 +523,7 @@ export default function BaoCaoHopDongView() {
             <div className="flex flex-wrap items-center gap-2 text-slate-600">
               <span className="rounded-lg bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5">
                 📎 {excelFileName}
+                {excelFileSourceInfo ? ` (${excelFileSourceInfo})` : ''}
               </span>
               {excelSummary && (
                 <span>

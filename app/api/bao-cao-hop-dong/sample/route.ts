@@ -37,12 +37,15 @@ export async function GET(req: NextRequest) {
     }
 
     const buffer = fs.readFileSync(filePath);
+    const stat = fs.statSync(filePath);
     return new NextResponse(buffer, {
       status: 200,
       headers: {
         'Content-Type':
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'X-Sample-Filename': encodeURIComponent(DEFAULT_CONTRACT_FILE),
+        'X-Sample-Mtime': stat.mtime.toISOString(),
+        'Cache-Control': 'no-store, max-age=0',
       },
     });
   } catch (err) {
