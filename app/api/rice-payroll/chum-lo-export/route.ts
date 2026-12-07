@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import XLSX from 'xlsx-js-style';
 import { finalizeWorkbookWithPrintSetup } from '@/lib/excel/excelPrintHelper';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
+import { requireAuthRoles } from '@/lib/auth';
 import { ChumLoExportPayload } from '@/lib/rice-payroll/chum-lo-types';
 import { DEFAULT_CHUM_LO_WORKERS } from '@/lib/rice-payroll/team-chum-lo-workers';
 
@@ -83,13 +84,13 @@ function setCell(
   style: XLSX.CellStyle,
   numFmt?: string,
 ) {
-  ws[addr] = { t: type, v: value, s: style, ...(numFmt ? { z: numFmt } : {}) };
+  const safeVal = type === 's' && typeof value === 'string' ? sanitizeExcelCell(value) : value;
+  ws[addr] = { t: type, v: safeVal, s: style, ...(numFmt ? { z: numFmt } : {}) };
 }
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body: ChumLoExportPayload = await req.json();
@@ -106,7 +107,7 @@ export async function POST(req: NextRequest) {
     const mm = String(month).padStart(2, '0');
     const yyyy = String(year);
 
-    const parseDateSortKey = (dateVal?: any): number => {
+    const parseDateSortKey = (dateVal?: unknown): number => {
       if (!dateVal) return 0;
       const str = String(dateVal).trim();
       if (str.includes('/')) {

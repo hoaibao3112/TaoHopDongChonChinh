@@ -15,10 +15,10 @@ describe('Báo Cáo Lúa Khô Chưa Xay (Theo Đầu Lúa Khô)', () => {
     expect(res.role).toBe('baocao');
     expect(res.redirectUrl).toBe('/bao-cao-chua-xay');
 
-    // Mật khẩu hoaibao không dẫn đến bao-cao-chua-xay
+    // Mật khẩu hoaibao dùng quyền quản trị hợp nhất
     const resHoaibao = checkPassword('hoaibao');
-    expect(resHoaibao.role).toBe('payroll');
-    expect(resHoaibao.redirectUrl).toBe('/tinh-luong');
+    expect(resHoaibao.role).toBe('admin');
+    expect(resHoaibao.redirectUrl).toBe('/');
   });
 
   it('trích xuất % hao hụt KCS lớn nhất chính xác từ nhiều định dạng khác nhau', () => {

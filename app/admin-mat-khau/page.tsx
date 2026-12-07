@@ -2,10 +2,8 @@ import React from 'react';
 import { cookies } from 'next/headers';
 import {
   SESSION_COOKIE_NAME,
-  computePasswordVersion,
-  verifySessionJwt,
+  verifyAdminSessionFromToken,
 } from '@/lib/auth';
-import { getRolePasswords } from '@/lib/passwordStore';
 import AppHeader from '@/components/AppHeader';
 import AdminPasswordsView from '@/components/AdminPasswordsView';
 import AdminPasswordGate from './AdminPasswordGate';
@@ -18,23 +16,9 @@ export const metadata = {
 export default async function AdminMatKhauPage() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  const payload = token ? verifySessionJwt(token) : null;
+  const auth = await verifyAdminSessionFromToken(token);
 
-  let hasAccess = !!payload && payload.role === 'admin';
-
-  if (hasAccess && payload?.pv) {
-    const currentMap = await getRolePasswords();
-    const adminEnv = process.env.APP_PASSWORD;
-    const isEnvAdmin = adminEnv && payload.pv === computePasswordVersion(adminEnv);
-    const isDevAdmin =
-      process.env.NODE_ENV !== 'production' && payload.pv === computePasswordVersion('matkhau123');
-    const isPayrollAdmin = payload.pv === computePasswordVersion(currentMap.payroll);
-    if (!isEnvAdmin && !isDevAdmin && !isPayrollAdmin) {
-      hasAccess = false;
-    }
-  }
-
-  if (!hasAccess) {
+  if (!auth.ok) {
     return <AdminPasswordGate />;
   }
 

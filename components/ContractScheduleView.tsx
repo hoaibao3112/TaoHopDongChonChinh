@@ -31,6 +31,14 @@ interface ContractScheduleViewProps {
   selectedDate: string;
 }
 
+function createScheduleRowId(suffix: string): string {
+  return `hd-${Date.now()}-${suffix}`;
+}
+
+function getTodayIsoString(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 function formatDateVN(dateStr: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || 'Chưa có ngày';
   const [y, m, d] = dateStr.split('-');
@@ -113,10 +121,12 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
   const fileInputRef = useRef<HTMLInputElement>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
+  const [prevSelectedDate, setPrevSelectedDate] = useState(selectedDate);
+  if (prevSelectedDate !== selectedDate) {
+    setPrevSelectedDate(selectedDate);
     setFilterDate(selectedDate);
     setPushDate(selectedDate);
-  }, [selectedDate]);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -361,9 +371,9 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     }
     const qty = Number(newRow.quantityKg) || 0;
     const item: ContractScheduleItem = {
-      id: `hd-${Date.now()}-manual`,
+      id: createScheduleRowId('manual'),
       kcs: (newRow.kcs || '').trim().toUpperCase(),
-      signDate: new Date().toISOString().slice(0, 10),
+      signDate: getTodayIsoString(),
       contractNo: (newRow.contractNo || '').trim(),
       priceType: newRow.priceType || 'CỐ ĐỊNH',
       supplier: newRow.supplier.trim().toUpperCase(),
@@ -399,7 +409,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     const half2 = baseQty - half1;
     const copy: ContractScheduleItem = {
       ...item,
-      id: `hd-${Date.now()}-split`,
+      id: createScheduleRowId('split'),
       quantityKg: half2,
       remainingKg: half2,
       actualReceivedKg: 0,
@@ -622,7 +632,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
       }
 
       const selectedSet = new Set(pickingItem.vehicleIds);
-      let movedNames: string[] = [];
+      const movedNames: string[] = [];
       const nextVehicles = latestData.data.vehicles.map((v) => {
         if (!selectedSet.has(v.id)) return v;
         const canMoveToWait =

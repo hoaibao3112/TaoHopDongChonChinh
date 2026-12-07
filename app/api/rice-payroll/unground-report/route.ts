@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as XLSX from 'xlsx';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import {
   parseUngroundKhoExcel,
   parseUngroundTuoiExcel,
@@ -58,10 +59,11 @@ function resolveFilePath(cwd: string, newName: string, legacyName: string): stri
   return null;
 }
 
+const UNGROUND_REPORT_ROLES = ['admin', 'payroll', 'baocao', 'chingoc', 'dangtai'] as const;
+
 export async function GET(request: NextRequest) {
-  if (!isRequestAuthenticated(request)) {
-    return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(request, UNGROUND_REPORT_ROLES);
+  if (!auth.ok) return auth.response;
 
   try {
     let khoBatches: UngroundKhoBatch[] = [];
@@ -129,9 +131,8 @@ export async function GET(request: NextRequest) {
  * Parse mẻ lúa và lưu vĩnh viễn (nếu filesystem cho phép) hoặc trả batches về để client lưu LocalStorage.
  */
 export async function PUT(request: NextRequest) {
-  if (!isRequestAuthenticated(request)) {
-    return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(request, UNGROUND_REPORT_ROLES, { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const formData = await request.formData();
@@ -194,9 +195,8 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!isRequestAuthenticated(request)) {
-    return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(request, UNGROUND_REPORT_ROLES, { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const contentType = request.headers.get('content-type') || '';
@@ -264,7 +264,7 @@ export async function POST(request: NextRequest) {
 
       const summaryRows = report.items.map((it, idx) => [
         idx + 1,
-        it.loaiLua,
+        sanitizeExcelCell(it.loaiLua),
         it.khoKg,
         it.khoTons,
         it.tuoiKg,
@@ -297,10 +297,10 @@ export async function POST(request: NextRequest) {
       const khoHeader = [['STT', 'NGÀY CÂN', 'KHÁCH HÀNG / NCC', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'SỐ LƯỢNG LÚA KHÔ (KG)', 'TẤN']];
       const khoRows = (khoBatches as UngroundKhoBatch[]).map((b, idx) => [
         idx + 1,
-        b.ngayCan,
-        b.khachHang || '',
-        b.xe || '',
-        b.loaiLua,
+        sanitizeExcelCell(b.ngayCan),
+        sanitizeExcelCell(b.khachHang || ''),
+        sanitizeExcelCell(b.xe || ''),
+        sanitizeExcelCell(b.loaiLua),
         b.slKg,
         Math.floor(b.slKg / 1000),
       ]);
@@ -313,13 +313,13 @@ export async function POST(request: NextRequest) {
       ];
       const tuoiRows = (tuoiBatches as UngroundTuoiBatch[]).map((b, idx) => [
         idx + 1,
-        b.ngayCan,
-        b.ngayNhapSay,
-        b.khachHang || '',
-        b.xe || '',
-        b.loaiLua,
+        sanitizeExcelCell(b.ngayCan),
+        sanitizeExcelCell(b.ngayNhapSay),
+        sanitizeExcelCell(b.khachHang || ''),
+        sanitizeExcelCell(b.xe || ''),
+        sanitizeExcelCell(b.loaiLua),
         b.slKg,
-        b.kcsPercent ? b.kcsPercent + '%' : b.kcsRaw || '',
+        b.kcsPercent ? b.kcsPercent + '%' : sanitizeExcelCell(b.kcsRaw || ''),
       ]);
       const wsTuoi = XLSX.utils.aoa_to_sheet([...tuoiHeader, ...tuoiRows]);
       XLSX.utils.book_append_sheet(wb, wsTuoi, 'LÚA TƯƠI CHỜ SẤY');

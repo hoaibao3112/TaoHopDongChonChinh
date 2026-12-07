@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import { DailyIntakePlan, VehicleItem } from './types';
 
 function formatVietnamesePlanTitle(dateStr: string): string {
@@ -91,17 +92,17 @@ export async function buildDailyPlanExcelBuffer(
 
     const vals: (string | number)[] = [
       idx + 1,
-      row.kcs,
-      row.supplier,
-      row.contractNo,
-      row.riceType,
+      sanitizeExcelCell(row.kcs),
+      sanitizeExcelCell(row.supplier),
+      sanitizeExcelCell(row.contractNo),
+      sanitizeExcelCell(row.riceType),
       row.quantityKg > 0 ? row.quantityKg : '',
       row.pricePerKg > 0 ? row.pricePerKg : '',
       amount > 0 ? amount : '',
-      row.location,
-      row.note,
-      ptLines,
-      row.receiveNote || '',
+      sanitizeExcelCell(row.location),
+      sanitizeExcelCell(row.note),
+      sanitizeExcelCell(ptLines),
+      sanitizeExcelCell(row.receiveNote || ''),
     ];
 
     vals.forEach((val, cIdx) => {

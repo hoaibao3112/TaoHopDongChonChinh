@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
+import { checkRateLimitAsync, getClientIp } from '@/lib/security/rateLimit';
 import { extractDangTaiSlipData } from '@/lib/dang-tai/ocr';
 import { processWeighingSlip, calculateDangTaiSummary } from '@/lib/dang-tai/orderValidator';
 import { getDangTaiList, saveDangTaiList } from '@/lib/dang-tai/storage';
@@ -19,8 +20,15 @@ function getTodayString(): string {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
+  const auth = requireAuthRoles(req, ['admin', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
+
+  const rl = await checkRateLimitAsync(getClientIp(req), 'dang-tai-scan', 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Quá nhiều yêu cầu quét AI. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.` },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
   }
 
   try {

@@ -228,20 +228,30 @@ QUY TẮC BẮT BUỘC:
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
-          const rawItems = Array.isArray(parsed.danhSach) ? parsed.danhSach : [];
+          const rawItems = (Array.isArray(parsed.danhSach) ? parsed.danhSach : []) as Array<
+            Record<string, unknown>
+          >;
 
           // Import helpers dynamically or inline
           const { isValidPlateFormat, normalizeEstimatedWeight, formatPlateDisplay } = await import('./plate');
 
-          const items: import('./types').OcrBangDangTaiItem[] = rawItems.map((item: any, idx: number) => {
+          const items: import('./types').OcrBangDangTaiItem[] = rawItems.map((item, idx: number) => {
             const plateStr = String(item.bienSoXe || '').trim().toUpperCase();
             const isValidPlate = isValidPlateFormat(plateStr);
-            const uocTinhKg = normalizeEstimatedWeight(item.soLuongUocTinh);
+            const uocTinhKg = normalizeEstimatedWeight(
+              typeof item.soLuongUocTinh === 'string' || typeof item.soLuongUocTinh === 'number'
+                ? item.soLuongUocTinh
+                : undefined
+            );
 
-            const uncertainFields = Array.isArray(item.uncertainFields) ? [...item.uncertainFields] : [];
+            const uncertainFields = Array.isArray(item.uncertainFields)
+              ? item.uncertainFields.map((f) => String(f))
+              : [];
             if (!isValidPlate && !uncertainFields.includes('bienSoXe')) {
               uncertainFields.push('bienSoXe');
             }
+
+            const rawCanhBao = typeof item.canhBao === 'string' ? item.canhBao : undefined;
 
             return {
               tempId: `temp_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
@@ -256,7 +266,7 @@ QUY TẮC BẮT BUỘC:
               ghiChu: item.ghiChu ? String(item.ghiChu).trim() : undefined,
               confidence: item.confidence === 'low' ? 'low' : item.confidence === 'medium' ? 'medium' : 'high',
               uncertainFields,
-              canhBao: item.canhBao || (!isValidPlate ? 'Biển số chưa đúng định dạng chuẩn xe VN' : undefined),
+              canhBao: rawCanhBao || (!isValidPlate ? 'Biển số chưa đúng định dạng chuẩn xe VN' : undefined),
               isValidPlate,
             };
           });

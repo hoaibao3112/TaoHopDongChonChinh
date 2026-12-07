@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import XLSX from 'xlsx-js-style';
 import { finalizeWorkbookWithPrintSetup } from '@/lib/excel/excelPrintHelper';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
+import { requireAuthRoles } from '@/lib/auth';
 import { NhapBatch, NhapTrauItem } from '@/lib/rice-payroll/nhap-types';
 import { RiceBatch } from '@/lib/rice-payroll/types';
 import { DOI_DUONG_WORKERS } from '@/lib/rice-payroll/team-duong-workers';
@@ -86,7 +87,8 @@ function setCell(
   style: XLSX.CellStyle,
   numFmt?: string,
 ) {
-  ws[addr] = { t: type, v: value, s: style, ...(numFmt ? { z: numFmt } : {}) };
+  const safeVal = type === 's' && typeof value === 'string' ? sanitizeExcelCell(value) : value;
+  ws[addr] = { t: type, v: safeVal, s: style, ...(numFmt ? { z: numFmt } : {}) };
 }
 
 export interface CS2UnifiedExportPayload {
@@ -106,9 +108,8 @@ export interface CS2UnifiedExportPayload {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body: CS2UnifiedExportPayload = await req.json();

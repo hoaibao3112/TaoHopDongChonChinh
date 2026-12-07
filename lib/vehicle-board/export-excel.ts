@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import { isVehicleOnLeave, sortVehiclesWithLeaveLast, VEHICLE_COLUMNS, VEHICLE_LEGEND_ROWS } from './defaults';
 import { VehicleBoardState, VehicleColumnId } from './types';
 
@@ -125,11 +126,11 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
           cell.value = {
             richText: [
               {
-                text: `${displayIdx}. ${item.name}\n`,
+                text: `${displayIdx}. ${sanitizeExcelCell(item.name)}\n`,
                 font: { name: 'Arial', size: 10, bold: isNN && !onLeave, italic: onLeave, color: { argb: nameColor } },
               },
               {
-                text: `(${item.note.toUpperCase()})`,
+                text: `(${sanitizeExcelCell(item.note.toUpperCase())})`,
                 font: {
                   name: 'Arial',
                   size: 9,
@@ -141,7 +142,7 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
             ],
           };
         } else {
-          cell.value = `${displayIdx}. ${item.name}`;
+          cell.value = `${displayIdx}. ${sanitizeExcelCell(item.name)}`;
           cell.font = { name: 'Arial', size: 10, bold: isNN && !onLeave, italic: onLeave, color: { argb: nameColor } };
         }
       } else {

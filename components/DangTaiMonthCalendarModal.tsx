@@ -34,19 +34,24 @@ export default function DangTaiMonthCalendarModal({
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const [prevSyncKey, setPrevSyncKey] = useState('');
+  const syncKey = isOpen ? selectedDate : '';
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
     if (isOpen) {
       const p = parseIso(selectedDate);
       setViewYear(p.year);
       setViewMonth(p.month);
     }
-  }, [isOpen, selectedDate]);
+  }
 
   useEffect(() => {
     if (!isOpen) return;
     const ym = `${viewYear}-${String(viewMonth).padStart(2, '0')}`;
     let cancelled = false;
-    setLoading(true);
+    queueMicrotask(() => {
+      if (!cancelled) setLoading(true);
+    });
     fetch(`/api/dang-tai?month=${encodeURIComponent(ym)}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { success?: boolean; counts?: Record<string, number> } | null) => {

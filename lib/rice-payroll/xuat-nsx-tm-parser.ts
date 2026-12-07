@@ -67,23 +67,29 @@ export function batchToXuatNSXTMEntry(
   const thanhTienVoBon = tons * donGiaVoBon;
   const tongThanhTien = thanhTienCoTro + thanhTienKhongTro + thanhTienChum + thanhTienVoBon;
 
-  const bAny = batch as any;
+  const bExt = batch as RiceBatch & {
+    soHD?: string;
+    soLuongKg?: number;
+    phuongTienTangBo?: string;
+    ghiChuCanNhap?: string;
+    soLieuLuaKhoKg?: number;
+  };
   return {
     id: batch.id,
-    soHD: bAny.soHD || '',
+    soHD: bExt.soHD || '',
     ngayCan: batch.weighDate || '',
     nhanVienThuMua: batch.purchaser || '',
     khachHang: batch.customerName || '',
     loaiLua: batch.riceType || '',
     maLo: batch.batchCode || '',
-    soLuongKg: bAny.soLuongKg || batch.freshWeightKg || 0,
-    phuongTienTangBo: bAny.phuongTienTangBo || batch.freshBoVehicle || batch.vehicleName || '',
+    soLuongKg: bExt.soLuongKg || batch.freshWeightKg || 0,
+    phuongTienTangBo: bExt.phuongTienTangBo || batch.freshBoVehicle || batch.vehicleName || '',
     ngayNhapSay: batch.dryDate || '',
     diaDiemSay: batch.dryFacility || 'NSX TM',
-    ghiChuCanNhap: bAny.ghiChuCanNhap || '',
+    ghiChuCanNhap: bExt.ghiChuCanNhap || '',
     canNhapSayKg: batch.dryWeightKg || 0,
     ngayXuongLuaKho: batch.dischargeDate || batch.dryDate || batch.weighDate || '',
-    soLieuLuaKhoKg: bAny.soLieuLuaKhoKg || 0,
+    soLieuLuaKhoKg: bExt.soLieuLuaKhoKg || 0,
     phuongTienChoLuaKho: batch.dryVehicle || 'VÔ BỒN',
     soLuongTan: tons,
     donGiaCoTro,
@@ -277,7 +283,7 @@ export function parseXuatNSXTMWorkbook(wb: XLSX.WorkBook): XuatNSXTMEntry[] {
 
   if (bkSheetName) {
     const ws = wb.Sheets[bkSheetName];
-    const data: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    const data: unknown[][] = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
     const entries: XuatNSXTMEntry[] = [];
 
     // Hàng tiêu đề thường ở dòng 3 (index 2) hoặc dòng 4 (index 3)
@@ -343,7 +349,7 @@ export function parseXuatNSXTMWorkbook(wb: XLSX.WorkBook): XuatNSXTMEntry[] {
   const wsMaster = wb.Sheets[masterSheetName];
   if (!wsMaster) return [];
 
-  const rawData: any[][] = XLSX.utils.sheet_to_json(wsMaster, { header: 1, defval: '' });
+  const rawData: unknown[][] = XLSX.utils.sheet_to_json<unknown[]>(wsMaster, { header: 1, defval: '' });
   const entries: XuatNSXTMEntry[] = [];
 
   for (let r = 3; r < rawData.length; r++) {

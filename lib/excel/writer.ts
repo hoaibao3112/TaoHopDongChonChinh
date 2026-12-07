@@ -119,7 +119,7 @@ export async function writeHuskRowsToExcel(
   settings: HuskSettings = DEFAULT_HUSK_SETTINGS
 ): Promise<WriteHuskResult> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(templateBuffer as any);
+  await workbook.xlsx.load(templateBuffer as Parameters<typeof workbook.xlsx.load>[0]);
 
   const targetSheetName = settings.sheetName || 'QUÝ';
   const worksheet = workbook.getWorksheet(targetSheetName) || workbook.worksheets[0];

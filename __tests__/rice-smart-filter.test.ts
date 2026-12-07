@@ -9,6 +9,8 @@ import { buildFilteredRiceWorkbookBuffer } from '../lib/rice-query/export-filter
 const FRESH_FILE = path.join(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
 const DRY_FILE = path.join(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
 
+const HAS_RICE_FILTER_REAL_FILES = fs.existsSync(FRESH_FILE) && fs.existsSync(DRY_FILE);
+
 describe('rice-smart-filter parser & engine', () => {
   it('chuyen cau hoi tieng Viet thanh bo loc Excel chuan xac', () => {
     const q1 = parseRiceQueryRuleBased('Lúa tươi hôm nay mã nào chưa được cân nhập sấy', {
@@ -60,7 +62,7 @@ describe('rice-smart-filter parser & engine', () => {
     expect(q6.intentType).toBe('availability');
   });
 
-  it('doc va loc chinh xac tren 2 file Excel thuc te cua Chon Chinh + kiem tra co ve / so tan + xuat Excel', async () => {
+  it.skipIf(!HAS_RICE_FILTER_REAL_FILES)('doc va loc chinh xac tren 2 file Excel thuc te cua Chon Chinh + kiem tra co ve / so tan + xuat Excel', async () => {
     expect(fs.existsSync(FRESH_FILE)).toBe(true);
     expect(fs.existsSync(DRY_FILE)).toBe(true);
 

@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import { reconcileDailyBatches } from '@/lib/rice-payroll/subset-sum-matcher';
 import { RiceBatch, DailyWorkReportInput } from '@/lib/rice-payroll/types';
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await req.json();

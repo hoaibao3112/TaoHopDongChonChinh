@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
   SESSION_COOKIE_NAME,
   computePasswordVersion,
+  isSameOrigin,
   setAuthCookie,
-  verifySessionJwt,
-  UserRole,
+  verifyAdminSessionFromToken,
 } from '@/lib/auth';
 import {
   DEFAULT_ROLE_PASSWORDS,
@@ -22,45 +23,24 @@ const NO_STORE_HEADERS = {
   Pragma: 'no-cache',
 };
 
-async function verifyAdminPasswordAccess(req: NextRequest): Promise<{ ok: boolean; role?: UserRole }> {
-  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return { ok: false };
-
-  const payload = verifySessionJwt(token);
-  if (!payload || payload.role !== 'admin') {
-    return { ok: false };
-  }
-
-  if (payload.pv) {
-    const currentMap = await getRolePasswords();
-    const adminEnv = process.env.APP_PASSWORD;
-    const isEnvAdmin = adminEnv && payload.pv === computePasswordVersion(adminEnv);
-    const isDevAdmin =
-      process.env.NODE_ENV !== 'production' && payload.pv === computePasswordVersion('matkhau123');
-    const isPayrollAdmin = payload.pv === computePasswordVersion(currentMap.payroll);
-    if (!isEnvAdmin && !isDevAdmin && !isPayrollAdmin) {
-      return { ok: false };
-    }
-  }
-
-  return { ok: true, role: payload.role };
-}
-
-function isSameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return true; // Same-origin hoặc non-browser client không gửi Origin
-  try {
-    const originHost = new URL(origin).host;
-    const requestHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
-    if (!requestHost) return true;
-    return originHost === requestHost;
-  } catch {
-    return false;
-  }
-}
+const putPasswordsSchema = z.object({
+  resetAll: z.boolean().optional(),
+  passwords: z
+    .object({
+      contracts: z.string().min(1).optional(),
+      payroll: z.string().min(1).optional(),
+      husk: z.string().min(1).optional(),
+      baocao: z.string().min(1).optional(),
+      dangtai: z.string().min(1).optional(),
+      chingoc: z.string().min(1).optional(),
+      kiemtra: z.string().min(1).optional(),
+    })
+    .optional(),
+});
 
 export async function GET(req: NextRequest) {
-  const auth = await verifyAdminPasswordAccess(req);
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const auth = await verifyAdminSessionFromToken(token);
   if (!auth.ok) {
     return NextResponse.json(
       { error: 'Không có quyền truy cập trang quản lý mật khẩu (yêu cầu mật khẩu hoaibao hoặc admin)' },
@@ -93,7 +73,8 @@ export async function PUT(req: NextRequest) {
     );
   }
 
-  const auth = await verifyAdminPasswordAccess(req);
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const auth = await verifyAdminSessionFromToken(token);
   if (!auth.ok || !auth.role) {
     return NextResponse.json(
       { error: 'Không có quyền thay đổi mật khẩu (yêu cầu mật khẩu hoaibao hoặc admin)' },
@@ -102,9 +83,16 @@ export async function PUT(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
+    const body: unknown = await req.json();
+    const parsed = putPasswordsSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Dữ liệu cập nhật mật khẩu không hợp lệ' },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
 
-    if (body.resetAll) {
+    if (parsed.data.resetAll) {
       const resetMap = await saveRolePasswords(DEFAULT_ROLE_PASSWORDS);
       const res = NextResponse.json(
         {
@@ -120,7 +108,7 @@ export async function PUT(req: NextRequest) {
       return res;
     }
 
-    const updates: Partial<Record<ConfigurableRoleKey, string>> = body.passwords || {};
+    const updates: Partial<Record<ConfigurableRoleKey, string>> = parsed.data.passwords || {};
     const updated = await saveRolePasswords(updates);
 
     const res = NextResponse.json(
@@ -132,7 +120,6 @@ export async function PUT(req: NextRequest) {
       { headers: NO_STORE_HEADERS }
     );
 
-    // Nếu admin vừa đổi mật khẩu hoaibao, cấp lại JWT mới để không tự văng khỏi phiên hiện tại
     if (auth.role === 'admin') {
       setAuthCookie(res, 'admin', req, computePasswordVersion(updated.payroll));
     }

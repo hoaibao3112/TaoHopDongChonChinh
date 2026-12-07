@@ -34,7 +34,7 @@ export function parseLuaTuoiWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
   const ws = wb.Sheets[sheetName];
   if (!ws) return [];
 
-  const rawData: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  const rawData: unknown[][] = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
   const entries: NSXTMEntry[] = [];
 
   // Dữ liệu bắt đầu từ hàng 4 (index 3)
@@ -130,7 +130,7 @@ export function parseLuaKhoWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
   const ws = wb.Sheets[sheetName];
   if (!ws) return [];
 
-  const rawData: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  const rawData: unknown[][] = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
   const entries: NSXTMEntry[] = [];
 
   // Dữ liệu bắt đầu từ dòng 7 (index 6)

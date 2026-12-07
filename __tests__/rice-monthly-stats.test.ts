@@ -9,8 +9,58 @@ describe('Thống Kê Tổng Hợp Lúa Tươi, Lúa Khô & Hợp Đồng 2026 (
   const freshPath = path.join(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
   const dryPath = path.join(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
   const contractPath = path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
+  const luc12Path = path.join(process.cwd(), '1. FILE XAY_LUC 1 2_ 2026.xlsx');
+  const lucNsxPath = path.join(process.cwd(), '1. XAY NONG SAN XANH_2026.xlsx');
+  const hasCoreRealFiles =
+    fs.existsSync(freshPath) && fs.existsSync(dryPath) && fs.existsSync(contractPath);
+  const hasAllRealFiles =
+    hasCoreRealFiles && fs.existsSync(luc12Path) && fs.existsSync(lucNsxPath);
 
-  it('Phân tích đầy đủ 7 nhóm thống kê từ 3 file Excel thật và xuất ra 7 sheets hợp lệ', async () => {
+  it('Phân tích 7 nhóm thống kê và xuất 7 sheets Excel trên dữ liệu tổng hợp', async () => {
+    const freshWb = XLSX.utils.book_new();
+    const freshRows = [
+      ['SỐ HĐ', 'NGÀY CÂN', 'NHÂN VIÊN THU MUA', 'KHÁCH HÀNG', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'MÃ LÔ', 'SỐ LƯỢNG (KG)', 'GIÁ HẾT PHÍ', 'SANG LÚA', 'THÀNH TIỀN LỌT LÒNG', 'TRỪ CỌC', 'TẠM ỨNG', 'THANH TOÁN (VNĐ)', 'NGÂN HÀNG', 'NGÀY THANH TOÁN'],
+      ['01', '05/12/2026', 'ĐẠT', 'DÂN MỘC HÓA', 'GHE 01', 'OM18', 'DMH05122601', 100000, 7500, 0, 750000000, 20000000, 0, 730000000, 'VIETINBANK', '05/12/2026'],
+    ];
+    XLSX.utils.book_append_sheet(freshWb, XLSX.utils.aoa_to_sheet(freshRows), 'LUA TUOI (2)');
+    const freshBuffer = XLSX.write(freshWb, { type: 'buffer', bookType: 'xlsx' });
+
+    const dryWb = XLSX.utils.book_new();
+    const dryRows = [
+      ['SỐ HĐ', 'NGÀY CÂN', 'NHÂN VIÊN THU MUA', 'NHÀ CUNG CẤP', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'MÃ LÔ', 'SỐ LƯỢNG LÚA KHÔ', 'GIÁ LÚA', 'THÀNH TIỀN LÚA', 'TẠM ỨNG', 'TRỪ CỌC', 'THANH TOÁN', 'NGÂN HÀNG', 'NGÀY THANH TOÁN'],
+      ['01', '06/12/2026', 'NHÂN', 'TRƯỜNG CÀ MAU', 'XE 01', '5451', 'TCM06122601', 50000, 8800, 440000000, 0, 0, 440000000, 'MBBANK', '06/12/2026'],
+    ];
+    XLSX.utils.book_append_sheet(dryWb, XLSX.utils.aoa_to_sheet(dryRows), 'LUA KHÔ 2026');
+    const dryBuffer = XLSX.write(dryWb, { type: 'buffer', bookType: 'xlsx' });
+
+    const contractWb = XLSX.utils.book_new();
+    const contractRows = [
+      [''],
+      ['KCS KÝ HĐ', 'NGÀY KÝ', 'SỐ HĐ', 'LOẠI HỢP ĐỒNG (GIÁ)', 'NHÀ CUNG CẤP', 'LOẠI HỢP ĐỒNG (LÚA)', 'LOẠI LÚA', 'NGÀY NHẬN HÀNG DỰ KIẾN', 'SỐ LƯỢNG HĐ KG', 'ĐƠN GIÁ', 'THÀNH TIỀN LÚA', '', '', 'TIỀN CỌC', '', 'NGÂN HÀNG CHUYỂN', 'TRỪ CỌC', '', '', 'TIỀN CỌC CÒN LẠI', 'SỐ LƯỢNG THỰC TẾ NHẬN', 'SỐ LƯỢNG CÒN LẠI', 'TRẠNG THÁI HĐ'],
+      ['ĐẠT', '01/12/2026', '01/HT', 'CỐ ĐỊNH', 'DÂN MỘC HÓA', 'LÚA TƯƠI', 'OM18', '05/12/2026', 100000, 7500, 750000000, '', '', 20000000, '', 'VIETINBANK', 20000000, '', '', 0, 100000, 0, 'HẾT HĐ'],
+    ];
+    XLSX.utils.book_append_sheet(contractWb, XLSX.utils.aoa_to_sheet(contractRows), 'CHI TIẾT HĐ 2026');
+    const contractBuffer = XLSX.write(contractWb, { type: 'buffer', bookType: 'xlsx' });
+
+    const stats = analyzeRiceMonthlyStats({
+      freshBuffer,
+      dryBuffer,
+      contractBuffer,
+      monthKey: 'ALL',
+    });
+
+    expect(stats.overview.freshLots).toBe(1);
+    expect(stats.overview.dryLots).toBe(1);
+    expect(stats.overview.combinedTotalKg).toBe(150000);
+    expect(stats.hasContractFile).toBe(true);
+    expect(stats.contracts?.totalContracts).toBe(1);
+
+    const excelBuf = await buildRiceStatsExcelBuffer(stats);
+    const outWb = XLSX.read(excelBuf, { type: 'buffer' });
+    expect(outWb.SheetNames).toHaveLength(7);
+  });
+
+  it.skipIf(!hasCoreRealFiles)('Phân tích đầy đủ 7 nhóm thống kê từ 3 file Excel thật và xuất ra 7 sheets hợp lệ', async () => {
     const freshExists = fs.existsSync(freshPath);
     const dryExists = fs.existsSync(dryPath);
     const contractExists = fs.existsSync(contractPath);
@@ -84,7 +134,7 @@ describe('Thống Kê Tổng Hợp Lúa Tươi, Lúa Khô & Hợp Đồng 2026 (
     expect(outWb.SheetNames).toHaveLength(7);
   });
 
-  it('Phân tích trọn quy trình 5 file (bao gồm Lức 1/2 & Lức NSX đến Gạo Sầy & Trấu) và xuất 9 sheets Excel', async () => {
+  it.skipIf(!hasAllRealFiles)('Phân tích trọn quy trình 5 file (bao gồm Lức 1/2 & Lức NSX đến Gạo Sầy & Trấu) và xuất 9 sheets Excel', async () => {
     const luc12Path = path.join(process.cwd(), '1. FILE XAY_LUC 1 2_ 2026.xlsx');
     const lucNsxPath = path.join(process.cwd(), '1. XAY NONG SAN XANH_2026.xlsx');
     expect(fs.existsSync(luc12Path)).toBe(true);

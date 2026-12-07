@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getRequestUserRole, isRequestAuthenticated, UserRole } from '@/lib/auth';
+import { requireAuthRoles, UserRole } from '@/lib/auth';
+import { checkRateLimitAsync, getClientIp } from '@/lib/security/rateLimit';
 import { compileNaturalRiceQuery } from '@/lib/rice-query/ai-compiler';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-const ALLOWED_ROLES = new Set<UserRole>([
+const ALLOWED_ROLES: readonly UserRole[] = [
   'admin',
   'dangtai',
   'payroll',
@@ -15,7 +16,7 @@ const ALLOWED_ROLES = new Set<UserRole>([
   'chingoc',
   'baocao',
   'kiemtra',
-]);
+];
 
 const RequestBodySchema = z.object({
   query: z.string().trim().min(1, 'Vui lòng nhập yêu cầu lọc').max(500),
@@ -29,13 +30,15 @@ const RequestBodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ALLOWED_ROLES, { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
-  const role = getRequestUserRole(req);
-  if (!role || !ALLOWED_ROLES.has(role)) {
-    return NextResponse.json({ error: 'Tài khoản không có quyền sử dụng chức năng này' }, { status: 403 });
+  const rl = await checkRateLimitAsync(getClientIp(req), 'rice-query-parse', 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Quá nhiều yêu cầu AI. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.` },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
   }
 
   try {

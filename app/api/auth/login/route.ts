@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkPasswordAsync, computePasswordVersion, setAuthCookie } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/security/rateLimit';
+import { checkRateLimitAsync, getClientIp } from '@/lib/security/rateLimit';
 import { z } from 'zod';
 
 const loginSchema = z.object({
@@ -14,9 +14,9 @@ const LOGIN_MAX_ATTEMPTS = 10;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 phút
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  // ✅ Bảo mật: Rate limiting chống brute-force
+  // ✅ Bảo mật: Rate limiting phân tán (Upstash Redis -> fallback in-memory) chống brute-force
   const ip = getClientIp(request);
-  const rateLimit = checkRateLimit(ip, 'login', LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
+  const rateLimit = await checkRateLimitAsync(ip, 'login', LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
 
   if (!rateLimit.allowed) {
     return NextResponse.json(

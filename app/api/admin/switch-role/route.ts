@@ -3,8 +3,9 @@ import { z } from 'zod';
 import {
   SESSION_COOKIE_NAME,
   computePasswordVersion,
+  isSameOrigin,
   setAuthCookie,
-  verifySessionJwt,
+  verifyAdminSessionFromToken,
   UserRole,
 } from '@/lib/auth';
 import {
@@ -33,43 +34,6 @@ const switchRoleSchema = z.object({
   ]),
 });
 
-function isSameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return true;
-  try {
-    const originHost = new URL(origin).host;
-    const requestHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
-    if (!requestHost) return true;
-    return originHost === requestHost;
-  } catch {
-    return false;
-  }
-}
-
-async function verifyAdminAccess(req: NextRequest): Promise<{ ok: boolean; role?: UserRole }> {
-  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return { ok: false };
-
-  const payload = verifySessionJwt(token);
-  if (!payload || payload.role !== 'admin') {
-    return { ok: false };
-  }
-
-  if (payload.pv) {
-    const currentMap = await getRolePasswords();
-    const adminEnv = process.env.APP_PASSWORD;
-    const isEnvAdmin = adminEnv && payload.pv === computePasswordVersion(adminEnv);
-    const isDevAdmin =
-      process.env.NODE_ENV !== 'production' && payload.pv === computePasswordVersion('matkhau123');
-    const isPayrollAdmin = payload.pv === computePasswordVersion(currentMap.payroll);
-    if (!isEnvAdmin && !isDevAdmin && !isPayrollAdmin) {
-      return { ok: false };
-    }
-  }
-
-  return { ok: true, role: payload.role };
-}
-
 export async function POST(req: NextRequest) {
   if (!isSameOrigin(req)) {
     return NextResponse.json(
@@ -78,7 +42,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const auth = await verifyAdminAccess(req);
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const auth = await verifyAdminSessionFromToken(token);
   if (!auth.ok || !auth.role) {
     return NextResponse.json(
       { error: 'Chỉ tài khoản hoaibao hoặc admin mới được chuyển thẳng sang tab khác' },

@@ -6,8 +6,8 @@ import { calculateXuatNSXTMTotal } from '@/lib/rice-payroll/xuat-nsx-tm-parser';
 
 const sampleOctoberData = sampleOctoberDataRaw as XuatNSXTMEntry[];
 
-describe('Xuất NSX TM - Kiểm tra định dạng 19 Cột chuẩn theo mẫu ảnh', () => {
-  it('File xuất chỉ gồm 19 cột từ A đến S khớp 100% với ảnh yêu cầu của người dùng', async () => {
+describe('Xuất NSX TM - Kiểm tra định dạng 20 Cột chuẩn (A..T)', () => {
+  it('File xuất gồm 20 cột từ A đến T khớp bảng kê + Tổng Cộng Lương + Ghi Chú', async () => {
     // Giả lập logic sinh Sheet 1 trong export route
     const customPrices: NSXTMUnitPrices = {
       priceCoTro: 17000,
@@ -53,7 +53,7 @@ describe('Xuất NSX TM - Kiểm tra định dạng 19 Cột chuẩn theo mẫu 
 
     const ws1 = wb.Sheets[sheet1Name];
 
-    // Kiểm tra hàng 3: Đúng 19 cột
+    // Kiểm tra hàng 3: Đúng 20 cột
     const expectedHeaders = [
       'NGÀY\r\nCÂN',                                          // A
       'KHÁCH HÀNG',                                           // B
@@ -73,7 +73,8 @@ describe('Xuất NSX TM - Kiểm tra định dạng 19 Cột chuẩn theo mẫu 
       'THÀNH TIỀN\r\nCHỤM LÒ',                                // P
       'ĐƠN GIÁ\r\nVÔ BỒN\r\n(3.500Đ/Tấn)',                    // Q (đã nhận 3.500)
       'THÀNH TIỀN\r\nVÔ BỒN',                                 // R
-      'GHI CHÚ',                                              // S
+      'TỔNG CỘNG\r\nLƯƠNG',                                   // S
+      'GHI CHÚ',                                              // T
     ];
 
     expectedHeaders.forEach((hdr, idx) => {
@@ -81,8 +82,8 @@ describe('Xuất NSX TM - Kiểm tra định dạng 19 Cột chuẩn theo mẫu 
       expect(ws1[`${colLetter}3`]?.v).toBe(hdr);
     });
 
-    // Cột T (cột thứ 20) không tồn tại vì chỉ có 19 cột A-S
-    expect(ws1['T3']).toBeUndefined();
+    // Cột U (cột thứ 21) không tồn tại vì chỉ có 20 cột A-T
+    expect(ws1['U3']).toBeUndefined();
 
     // Hàng 2: TỔNG CỘNG và các công thức SUBTOTAL
     expect(ws1['A2']?.v).toBe('TỔNG CỘNG:');

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
-import { getRequestUserRole, isRequestAuthenticated, UserRole } from '@/lib/auth';
+import { requireAuthRoles, UserRole } from '@/lib/auth';
+import { checkRateLimitAsync, getClientIp } from '@/lib/security/rateLimit';
 import { extractDangTaiSlipData } from '@/lib/dang-tai/ocr';
 import { normalizeCustomerName, MasterCustomer, CustomerAlias } from '@/lib/dang-tai/customers';
 import { getAllCustomersAndAliases } from '@/lib/dang-tai/customerStorage';
@@ -10,14 +11,14 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const ALLOWED_ROLES = new Set<UserRole>([
+const ALLOWED_ROLES: readonly UserRole[] = [
   'admin',
   'dangtai',
   'payroll',
   'contracts',
   'chingoc',
   'baocao',
-]);
+];
 
 const MAX_IMAGES_PER_REQUEST = 25;
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024; // 10MB
@@ -30,13 +31,15 @@ export interface ScanSlipItemResponse {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ALLOWED_ROLES, { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
-  const role = getRequestUserRole(req);
-  if (!role || !ALLOWED_ROLES.has(role)) {
-    return NextResponse.json({ error: 'Tài khoản không có quyền sử dụng chức năng này' }, { status: 403 });
+  const rl = await checkRateLimitAsync(getClientIp(req), 'rice-intake-scan', 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Quá nhiều yêu cầu quét AI. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.` },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
   }
 
   try {

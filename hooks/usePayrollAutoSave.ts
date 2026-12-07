@@ -109,9 +109,12 @@ export function usePayrollAutoSave<T>({
   } | null>(null);
 
   const onHydrateRef = useRef(onHydrate);
-  onHydrateRef.current = onHydrate;
   const legacyReaderRef = useRef(legacyLocalStorageReader);
-  legacyReaderRef.current = legacyLocalStorageReader;
+
+  useEffect(() => {
+    onHydrateRef.current = onHydrate;
+    legacyReaderRef.current = legacyLocalStorageReader;
+  }, [onHydrate, legacyLocalStorageReader]);
 
   const pushToServer = useCallback(
     async (
@@ -234,10 +237,15 @@ export function usePayrollAutoSave<T>({
     flushPendingNow();
 
     isHydratedRef.current = false;
+    let cancelled = false;
     const seq = ++loadSeqRef.current;
     const controller = new AbortController();
-    setSaveStatus('hydrating');
-    setSaveError(null);
+
+    queueMicrotask(() => {
+      if (cancelled || seq !== loadSeqRef.current) return;
+      setSaveStatus('hydrating');
+      setSaveError(null);
+    });
 
     const draftKey = getDraftStorageKey(tabKey, monthKey);
     let localDraft: DraftEnvelope<T> | null = null;
@@ -336,6 +344,7 @@ export function usePayrollAutoSave<T>({
       });
 
     return () => {
+      cancelled = true;
       controller.abort();
     };
   }, [tabKey, monthKey, enabled, flushPendingNow, pushToServer]);

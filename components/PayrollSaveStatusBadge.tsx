@@ -102,9 +102,11 @@ export default function PayrollSaveStatusBadge({
   }, [tabKey]);
 
   useEffect(() => {
-    if (historyOpen) {
+    if (!historyOpen) return;
+    const t = setTimeout(() => {
       void loadHistory();
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, [historyOpen, loadHistory]);
 
   const handleRestore = async (id: string) => {

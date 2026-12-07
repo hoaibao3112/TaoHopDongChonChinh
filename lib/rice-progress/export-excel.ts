@@ -1,4 +1,5 @@
 import XLSX from 'xlsx-js-style';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import { ProgressReportResult } from './types';
 
 function styleHeaderRow(ws: XLSX.WorkSheet, rowIdx: number, colCount: number) {
@@ -170,7 +171,7 @@ export function buildProgressExcelBuffer(report: ProgressReportResult): Uint8Arr
     const kcsAoa: unknown[][] = [
       kcsHeaders,
       ...report.byKcs.map((k) => [
-        k.kcs,
+        sanitizeExcelCell(k.kcs),
         k.tripCount,
         Math.round(k.planTotalKg),
         Math.round(k.planContractKg),
@@ -189,7 +190,7 @@ export function buildProgressExcelBuffer(report: ProgressReportResult): Uint8Arr
     const varAoa: unknown[][] = [
       varHeaders,
       ...report.byVariety.map((v) => [
-        v.variety,
+        sanitizeExcelCell(v.variety),
         Math.round(v.planKg),
         Math.round(v.actualKg),
         Math.round(v.diffKg),

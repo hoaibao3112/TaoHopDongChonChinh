@@ -3,7 +3,7 @@ import { contractFormSchema, type ContractTemplateData } from '@/lib/contract-sc
 import { renderContractDocx } from '@/lib/render-contract';
 import { moneyToVietnameseWords, formatVND } from '@/lib/number-to-vi-words';
 import { COMPANY_A, COMPANY_A_BANK_ACCOUNTS } from '@/lib/company-config';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -15,13 +15,9 @@ function formatDateVi(isoDate: string): string {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  // 1. Kiểm tra xác thực phiên đăng nhập
-  if (!isRequestAuthenticated(request)) {
-    return NextResponse.json(
-      { error: 'Vui lòng đăng nhập để thực hiện xuất hợp đồng' },
-      { status: 401 }
-    );
-  }
+  // 1. Kiểm tra CSRF, xác thực và phân quyền hợp đồng
+  const auth = requireAuthRoles(request, ['admin', 'contracts', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     // 2. Parse & Validate input với Zod ở server (nguồn sự thật duy nhất)

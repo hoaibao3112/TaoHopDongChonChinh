@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/security/rateLimit';
+import { requireAuthRoles } from '@/lib/auth';
+import { checkRateLimitAsync, getClientIp } from '@/lib/security/rateLimit';
 import { GeminiOcrProvider } from '@/lib/ocr/gemini';
 import { preprocessSlipImage } from '@/lib/ocr/preprocess';
 import { calculateHuskTons } from '@/lib/husk/tonnage';
@@ -49,13 +49,12 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // Tăng timeout cho Vercel Serverless Function lên 60s
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'husk'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
-  // ✅ Bảo mật: Rate limit chống quota exhaustion
+  // ✅ Bảo mật: Rate limit phân tán chống quota exhaustion
   const ip = getClientIp(req);
-  const rateLimit = checkRateLimit(ip, 'husk-scan', SCAN_MAX_REQUESTS, SCAN_WINDOW_MS);
+  const rateLimit = await checkRateLimitAsync(ip, 'husk-scan', SCAN_MAX_REQUESTS, SCAN_WINDOW_MS);
   if (!rateLimit.allowed) {
     return NextResponse.json(
       {

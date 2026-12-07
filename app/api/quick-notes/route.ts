@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
@@ -70,10 +70,8 @@ async function redisSet(key: string, value: string): Promise<boolean> {
 }
 
 export async function GET(req: NextRequest) {
-  // ✅ Bảo mật: Yêu cầu đăng nhập
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai']);
+  if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(req.url);
   const scope = sanitizeScope(searchParams.get('scope'));
@@ -93,10 +91,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  // ✅ Bảo mật: Yêu cầu đăng nhập
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await req.json();

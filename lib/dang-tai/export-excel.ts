@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import { calculateDangTaiSummary } from '@/lib/dang-tai/orderValidator';
 import { formatGioDangTaiDisplay } from '@/lib/dang-tai/registrationTime';
 import { DieuphoiHuongTangBo, XeDangTai } from '@/lib/dang-tai/types';
@@ -158,12 +159,12 @@ function renderTruckGroupRows(
     ].filter(Boolean);
 
     row.getCell(1).value = idx + 1;
-    row.getCell(2).value = item.bienSoXe;
-    row.getCell(3).value = item.nhaCungCap || item.khachHangCan || '—';
-    row.getCell(4).value = item.loaiLua || '—';
+    row.getCell(2).value = sanitizeExcelCell(item.bienSoXe);
+    row.getCell(3).value = sanitizeExcelCell(item.nhaCungCap || item.khachHangCan) || '—';
+    row.getCell(4).value = sanitizeExcelCell(item.loaiLua) || '—';
     row.getCell(5).value = weightTons;
     row.getCell(6).value = statusText;
-    row.getCell(7).value = noteParts.join(' | ');
+    row.getCell(7).value = sanitizeExcelCell(noteParts.join(' | '));
 
     row.getCell(5).numFmt = '#,##0.00';
 
@@ -391,7 +392,7 @@ function buildOverviewSheet(
     r.getCell(1).value = line.label;
     r.getCell(4).value = line.trucks.length;
     r.getCell(5).value = toTons(totalKg);
-    r.getCell(6).value = line.detail;
+    r.getCell(6).value = sanitizeExcelCell(line.detail);
 
     r.getCell(5).numFmt = '#,##0.00';
 
@@ -752,23 +753,23 @@ function buildDetailSheet(workbook: ExcelJS.Workbook, date: string, items: XeDan
 
     row.getCell(1).value = item.stt;
     row.getCell(2).value = gioDangTaiInfo.fullText || '';
-    row.getCell(3).value = item.bienSoXe;
-    row.getCell(4).value = item.nhaCungCap || item.khachHangCan || '';
-    row.getCell(5).value = item.loaiLua || '5451';
+    row.getCell(3).value = sanitizeExcelCell(item.bienSoXe);
+    row.getCell(4).value = sanitizeExcelCell(item.nhaCungCap || item.khachHangCan || '');
+    row.getCell(5).value = sanitizeExcelCell(item.loaiLua || '5451');
     row.getCell(6).value = uocTinhNum > 0 ? uocTinhNum : '';
-    row.getCell(7).value = item.tenTaiXe || '';
-    row.getCell(8).value = item.sdtTaiXe || '';
-    row.getCell(9).value = ngayCanVal;
-    row.getCell(10).value = gioCanVal;
-    row.getCell(11).value = item.soPhieuCan || '';
+    row.getCell(7).value = sanitizeExcelCell(item.tenTaiXe || '');
+    row.getCell(8).value = sanitizeExcelCell(item.sdtTaiXe || '');
+    row.getCell(9).value = sanitizeExcelCell(ngayCanVal);
+    row.getCell(10).value = sanitizeExcelCell(gioCanVal);
+    row.getCell(11).value = sanitizeExcelCell(item.soPhieuCan || '');
     row.getCell(12).value = tlXeHangNum !== null ? tlXeHangNum : '';
     row.getCell(13).value = tlXeNum !== null ? tlXeNum : '';
     row.getCell(14).value = tlHangNum !== null ? tlHangNum : '';
     row.getCell(15).value = tlHangNum !== null ? toTons(tlHangNum) : '';
     row.getCell(16).value = chenhLechNum !== null ? chenhLechNum : '';
-    row.getCell(17).value = dispatchInfo.text;
+    row.getCell(17).value = sanitizeExcelCell(dispatchInfo.text);
     row.getCell(18).value = trangThaiText;
-    row.getCell(19).value = canhBaoVaGhiChu;
+    row.getCell(19).value = sanitizeExcelCell(canhBaoVaGhiChu);
 
     if (uocTinhNum > 0) row.getCell(6).numFmt = '#,##0';
     if (tlXeHangNum !== null) row.getCell(12).numFmt = '#,##0';

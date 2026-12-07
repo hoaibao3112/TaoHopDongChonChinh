@@ -121,7 +121,13 @@ export default function RiceChumLoView() {
   }, [applyParsedBatches]);
 
   useEffect(() => {
-    void loadSampleData();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void loadSampleData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadSampleData]);
 
   useEffect(() => {

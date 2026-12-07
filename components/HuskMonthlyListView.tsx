@@ -132,9 +132,14 @@ export default function HuskMonthlyListView({
   }, []);
 
   useEffect(() => {
-    if (selectedMonth) {
-      fetchMonthRecords(selectedMonth);
-    }
+    if (!selectedMonth) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void fetchMonthRecords(selectedMonth);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedMonth, fetchMonthRecords]);
 
   // ─── Xóa một mẻ trấu ─────────────────────────────────────────────────────
@@ -214,6 +219,59 @@ export default function HuskMonthlyListView({
       setIsUpdating(null);
     }
   };
+
+  // ─── Lọc danh sách mẻ trấu ────────────────────────────────────────────────
+  const filteredRecords = useMemo(() => {
+    return records.filter((r) => {
+      if (teamFilter !== 'ALL' && r.team !== teamFilter) return false;
+      if (typeFilter !== 'ALL' && r.type !== typeFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const customerMatch = (r.customer || '').toLowerCase().includes(q);
+        const vehicleMatch = (r.vehicle || '').toLowerCase().includes(q);
+        const descMatch = (r.description || '').toLowerCase().includes(q);
+        const dateMatch = (r.date || '').toLowerCase().includes(q);
+        if (!customerMatch && !vehicleMatch && !descMatch && !dateMatch) return false;
+      }
+      return true;
+    });
+  }, [records, teamFilter, typeFilter, searchQuery]);
+
+  // ─── Thống kê tổng hợp ────────────────────────────────────────────────────
+  const summary = useMemo(() => {
+    const totalCount = filteredRecords.length;
+    const totalKg = filteredRecords.reduce((sum, r) => sum + (r.weightKg || 0), 0);
+    const totalTons = filteredRecords.reduce((sum, r) => sum + (r.tons || 0), 0);
+    const totalAmount = filteredRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
+
+    const ducRecords = filteredRecords.filter((r) => r.team === 'ĐỨC');
+    const ducCount = ducRecords.length;
+    const ducTons = ducRecords.reduce((sum, r) => sum + (r.tons || 0), 0);
+    const ducAmount = ducRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
+
+    const quyRecords = filteredRecords.filter((r) => r.team === 'QUÝ');
+    const quyCount = quyRecords.length;
+    const quyTons = quyRecords.reduce((sum, r) => sum + (r.tons || 0), 0);
+    const quyAmount = quyRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
+
+    const xeCount = filteredRecords.filter((r) => r.type === 'XE').length;
+    const gheCount = filteredRecords.filter((r) => r.type === 'GHE').length;
+
+    return {
+      totalCount,
+      totalKg,
+      totalTons: Math.round(totalTons * 10) / 10,
+      totalAmount,
+      ducCount,
+      ducTons: Math.round(ducTons * 10) / 10,
+      ducAmount,
+      quyCount,
+      quyTons: Math.round(quyTons * 10) / 10,
+      quyAmount,
+      xeCount,
+      gheCount,
+    };
+  }, [filteredRecords]);
 
   // ─── Xuất Excel Danh Sách Tháng ───────────────────────────────────────────
   const handleExportExcel = async () => {
@@ -341,65 +399,6 @@ export default function HuskMonthlyListView({
       );
     }
   };
-
-  // ─── Lọc danh sách mẻ trấu ────────────────────────────────────────────────
-  const filteredRecords = useMemo(() => {
-    return records.filter((r) => {
-      // Filter by team
-      if (teamFilter !== 'ALL' && r.team !== teamFilter) return false;
-
-      // Filter by vehicle type
-      if (typeFilter !== 'ALL' && r.type !== typeFilter) return false;
-
-      // Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const customerMatch = (r.customer || '').toLowerCase().includes(q);
-        const vehicleMatch = (r.vehicle || '').toLowerCase().includes(q);
-        const descMatch = (r.description || '').toLowerCase().includes(q);
-        const dateMatch = (r.date || '').toLowerCase().includes(q);
-        if (!customerMatch && !vehicleMatch && !descMatch && !dateMatch) return false;
-      }
-
-      return true;
-    });
-  }, [records, teamFilter, typeFilter, searchQuery]);
-
-  // ─── Thống kê tổng hợp ────────────────────────────────────────────────────
-  const summary = useMemo(() => {
-    const totalCount = filteredRecords.length;
-    const totalKg = filteredRecords.reduce((sum, r) => sum + (r.weightKg || 0), 0);
-    const totalTons = filteredRecords.reduce((sum, r) => sum + (r.tons || 0), 0);
-    const totalAmount = filteredRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
-
-    const ducRecords = filteredRecords.filter((r) => r.team === 'ĐỨC');
-    const ducCount = ducRecords.length;
-    const ducTons = ducRecords.reduce((sum, r) => sum + (r.tons || 0), 0);
-    const ducAmount = ducRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
-
-    const quyRecords = filteredRecords.filter((r) => r.team === 'QUÝ');
-    const quyCount = quyRecords.length;
-    const quyTons = quyRecords.reduce((sum, r) => sum + (r.tons || 0), 0);
-    const quyAmount = quyRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
-
-    const xeCount = filteredRecords.filter((r) => r.type === 'XE').length;
-    const gheCount = filteredRecords.filter((r) => r.type === 'GHE').length;
-
-    return {
-      totalCount,
-      totalKg,
-      totalTons: Math.round(totalTons * 10) / 10,
-      totalAmount,
-      ducCount,
-      ducTons: Math.round(ducTons * 10) / 10,
-      ducAmount,
-      quyCount,
-      quyTons: Math.round(quyTons * 10) / 10,
-      quyAmount,
-      xeCount,
-      gheCount,
-    };
-  }, [filteredRecords]);
 
   // ─── Đọc file tính lương Excel & tách Xuất Trấu ──────────────────────────
   const handlePayrollFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {

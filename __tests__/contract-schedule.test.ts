@@ -50,7 +50,9 @@ describe('Contract Schedule & Boss Rules', () => {
     expect(items[0].vehicleIds.length).toBe(1);
   });
 
-  it('parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế: chỉ giữ ĐANG NHẬN & MỚI trong 3 ngày gần đây / tương lai', () => {
+  it.skipIf(!fs.existsSync(path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx')))(
+    'parse được file HỢP ĐỒNG LÚA NĂM 2026.xlsx thực tế: chỉ giữ ĐANG NHẬN & MỚI trong 3 ngày gần đây / tương lai',
+    () => {
     const filePath = path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
     const buf = fs.readFileSync(filePath);
     const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);

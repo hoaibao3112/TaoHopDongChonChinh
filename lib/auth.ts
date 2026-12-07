@@ -46,12 +46,26 @@ export interface SessionJwtPayload {
  * Ưu tiên JWT_SECRET / SESSION_SECRET từ biến môi trường.
  */
 function getJwtSigningKey(): Buffer {
+  const explicitSecret = process.env.JWT_SECRET || process.env.SESSION_SECRET;
+  const derivedEnv = [
+    process.env.APP_PASSWORD,
+    process.env.DATABASE_URL,
+    process.env.DIRECT_URL,
+    process.env.UPSTASH_REDIS_REST_TOKEN,
+    process.env.GEMINI_API_KEY,
+  ]
+    .filter(Boolean)
+    .join(':');
+
   const rawSecret =
-    process.env.JWT_SECRET ||
-    process.env.SESSION_SECRET ||
-    (process.env.APP_PASSWORD
-      ? `sec_${process.env.APP_PASSWORD}`
-      : 'hopdong_session_secret_key_2026_production');
+    explicitSecret ||
+    (derivedEnv ? `env-derived:${derivedEnv}` : null) ||
+    (process.env.NODE_ENV !== 'production'
+      ? 'chonchinh_dev_local_secret_not_for_production'
+      : (() => {
+          console.error('[AUTH CRITICAL] Thiếu JWT_SECRET/SESSION_SECRET trên môi trường production!');
+          return 'emergency-ephemeral-missing-secret-set-JWT_SECRET';
+        })());
 
   return createHash('sha256')
     .update(`chonchinh-jwt-hs256-v1:${rawSecret}`, 'utf8')
@@ -373,4 +387,89 @@ export async function getServerComponentUserRole(): Promise<UserRole | null> {
   const sessionCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!sessionCookie) return null;
   return verifySessionToken(sessionCookie);
+}
+
+/**
+ * Kiểm tra yêu cầu cùng nguồn (Same-Origin CSRF check)
+ */
+export function isSameOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host;
+    const requestHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
+    if (!requestHost) return true;
+    return originHost === requestHost;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Xác thực quyền Admin (dành riêng cho trang Quản lý mật khẩu / Chuyển quyền):
+ * Bắt buộc JWT role === 'admin' VÀ token phải có passwordVersion khớp với mật khẩu admin/hoaibao hoặc APP_PASSWORD.
+ */
+export async function verifyAdminSessionFromToken(
+  token: string | undefined | null
+): Promise<{ ok: boolean; role?: UserRole }> {
+  if (!token) return { ok: false };
+  const payload = verifySessionJwt(token);
+  if (!payload || payload.role !== 'admin' || !payload.pv) {
+    return { ok: false };
+  }
+
+  const currentMap = await getRolePasswords();
+  const adminEnv = process.env.APP_PASSWORD;
+  const isEnvAdmin = Boolean(adminEnv && payload.pv === computePasswordVersion(adminEnv));
+  const isDevAdmin =
+    process.env.NODE_ENV !== 'production' && payload.pv === computePasswordVersion('matkhau123');
+  const isPayrollAdmin = payload.pv === computePasswordVersion(currentMap.payroll);
+  if (!isEnvAdmin && !isDevAdmin && !isPayrollAdmin) {
+    return { ok: false };
+  }
+
+  return { ok: true, role: payload.role };
+}
+
+/**
+ * Helper kiểm tra đăng nhập + phân quyền role (+ tùy chọn kiểm tra CSRF Same-Origin) cho API Routes.
+ */
+export function requireAuthRoles(
+  req: NextRequest,
+  allowedRoles?: readonly UserRole[],
+  options?: { checkCsrf?: boolean; headers?: Record<string, string> }
+): { ok: true; role: UserRole } | { ok: false; response: NextResponse } {
+  const hdrs = options?.headers;
+  if (options?.checkCsrf && !isSameOrigin(req)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'Yêu cầu không hợp lệ (CSRF check failed)' },
+        { status: 403, ...(hdrs ? { headers: hdrs } : {}) }
+      ),
+    };
+  }
+
+  const role = getRequestUserRole(req);
+  if (!role) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'Chưa xác thực phiên đăng nhập' },
+        { status: 401, ...(hdrs ? { headers: hdrs } : {}) }
+      ),
+    };
+  }
+
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'Tài khoản hiện tại không có quyền thực hiện thao tác này' },
+        { status: 403, ...(hdrs ? { headers: hdrs } : {}) }
+      ),
+    };
+  }
+
+  return { ok: true, role };
 }

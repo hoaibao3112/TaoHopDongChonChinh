@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as XLSX from 'xlsx';
@@ -61,12 +61,6 @@ describe('Extract Customers from Fresh Rice Master File', () => {
     const finalSuppliers = Array.from(uniqueMap.values()).sort((a, b) => b.count - a.count);
     console.log(`Unique uppercase suppliers: ${finalSuppliers.length}`);
     console.log('Top 20 suppliers:', finalSuppliers.slice(0, 20));
-    
-    fs.mkdirSync(path.resolve('data/dang-tai'), { recursive: true });
-    fs.writeFileSync(
-      path.resolve('data/dang-tai/master-customers.json'),
-      JSON.stringify(finalSuppliers, null, 2),
-      'utf-8'
-    );
+    expect(finalSuppliers.length).toBeGreaterThan(0);
   });
 });

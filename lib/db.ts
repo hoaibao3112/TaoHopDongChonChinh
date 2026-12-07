@@ -45,7 +45,7 @@ export function getDbPool(): Pool | null {
     pool = new Pool({
       connectionString,
       ssl: {
-        rejectUnauthorized: false,
+        rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true',
       },
       max: 10,
       idleTimeoutMillis: 30000,
@@ -527,7 +527,7 @@ export async function deleteCustomerAliasFromDb(alias: string): Promise<boolean>
 /**
  * Đọc danh sách mẻ trấu theo tháng từ Supabase Postgres
  */
-export async function getHuskMonthlyFromDb(monthKey: string): Promise<any[] | null> {
+export async function getHuskMonthlyFromDb(monthKey: string): Promise<unknown[] | null> {
   const db = getDbPool();
   if (!db) return null;
   try {
@@ -546,7 +546,7 @@ export async function getHuskMonthlyFromDb(monthKey: string): Promise<any[] | nu
 /**
  * Lưu danh sách mẻ trấu theo tháng vào Supabase Postgres
  */
-export async function saveHuskMonthlyToDb(monthKey: string, items: any[]): Promise<boolean> {
+export async function saveHuskMonthlyToDb(monthKey: string, items: unknown[]): Promise<boolean> {
   const db = getDbPool();
   if (!db) return false;
   try {

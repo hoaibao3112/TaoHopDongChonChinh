@@ -31,39 +31,49 @@ export default function BaoCaoNhapNgayView() {
   const fileTuoiRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    let loadedLocal = false;
-    try {
-      const rawK = localStorage.getItem(LOCAL_STORAGE_DAILY_KHO);
-      const rawT = localStorage.getItem(LOCAL_STORAGE_DAILY_TUOI);
-      if (rawK && rawT) {
-        const pk = JSON.parse(rawK);
-        const pt = JSON.parse(rawT);
-        if (Array.isArray(pk) && Array.isArray(pt) && (pk.length > 0 || pt.length > 0)) {
-          setKhoRows(pk);
-          setTuoiRows(pt);
-          loadedLocal = true;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      let loadedLocal = false;
+      try {
+        const rawK = localStorage.getItem(LOCAL_STORAGE_DAILY_KHO);
+        const rawT = localStorage.getItem(LOCAL_STORAGE_DAILY_TUOI);
+        if (rawK && rawT) {
+          const pk = JSON.parse(rawK);
+          const pt = JSON.parse(rawT);
+          if (Array.isArray(pk) && Array.isArray(pt) && (pk.length > 0 || pt.length > 0)) {
+            setKhoRows(pk);
+            setTuoiRows(pt);
+            loadedLocal = true;
+          }
         }
-      }
-    } catch {}
+      } catch {}
 
-    if (!loadedLocal) {
-      fetch('/api/rice-payroll/daily-intake-report')
-        .then((res) => res.json())
-        .then((json) => {
-          if (Array.isArray(json.khoRows)) {
-            setKhoRows(json.khoRows);
-            try { localStorage.setItem(LOCAL_STORAGE_DAILY_KHO, JSON.stringify(json.khoRows)); } catch {}
-          }
-          if (Array.isArray(json.tuoiRows)) {
-            setTuoiRows(json.tuoiRows);
-            try { localStorage.setItem(LOCAL_STORAGE_DAILY_TUOI, JSON.stringify(json.tuoiRows)); } catch {}
-          }
-        })
-        .catch(() => {})
-        .finally(() => setIsLoading(false));
-    } else {
-      setIsLoading(false);
-    }
+      if (!loadedLocal) {
+        fetch('/api/rice-payroll/daily-intake-report')
+          .then((res) => res.json())
+          .then((json) => {
+            if (cancelled) return;
+            if (Array.isArray(json.khoRows)) {
+              setKhoRows(json.khoRows);
+              try { localStorage.setItem(LOCAL_STORAGE_DAILY_KHO, JSON.stringify(json.khoRows)); } catch {}
+            }
+            if (Array.isArray(json.tuoiRows)) {
+              setTuoiRows(json.tuoiRows);
+              try { localStorage.setItem(LOCAL_STORAGE_DAILY_TUOI, JSON.stringify(json.tuoiRows)); } catch {}
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (!cancelled) setIsLoading(false);
+          });
+      } else {
+        setIsLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const availableDates = useMemo(() => {

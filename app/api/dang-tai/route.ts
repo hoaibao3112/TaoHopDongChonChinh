@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import {
   getDangTaiList,
   getDangTaiMonthCounts,
@@ -11,6 +11,8 @@ import { XeDangTai } from '@/lib/dang-tai/types';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const DANG_TAI_ROLES = ['admin', 'dangtai'] as const;
+
 function getTodayString(): string {
   const now = new Date();
   const yyyy = now.getFullYear();
@@ -20,9 +22,8 @@ function getTodayString(): string {
 }
 
 export async function GET(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, DANG_TAI_ROLES);
+  if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(req.url);
   const monthParam = searchParams.get('month');
@@ -49,9 +50,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, DANG_TAI_ROLES, { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await req.json();

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import XLSX from 'xlsx-js-style';
 import { finalizeWorkbookWithPrintSetup } from '@/lib/excel/excelPrintHelper';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import * as fs from 'fs';
 import * as path from 'path';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import { DailyReconciliationResult, RiceBatch } from '@/lib/rice-payroll/types';
 import { isCoSo1, isCoSo2 } from '@/lib/rice-payroll/facility-filter';
 import { getDefaultClassification, getDefaultTons } from '@/lib/rice-payroll/sample-classification';
@@ -44,9 +45,8 @@ const FMT_MONEY = '#,##0;\\-#,##0;\\-';
 const FMT_NUMBER = '#,##0;\\-#,##0;\\-';
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await req.json();
@@ -318,35 +318,35 @@ export async function POST(req: NextRequest) {
       // Col A: Ngày cân
       wsBK[`A${r}`] = {
         t: 's',
-        v: item.weighDate,
+        v: sanitizeExcelCell(item.weighDate),
         s: { ...cellBaseStyle, alignment: { horizontal: 'center', vertical: 'center' } },
       };
 
       // Col B: Nhân viên thu mua (Ẩn)
       wsBK[`B${r}`] = {
         t: 's',
-        v: item.purchaser,
+        v: sanitizeExcelCell(item.purchaser),
         s: { ...cellBaseStyle, alignment: { horizontal: 'left', vertical: 'center' } },
       };
 
       // Col C: Khách hàng
       wsBK[`C${r}`] = {
         t: 's',
-        v: item.customer,
+        v: sanitizeExcelCell(item.customer),
         s: { ...cellBaseStyle, alignment: { horizontal: 'left', vertical: 'center' } },
       };
 
       // Col D: Phương tiện
       wsBK[`D${r}`] = {
         t: 's',
-        v: item.vehicle,
+        v: sanitizeExcelCell(item.vehicle),
         s: { ...cellBaseStyle, alignment: { horizontal: 'left', vertical: 'center' } },
       };
 
       // Col E: Loại lúa
       wsBK[`E${r}`] = {
         t: 's',
-        v: item.riceType,
+        v: sanitizeExcelCell(item.riceType),
         s: { ...cellBaseStyle, alignment: { horizontal: 'center', vertical: 'center' } },
       };
 
@@ -361,21 +361,21 @@ export async function POST(req: NextRequest) {
       // Col G: Phương tiện tăng bo tươi
       wsBK[`G${r}`] = {
         t: 's',
-        v: item.freshBoVehicle,
+        v: sanitizeExcelCell(item.freshBoVehicle),
         s: { ...cellBaseStyle, alignment: { horizontal: 'left', vertical: 'center' } },
       };
 
       // Col H: Ngày nhập sấy
       wsBK[`H${r}`] = {
         t: 's',
-        v: item.dryDate,
+        v: sanitizeExcelCell(item.dryDate),
         s: { ...cellBaseStyle, alignment: { horizontal: 'center', vertical: 'center' } },
       };
 
       // Col I: Địa điểm sấy (CƠ SỞ I)
       wsBK[`I${r}`] = {
         t: 's',
-        v: item.dryFacility || 'CƠ SỞ I',
+        v: sanitizeExcelCell(item.dryFacility || 'CƠ SỞ I'),
         s: { ...cellBaseStyle, alignment: { horizontal: 'center', vertical: 'center' } },
       };
 
@@ -402,7 +402,7 @@ export async function POST(req: NextRequest) {
       // Col L: Ngày xuống lúa khô — in đậm theo mẫu
       wsBK[`L${r}`] = {
         t: 's',
-        v: item.dischargeDate,
+        v: sanitizeExcelCell(item.dischargeDate),
         s: {
           ...cellBaseStyle,
           font: { name: FONT_NAME, sz: 10, bold: true },
@@ -413,7 +413,7 @@ export async function POST(req: NextRequest) {
       // Col M: Phương tiện chở lúa khô (tăng bo sau sấy)
       wsBK[`M${r}`] = {
         t: 's',
-        v: item.dryVehicle,
+        v: sanitizeExcelCell(item.dryVehicle),
         s: { ...cellBaseStyle, alignment: { horizontal: 'left', vertical: 'center' } },
       };
 

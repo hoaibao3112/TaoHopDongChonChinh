@@ -127,7 +127,7 @@ export function autoAssignAlternating1Day(entries: NSXTMEntry[]): NSXTMEntry[] {
 /**
  * Chuyển đổi chuỗi ngày thành khóa sắp xếp số (dd/mm/yyyy -> yyyymmdd)
  */
-export function parseDateSortKey(dateVal?: any): number {
+export function parseDateSortKey(dateVal?: unknown): number {
   if (!dateVal) return 0;
   if (typeof dateVal === 'number') return dateVal;
   const str = String(dateVal).trim();

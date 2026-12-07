@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import { RiceFilterExecutionResult } from './types';
 
 function parseDmyToUtcDate(dmy: string): Date | null {
@@ -118,31 +119,31 @@ export async function buildFilteredRiceWorkbookBuffer(
     const added = ws.addRow([
       r.source === 'fresh' ? 'LÚA TƯƠI' : 'LÚA KHÔ',
       r.rowNumber,
-      r.soHd,
-      dateObj ?? r.ngayCan,
-      r.nhanVienThuMua,
-      r.nhaCungCap,
-      r.phuongTien,
-      r.loaiLuaChuan || r.loaiLua,
-      r.maLo,
+      sanitizeExcelCell(r.soHd),
+      dateObj ?? sanitizeExcelCell(r.ngayCan),
+      sanitizeExcelCell(r.nhanVienThuMua),
+      sanitizeExcelCell(r.nhaCungCap),
+      sanitizeExcelCell(r.phuongTien),
+      sanitizeExcelCell(r.loaiLuaChuan || r.loaiLua),
+      sanitizeExcelCell(r.maLo),
       r.soLuongKg,
       r.donGia || '',
       r.thanhTien || '',
       r.truCoc || '',
       r.tamUng || '',
       r.thanhToan || '',
-      r.nganHang,
-      r.ngayThanhToan,
-      r.ngayNhap,
-      r.noiNhapHoacKho,
-      r.trangThai,
+      sanitizeExcelCell(r.nganHang),
+      sanitizeExcelCell(r.ngayThanhToan),
+      sanitizeExcelCell(r.ngayNhap),
+      sanitizeExcelCell(r.noiNhapHoacKho),
+      sanitizeExcelCell(r.trangThai),
       r.canThucTeKg || '',
       r.haoHutKg || '',
       r.luaKhoSauSayKg || '',
-      r.ngayXay,
-      r.diaDiemCan,
-      r.doiNhapCty,
-      r.ghiChu,
+      sanitizeExcelCell(r.ngayXay),
+      sanitizeExcelCell(r.diaDiemCan),
+      sanitizeExcelCell(r.doiNhapCty),
+      sanitizeExcelCell(r.ghiChu),
     ]);
 
     added.eachCell({ includeEmpty: true }, (cell, colIdx) => {

@@ -9,6 +9,9 @@ import {
 } from '../lib/clipboard/contractExcelToReport';
 import { parseContractReportText } from '../lib/clipboard/contractPlanReport';
 
+const CONTRACT_FILE_PATH = path.resolve(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
+const HAS_CONTRACT_FILE = fs.existsSync(CONTRACT_FILE_PATH);
+
 describe('contractExcelToReport', () => {
   it('detects projected vs confirmed note keywords accurately', () => {
     expect(isProjectedNoteText('')).toBe(false);
@@ -35,7 +38,7 @@ describe('contractExcelToReport', () => {
     expect(formatVietnameseDateRanges(['2026-12-09'])).toBe('ngày 09/12/2026');
   });
 
-  it('parses HỢP ĐỒNG LÚA NĂM 2026.xlsx for 03/12/2026 snapshot (maxSignDate 02/12)', () => {
+  it.skipIf(!HAS_CONTRACT_FILE)('parses HỢP ĐỒNG LÚA NĂM 2026.xlsx for 03/12/2026 snapshot (maxSignDate 02/12)', () => {
     const filePath = path.resolve(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
     const fileBuf = fs.readFileSync(filePath);
     const arrayBuffer = fileBuf.buffer.slice(
@@ -79,7 +82,7 @@ describe('contractExcelToReport', () => {
     expect(styled.html).toContain('#15a85f');
   });
 
-  it('parses full active schedule from HỢP ĐỒNG LÚA NĂM 2026.xlsx for 04/12/2026', () => {
+  it.skipIf(!HAS_CONTRACT_FILE)('parses full active schedule from HỢP ĐỒNG LÚA NĂM 2026.xlsx for 04/12/2026', () => {
     const filePath = path.resolve(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
     const fileBuf = fs.readFileSync(filePath);
     const arrayBuffer = fileBuf.buffer.slice(

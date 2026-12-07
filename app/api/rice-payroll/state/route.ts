@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import {
   deletePayrollTabState,
   getPayrollTabState,
@@ -15,26 +15,18 @@ const NO_STORE_HEADERS = {
   Pragma: 'no-cache',
 };
 
-function isSameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return true;
-  try {
-    const originHost = new URL(origin).host;
-    const requestHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
-    if (!requestHost) return true;
-    return originHost === requestHost;
-  } catch {
-    return false;
+const PAYROLL_STATE_ROLES = ['admin', 'payroll', 'dangtai', 'husk'] as const;
+
+function isTabAllowedForRole(role: string, tabKey: string): boolean {
+  if (role === 'husk') {
+    return tabKey === 'husk_draft' || tabKey === 'tab_preferences';
   }
+  return true;
 }
 
 export async function GET(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json(
-      { error: 'Chưa xác thực phiên đăng nhập' },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
+  const auth = requireAuthRoles(req, PAYROLL_STATE_ROLES, { headers: NO_STORE_HEADERS });
+  if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(req.url);
   const tabKey = searchParams.get('tab');
@@ -44,6 +36,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       { error: 'Mã tab tính lương không hợp lệ' },
       { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!isTabAllowedForRole(auth.role, tabKey)) {
+    return NextResponse.json(
+      { error: 'Không có quyền truy cập tab này' },
+      { status: 403, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -67,19 +66,11 @@ export async function GET(req: NextRequest) {
 }
 
 async function handleSave(req: NextRequest) {
-  if (!isSameOrigin(req)) {
-    return NextResponse.json(
-      { error: 'Yêu cầu không hợp lệ (CSRF check failed)' },
-      { status: 403, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json(
-      { error: 'Chưa xác thực phiên đăng nhập' },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
+  const auth = requireAuthRoles(req, PAYROLL_STATE_ROLES, {
+    checkCsrf: true,
+    headers: NO_STORE_HEADERS,
+  });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = (await req.json()) as {
@@ -93,6 +84,13 @@ async function handleSave(req: NextRequest) {
       return NextResponse.json(
         { error: 'Mã tab tính lương không hợp lệ' },
         { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (!isTabAllowedForRole(auth.role, body.tabKey)) {
+      return NextResponse.json(
+        { error: 'Không có quyền lưu dữ liệu tab này' },
+        { status: 403, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -134,19 +132,11 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isSameOrigin(req)) {
-    return NextResponse.json(
-      { error: 'Yêu cầu không hợp lệ (CSRF check failed)' },
-      { status: 403, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json(
-      { error: 'Chưa xác thực phiên đăng nhập' },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
+  const auth = requireAuthRoles(req, PAYROLL_STATE_ROLES, {
+    checkCsrf: true,
+    headers: NO_STORE_HEADERS,
+  });
+  if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(req.url);
   const tabKey = searchParams.get('tab');
@@ -156,6 +146,13 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json(
       { error: 'Mã tab tính lương không hợp lệ' },
       { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!isTabAllowedForRole(auth.role, tabKey)) {
+    return NextResponse.json(
+      { error: 'Không có quyền xóa dữ liệu tab này' },
+      { status: 403, headers: NO_STORE_HEADERS }
     );
   }
 

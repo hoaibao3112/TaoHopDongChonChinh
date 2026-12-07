@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import XLSX from 'xlsx-js-style';
 import { finalizeWorkbookWithPrintSetup } from '@/lib/excel/excelPrintHelper';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
+import { requireAuthRoles } from '@/lib/auth';
 import { NSXTMEntry, NSXTMPayload } from '@/lib/rice-payroll/nsx-tm-types';
 import { parseDateSortKey, sortEntriesByDate } from '@/lib/rice-payroll/nsx-tm-utils';
 
@@ -30,14 +31,17 @@ function setCell(
   ws: XLSX.WorkSheet,
   addr: string,
   type: XLSX.ExcelDataType,
-  value: any,
+  value: unknown,
   style?: XLSX.CellStyle,
   numFmt?: string,
   formula?: string
 ) {
+  const safeVal = !formula && type === 's' && typeof value === 'string'
+    ? sanitizeExcelCell(value)
+    : value;
   ws[addr] = {
     t: type,
-    v: value,
+    v: safeVal,
     s: style,
     ...(numFmt ? { z: numFmt } : {}),
     ...(formula ? { f: formula } : {}),
@@ -515,9 +519,8 @@ function buildSheetDuc(
 
 // ─── POST HANDLER ────────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body: NSXTMPayload = await req.json();

@@ -48,22 +48,29 @@ export default function CustomerCombobox({
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Đồng bộ search term khi prop value thay đổi
-  useEffect(() => {
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
     setSearchTerm(value || '');
-  }, [value]);
+  }
 
   // Tải danh mục Custom Customers & Aliases từ CSDL (kèm LocalStorage cache)
   useEffect(() => {
-    try {
-      const cachedCust = localStorage.getItem('dangtai_custom_customers');
-      if (cachedCust) setCustomCustomers(JSON.parse(cachedCust));
-      const cachedAlias = localStorage.getItem('dangtai_customer_aliases');
-      if (cachedAlias) setAliases(JSON.parse(cachedAlias));
-    } catch {}
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const cachedCust = localStorage.getItem('dangtai_custom_customers');
+        if (cachedCust) setCustomCustomers(JSON.parse(cachedCust));
+        const cachedAlias = localStorage.getItem('dangtai_customer_aliases');
+        if (cachedAlias) setAliases(JSON.parse(cachedAlias));
+      } catch {}
+    });
 
     fetch('/api/dang-tai/customers')
       .then((res) => (res.ok ? res.json() : Promise.reject()))
       .then((data) => {
+        if (cancelled) return;
         if (data.customCustomers && Array.isArray(data.customCustomers)) {
           setCustomCustomers(data.customCustomers);
           try {
@@ -78,6 +85,9 @@ export default function CustomerCombobox({
         }
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Đóng dropdown khi click ra ngoài

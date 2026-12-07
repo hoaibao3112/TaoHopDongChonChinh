@@ -69,7 +69,19 @@ export function DonutChart({
 
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
-  let cumulativePercent = 0;
+  const computedSlices = validSlices.reduce<
+    Array<(typeof validSlices)[number] & { dashLength: number; dashOffset: number; color: string }>
+  >((acc, s, idx) => {
+    const pct = s.value / total;
+    const prevPctSum = acc.reduce((sum, item) => sum + item.value / total, 0);
+    acc.push({
+      ...s,
+      dashLength: pct * circumference,
+      dashOffset: -prevPctSum * circumference,
+      color: s.color || CHART_PALETTE[idx % CHART_PALETTE.length],
+    });
+    return acc;
+  }, []);
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between">
@@ -92,12 +104,7 @@ export function DonutChart({
                 stroke="#f1f5f9"
                 strokeWidth="20"
               />
-              {validSlices.map((s, idx) => {
-                const pct = s.value / total;
-                const dashLength = pct * circumference;
-                const dashOffset = -cumulativePercent * circumference;
-                cumulativePercent += pct;
-                const color = s.color || CHART_PALETTE[idx % CHART_PALETTE.length];
+              {computedSlices.map((s, idx) => {
                 const isHovered = hoveredIdx === idx;
                 return (
                   <circle
@@ -106,10 +113,10 @@ export function DonutChart({
                     cy="70"
                     r={radius}
                     fill="none"
-                    stroke={color}
+                    stroke={s.color}
                     strokeWidth={isHovered ? 24 : 20}
-                    strokeDasharray={`${dashLength} ${circumference}`}
-                    strokeDashoffset={dashOffset}
+                    strokeDasharray={`${s.dashLength} ${circumference}`}
+                    strokeDashoffset={s.dashOffset}
                     className="transition-all duration-200 cursor-pointer"
                     onMouseEnter={() => setHoveredIdx(idx)}
                     onMouseLeave={() => setHoveredIdx(null)}

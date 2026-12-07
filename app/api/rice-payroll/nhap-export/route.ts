@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import XLSX from 'xlsx-js-style';
 import { finalizeWorkbookWithPrintSetup } from '@/lib/excel/excelPrintHelper';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
+import { requireAuthRoles } from '@/lib/auth';
 import { NhapExportPayload } from '@/lib/rice-payroll/nhap-types';
 import { DOI_DUONG_WORKERS } from '@/lib/rice-payroll/team-duong-workers';
 import { DEFAULT_OCTOBER_TRAU_ITEMS } from '@/lib/rice-payroll/nhap-trau-config';
@@ -85,14 +86,14 @@ function setCell(
   style: XLSX.CellStyle,
   numFmt?: string,
 ) {
-  ws[addr] = { t: type, v: value, s: style, ...(numFmt ? { z: numFmt } : {}) };
+  const safeVal = type === 's' && typeof value === 'string' ? sanitizeExcelCell(value) : value;
+  ws[addr] = { t: type, v: safeVal, s: style, ...(numFmt ? { z: numFmt } : {}) };
 }
 
 // ─── POST handler: Xuất file Excel Nhập Sấy CS2 gồm đúng 4 Sheets ──────────────
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body: NhapExportPayload = await req.json();

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as XLSX from 'xlsx';
 import fs from 'fs';
 import path from 'path';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import {
   parseLuaTuoiWorkbook,
   parseLuaKhoWorkbook,
@@ -59,9 +59,8 @@ function loadLocalSampleData(): NSXTMEntry[] {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const contentType = req.headers.get('content-type') || '';
@@ -134,10 +133,10 @@ export async function POST(req: NextRequest) {
       { error: 'Định dạng yêu cầu không hợp lệ' },
       { status: 400 }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Lỗi khi phân tích file nhập sấy NSX TM:', err);
     return NextResponse.json(
-      { error: err?.message || 'Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng file.' },
+      { error: err instanceof Error ? err.message : 'Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng file.' },
       { status: 500 }
     );
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
+import { checkRateLimitAsync, getClientIp } from '@/lib/security/rateLimit';
 import { extractBangDangTaiLogData } from '@/lib/dang-tai/ocr';
 
 export const runtime = 'nodejs';
@@ -7,8 +8,15 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
+  const auth = requireAuthRoles(req, ['admin', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
+
+  const rl = await checkRateLimitAsync(getClientIp(req), 'dang-tai-scan-log', 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Quá nhiều yêu cầu quét AI. Vui lòng thử lại sau ${rl.retryAfterSeconds} giây.` },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
   }
 
   try {

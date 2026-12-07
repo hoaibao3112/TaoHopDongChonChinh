@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef, useTransition } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useTransition, useSyncExternalStore } from 'react';
 import {
   UngroundKhoBatch,
   UngroundTuoiBatch,
@@ -49,16 +49,14 @@ interface FileMeta {
   savedSource?: 'BROWSER_STORAGE' | 'SERVER';
 }
 
+const emptySubscribe = () => () => {};
+
 export default function BaoCaoChuaXayView() {
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [isPending, startTransition] = useTransition();
   const [isLoading, setIsLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   // Dữ liệu mẻ
   const [khoBatches, setKhoBatches] = useState<UngroundKhoBatch[]>([]);
@@ -216,11 +214,14 @@ export default function BaoCaoChuaXayView() {
   }, [tuoiBatches]);
 
   // Khi danh sách tháng load xong, nếu selectedMonth chưa có trong danh sách → chọn tháng mới nhất
-  useEffect(() => {
+  const availMonthsKey = availableMonths.join(',');
+  const [prevAvailMonthsKey, setPrevAvailMonthsKey] = useState<string>('');
+  if (availMonthsKey !== prevAvailMonthsKey) {
+    setPrevAvailMonthsKey(availMonthsKey);
     if (availableMonths.length > 0 && selectedMonth !== 'ALL' && !availableMonths.includes(selectedMonth)) {
       setSelectedMonth(availableMonths[0]);
     }
-  }, [availableMonths, selectedMonth]);
+  }
 
   // Lọc lúa tươi theo tháng đã chọn (nếu chọn 'ALL' thì lấy hết)
   const filteredTuoiBatches = useMemo(() => {

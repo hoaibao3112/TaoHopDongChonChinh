@@ -188,19 +188,25 @@ export default function RiceNhapNSXTMView() {
 
   // Đọc từ cache localStorage trước, sau đó đồng bộ ngay từ Cloud
   useEffect(() => {
-    try {
-      const savedNote = localStorage.getItem('nsx_tm_quick_notes');
-      if (savedNote !== null) setQuickNoteText(savedNote);
-      const savedTime = localStorage.getItem('nsx_tm_quick_notes_time');
-      if (savedTime) setQuickNoteSavedAt(savedTime);
-    } catch {}
-
-    fetchCloudNoteNSXTM();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const savedNote = localStorage.getItem('nsx_tm_quick_notes');
+        if (savedNote !== null) setQuickNoteText(savedNote);
+        const savedTime = localStorage.getItem('nsx_tm_quick_notes_time');
+        if (savedTime) setQuickNoteSavedAt(savedTime);
+      } catch {}
+      void fetchCloudNoteNSXTM();
+    });
 
     // Tự động tải lại khi quay lại tab trình duyệt
     const onFocus = () => fetchCloudNoteNSXTM();
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
   }, [fetchCloudNoteNSXTM]);
 
   const handleUpdateQuickNote = (text: string) => {
@@ -325,9 +331,14 @@ export default function RiceNhapNSXTMView() {
 
   // Tự động đồng bộ trấu từ CSDL sau khi đã nạp xong dữ liệu đã lưu
   useEffect(() => {
-    if (nsxDbReady && selectedMonthKey) {
-      syncHuskForMonth(selectedMonthKey);
-    }
+    if (!nsxDbReady || !selectedMonthKey) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void syncHuskForMonth(selectedMonthKey);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [nsxDbReady, selectedMonthKey, syncHuskForMonth]);
 
   // Lắng nghe dữ liệu chuyển từ tab Quét Phiếu Cân AI (Xuất trấu)
@@ -534,12 +545,14 @@ export default function RiceNhapNSXTMView() {
     return arr.length > 0 ? arr : ['10/2026'];
   }, [allEntries]);
 
-  // Cập nhật selectedMonthKey nếu tháng hiện tại không có trong danh sách
-  useEffect(() => {
+  const [prevMonthsKey, setPrevMonthsKey] = useState<string>('');
+  const monthsKey = availableMonths.join(',');
+  if (monthsKey !== prevMonthsKey) {
+    setPrevMonthsKey(monthsKey);
     if (availableMonths.length > 0 && !availableMonths.includes(selectedMonthKey)) {
       setSelectedMonthKey(availableMonths[0]);
     }
-  }, [availableMonths, selectedMonthKey]);
+  }
 
   // ─── Lọc theo tháng sấy đã chọn và SẮP XẾP TỪ NGÀY 1 ĐẾN 30/31 ─────────
   const monthEntries = useMemo(() => {
@@ -676,15 +689,18 @@ export default function RiceNhapNSXTMView() {
   };
 
   // 5. Cập nhật câu mô tả công việc hoặc số lượng
-  const handleUpdateEntryField = (
+  const handleUpdateEntryField = <K extends keyof NSXTMEntry>(
     id: string,
-    field: keyof NSXTMEntry,
-    val: any
+    field: K,
+    val: K extends 'weightKg' | 'roundedTons' ? number | string : NSXTMEntry[K]
   ) => {
     setAllEntries((prev) =>
       prev.map((e) => {
         if (e.id !== id) return e;
-        const updated = { ...e, [field]: val };
+        const updated: NSXTMEntry =
+          field === 'weightKg' || field === 'roundedTons'
+            ? { ...e }
+            : ({ ...e, [field]: val } as NSXTMEntry);
 
         // Nếu sửa số kg hoặc tấn -> tính lại thành tiền cho mọi loại nguồn (Tươi, Khô, Trấu, Vô bồn, Gạo, Thủ công)
         if (field === 'weightKg' || field === 'roundedTons') {
@@ -692,6 +708,9 @@ export default function RiceNhapNSXTMView() {
           const safeVal = Number.isFinite(parsedVal) ? parsedVal : 0;
           const tons =
             field === 'roundedTons' ? safeVal : roundRiceTons(safeVal);
+          if (field === 'weightKg') {
+            updated.weightKg = safeVal;
+          }
           updated.roundedTons = tons;
 
           if (updated.source === 'LUA_TUOI') {
@@ -756,10 +775,10 @@ export default function RiceNhapNSXTMView() {
     const kg = parseFloat(manualKg) || 0;
     const tons = roundRiceTons(kg);
 
-    let unitPriceXe = 0;
+    const unitPriceXe = 0;
     let unitPriceGhe = 0;
     let sayMoney = 0;
-    let khoMoney = 0;
+    const khoMoney = 0;
     let voBonMoney = 0;
     let gaoMoney = 0;
     let trauMoney = 0;
@@ -1658,7 +1677,7 @@ export default function RiceNhapNSXTMView() {
               <label className="block font-bold text-slate-700 mb-1">Loại công việc:</label>
               <select
                 value={manualType}
-                onChange={(e) => setManualType(e.target.value as any)}
+                onChange={(e) => setManualType(e.target.value as 'TRAU' | 'GAO' | 'VO_BON' | 'SAY')}
                 className="w-full rounded-lg border border-slate-300 p-2 font-bold text-indigo-700"
               >
                 <option value="TRAU">Xuất trấu ghe (11.000đ/tấn)</option>

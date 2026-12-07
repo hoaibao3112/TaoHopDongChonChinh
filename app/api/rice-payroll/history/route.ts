@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRequestUserRole, isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import {
   deletePayrollExportHistory,
   getPayrollExportHistoryById,
@@ -17,26 +17,11 @@ const NO_STORE_HEADERS = {
   Pragma: 'no-cache',
 };
 
-function isSameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return true;
-  try {
-    const originHost = new URL(origin).host;
-    const requestHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
-    if (!requestHost) return true;
-    return originHost === requestHost;
-  } catch {
-    return false;
-  }
-}
+const PAYROLL_HISTORY_ROLES = ['admin', 'payroll', 'dangtai', 'husk'] as const;
 
 export async function GET(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json(
-      { error: 'Chưa xác thực phiên đăng nhập' },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
+  const auth = requireAuthRoles(req, PAYROLL_HISTORY_ROLES, { headers: NO_STORE_HEADERS });
+  if (!auth.ok) return auth.response;
 
   try {
     const id = req.nextUrl.searchParams.get('id');
@@ -46,6 +31,12 @@ export async function GET(req: NextRequest) {
         return NextResponse.json(
           { error: 'Không tìm thấy bản ghi lịch sử' },
           { status: 404, headers: NO_STORE_HEADERS }
+        );
+      }
+      if (auth.role === 'husk' && record.tabKey !== 'husk_draft') {
+        return NextResponse.json(
+          { error: 'Không có quyền xem lịch sử phân hệ khác' },
+          { status: 403, headers: NO_STORE_HEADERS }
         );
       }
       return NextResponse.json(
@@ -60,6 +51,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         { error: 'tab không hợp lệ' },
         { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+    if (auth.role === 'husk' && tab !== 'husk_draft') {
+      return NextResponse.json(
+        { error: 'Không có quyền xem lịch sử phân hệ khác' },
+        { status: 403, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -82,18 +79,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isSameOrigin(req)) {
-    return NextResponse.json(
-      { error: 'Yêu cầu không hợp lệ' },
-      { status: 403, headers: NO_STORE_HEADERS }
-    );
-  }
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json(
-      { error: 'Chưa xác thực phiên đăng nhập' },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
+  const auth = requireAuthRoles(req, PAYROLL_HISTORY_ROLES, {
+    checkCsrf: true,
+    headers: NO_STORE_HEADERS,
+  });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = (await req.json()) as {
@@ -113,6 +103,12 @@ export async function POST(req: NextRequest) {
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
+    if (auth.role === 'husk' && body.tabKey !== 'husk_draft') {
+      return NextResponse.json(
+        { error: 'Không có quyền lưu lịch sử phân hệ khác' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
     if (typeof body.monthKey !== 'string' || !body.monthKey.trim()) {
       return NextResponse.json(
         { error: 'monthKey không được để trống' },
@@ -126,7 +122,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const role = getRequestUserRole(req) || '';
+    const role = auth.role;
     const saved = await savePayrollExportHistory({
       tabKey: body.tabKey,
       monthKey: body.monthKey.trim(),
@@ -166,18 +162,11 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isSameOrigin(req)) {
-    return NextResponse.json(
-      { error: 'Yêu cầu không hợp lệ' },
-      { status: 403, headers: NO_STORE_HEADERS }
-    );
-  }
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json(
-      { error: 'Chưa xác thực phiên đăng nhập' },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
+  const auth = requireAuthRoles(req, PAYROLL_HISTORY_ROLES, {
+    checkCsrf: true,
+    headers: NO_STORE_HEADERS,
+  });
+  if (!auth.ok) return auth.response;
 
   try {
     const id = req.nextUrl.searchParams.get('id');
@@ -186,6 +175,15 @@ export async function DELETE(req: NextRequest) {
         { error: 'Thiếu id bản ghi lịch sử' },
         { status: 400, headers: NO_STORE_HEADERS }
       );
+    }
+    if (auth.role === 'husk') {
+      const existing = await getPayrollExportHistoryById(id);
+      if (existing && existing.tabKey !== 'husk_draft') {
+        return NextResponse.json(
+          { error: 'Không có quyền xóa lịch sử phân hệ khác' },
+          { status: 403, headers: NO_STORE_HEADERS }
+        );
+      }
     }
     await deletePayrollExportHistory(id);
     return NextResponse.json({ success: true }, { headers: NO_STORE_HEADERS });

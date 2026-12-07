@@ -124,13 +124,13 @@ describe('Rice Payroll: Lọc đúng Cơ Sở I và trích xuất đúng 52 mẻ
     expect(wsCL['B26'].v).toBe('TỔNG XUẤT CÓ TRỞ');
     expect(wsCL['C26'].v).toBe(1586);
     expect(wsCL['D26'].v).toBe(20000);
-    expect(wsCL['E26'].f).toBe('C26*D26');
+    expect(wsCL['E26'].f).toBe("'BK'!Q3");
     expect(wsCL['E26'].v).toBe(31720000);
 
     expect(wsCL['B27'].v).toBe('TỔNG XUẤT KHÔNG TRỞ');
     expect(wsCL['C27'].v).toBe(1703);
     expect(wsCL['D27'].v).toBe(16000);
-    expect(wsCL['E27'].f).toBe('C27*D27');
+    expect(wsCL['E27'].f).toBe("'BK'!S3");
     expect(wsCL['E27'].v).toBe(27248000);
 
     expect(wsCL['B28'].v).toContain('NƯỚC ĐÁ');

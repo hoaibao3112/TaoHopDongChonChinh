@@ -51,7 +51,7 @@ export async function readExistingPayrollExcel(
   targetSheetName: string = 'QUÝ'
 ): Promise<ExistingSheetAnalysis> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(fileBuffer as any);
+  await workbook.xlsx.load(fileBuffer as Parameters<typeof workbook.xlsx.load>[0]);
 
   const allSheetNames = workbook.worksheets.map((ws) => ws.name);
   const worksheet = workbook.getWorksheet(targetSheetName) || workbook.worksheets[0];

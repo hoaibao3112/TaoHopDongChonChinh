@@ -494,7 +494,13 @@ export default function HuskPayrollView({
       });
 
       setScanProgress(80);
-      let data: any = {};
+      let data: {
+        slips?: ScannedSlipItem[];
+        detectedTeam?: 'ĐỨC' | 'QUÝ';
+        detectedSheetName?: string;
+        totalScanned?: number;
+        error?: string;
+      } = {};
       try {
         data = await res.json();
       } catch {
@@ -532,11 +538,13 @@ export default function HuskPayrollView({
         const existingManual = prev.filter((s) => !s.thumbnailBase64);
         return [...(data.slips || []), ...existingManual];
       });
-      if (!isTeamManuallyEdited && data.detectedTeam) {
+      const detectedTeam = data.detectedTeam;
+      const detectedSheetName = data.detectedSheetName;
+      if (!isTeamManuallyEdited && detectedTeam) {
         setSettings((prev) => ({
           ...prev,
-          defaultTeam: data.detectedTeam,
-          ...(data.detectedSheetName ? { sheetName: data.detectedSheetName } : {}),
+          defaultTeam: detectedTeam,
+          ...(detectedSheetName ? { sheetName: detectedSheetName } : {}),
         }));
       }
       setScanProgress(100);
@@ -627,6 +635,25 @@ export default function HuskPayrollView({
       prompt('Sao chép dòng phiếu cân:', text);
     }
   };
+
+  // ─── Danh Sách Dòng Dự Kiến Ghi (Sau Khi Áp Dụng Tùy Chọn Gộp) ─────────────
+  const { mergeTrips, unitPrice: settingsUnitPrice } = settings;
+  const previewRows = useMemo(() => {
+    const selected = scannedSlips.filter((s) => s.selected);
+    return groupSlipsIfEnabled(selected, mergeTrips, settingsUnitPrice);
+  }, [scannedSlips, mergeTrips, settingsUnitPrice]);
+
+  const summary = useMemo(() => {
+    const totalKg = previewRows.reduce((sum, r) => sum + (r.weightNetKg || 0), 0);
+    const totalTons = previewRows.reduce((sum, r) => sum + (r.tons || 0), 0);
+    const totalAmount = previewRows.reduce((sum, r) => sum + (r.amount || 0), 0);
+    return {
+      count: previewRows.length,
+      totalKg,
+      totalTons: Number(totalTons.toFixed(1)),
+      totalAmount,
+    };
+  }, [previewRows]);
 
   // ─── Copy toàn bộ phiếu cân đã chọn ───────────────────────────────────────
   const handleCopyAllSelected = async () => {
@@ -782,24 +809,6 @@ export default function HuskPayrollView({
       setErrorMessage('Không thể lưu vào bộ nhớ trình duyệt: ' + String(e));
     }
   };
-
-  // ─── Danh Sách Dòng Dự Kiến Ghi (Sau Khi Áp Dụng Tùy Chọn Gộp) ─────────────
-  const previewRows = useMemo(() => {
-    const selected = scannedSlips.filter((s) => s.selected);
-    return groupSlipsIfEnabled(selected, settings.mergeTrips, settings.unitPrice);
-  }, [scannedSlips, settings.mergeTrips, settings.unitPrice]);
-
-  const summary = useMemo(() => {
-    const totalKg = previewRows.reduce((sum, r) => sum + (r.weightNetKg || 0), 0);
-    const totalTons = previewRows.reduce((sum, r) => sum + (r.tons || 0), 0);
-    const totalAmount = previewRows.reduce((sum, r) => sum + (r.amount || 0), 0);
-    return {
-      count: previewRows.length,
-      totalKg,
-      totalTons: Number(totalTons.toFixed(1)),
-      totalAmount,
-    };
-  }, [previewRows]);
 
   // ─── Ghi Vào Excel & Tải Về File Cập Nhật ─────────────────────────────────
   const handleExportExcel = async () => {
@@ -1946,7 +1955,7 @@ export default function HuskPayrollView({
               className="mb-2 w-full flex items-center justify-between gap-2 rounded-xl bg-amber-500/20 border border-amber-400/50 px-4 py-2 text-xs text-amber-200 backdrop-blur-md"
             >
               <span>
-                ⚠️ Ảnh hiện tại đang hiển thị từ bộ nhớ tạm nên có thể bị giảm độ nét. Nhấn <strong>"Chọn ảnh rõ nét"</strong> để nạp lại ảnh gốc từ máy và xem rõ từng chữ số 100%.
+                ⚠️ Ảnh hiện tại đang hiển thị từ bộ nhớ tạm nên có thể bị giảm độ nét. Nhấn <strong>&ldquo;Chọn ảnh rõ nét&rdquo;</strong> để nạp lại ảnh gốc từ máy và xem rõ từng chữ số 100%.
               </span>
               <button
                 type="button"

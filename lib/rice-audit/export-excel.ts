@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import { RiceAuditIssue, RiceAuditResult } from './types';
 
 const CATEGORY_LABEL: Record<RiceAuditIssue['category'], string> = {
@@ -72,22 +73,22 @@ export function buildAuditReportWorkbookBuffer(
   ];
   const detailRows = issues.map((iss, idx) => [
     idx + 1,
-    iss.sourceLabel,
-    iss.sheetName,
+    sanitizeExcelCell(iss.sourceLabel),
+    sanitizeExcelCell(iss.sheetName),
     iss.rowNumber,
     SEVERITY_LABEL[iss.severity],
     CATEGORY_LABEL[iss.category],
-    iss.title,
-    iss.dateStr,
-    iss.buyer,
-    iss.customer,
-    iss.riceType,
-    iss.lotCode,
+    sanitizeExcelCell(iss.title),
+    sanitizeExcelCell(iss.dateStr),
+    sanitizeExcelCell(iss.buyer),
+    sanitizeExcelCell(iss.customer),
+    sanitizeExcelCell(iss.riceType),
+    sanitizeExcelCell(iss.lotCode),
     iss.quantityKg ?? '',
     iss.price ?? '',
     iss.expectedPrice ?? '',
-    iss.detail,
-    iss.suggestion,
+    sanitizeExcelCell(iss.detail),
+    sanitizeExcelCell(iss.suggestion),
   ]);
   const wsDetail = XLSX.utils.aoa_to_sheet([detailHeader, ...detailRows]);
   wsDetail['!cols'] = [
@@ -120,11 +121,11 @@ export function buildAuditReportWorkbookBuffer(
     'Các Biến Thể Tên Đang Gõ',
   ];
   const mapRows = result.customerMappings.map((m) => [
-    m.customerNormalized,
+    sanitizeExcelCell(m.customerNormalized),
     m.rowCount,
-    m.dominantPrefix,
-    m.prefixes.map((p) => `${p.prefix} (${p.count})`).join(', '),
-    m.variants.map((v) => `"${v}"`).join(' | '),
+    sanitizeExcelCell(m.dominantPrefix),
+    sanitizeExcelCell(m.prefixes.map((p) => `${p.prefix} (${p.count})`).join(', ')),
+    sanitizeExcelCell(m.variants.map((v) => `"${v}"`).join(' | ')),
   ]);
   const wsMap = XLSX.utils.aoa_to_sheet([mapHeader, ...mapRows]);
   wsMap['!cols'] = [{ wch: 28 }, { wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 45 }];

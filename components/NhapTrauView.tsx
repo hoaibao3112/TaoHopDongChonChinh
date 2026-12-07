@@ -605,7 +605,7 @@ export default function NhapTrauView({
               Bước 1: Chọn File Excel Báo Cáo Trấu Gốc
             </h2>
             <p className="text-xs text-slate-500">
-              File .xlsx chứa sổ tổng <strong>"Xuat Trấu Cty"</strong> và các tab hợp đồng khách hàng. File gốc của bạn sẽ không bao giờ bị ghi đè hay sửa đổi trên máy tính.
+              File .xlsx chứa sổ tổng <strong>&ldquo;Xuat Trấu Cty&rdquo;</strong> và các tab hợp đồng khách hàng. File gốc của bạn sẽ không bao giờ bị ghi đè hay sửa đổi trên máy tính.
             </p>
           </div>
 

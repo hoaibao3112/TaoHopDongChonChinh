@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as fs from 'fs';
 import * as path from 'path';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import {
   parseDailyIntakeKhoExcel,
   parseDailyIntakeTuoiExcel,
@@ -27,9 +27,8 @@ function resolveFilePath(cwd: string, newName: string, legacyName: string): stri
 }
 
 export async function GET(request: NextRequest) {
-  if (!isRequestAuthenticated(request)) {
-    return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(request, ['admin', 'payroll', 'baocao', 'chingoc', 'dangtai', 'contracts']);
+  if (!auth.ok) return auth.response;
 
   try {
     const { searchParams } = new URL(request.url);

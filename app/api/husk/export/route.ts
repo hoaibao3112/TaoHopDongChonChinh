@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import { writeHuskRowsToExcel } from '@/lib/excel/writer';
 import { ScannedSlipItem, HuskSettings } from '@/lib/husk/types';
 import { groupSlipsIfEnabled } from '@/lib/husk/merger';
@@ -8,9 +8,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'husk'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const formData = await req.formData();

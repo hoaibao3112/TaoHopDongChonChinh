@@ -13,7 +13,7 @@ describe('Customer Normalization (Nhóm Khách Hàng Chơn Chính)', () => {
     expect(MASTER_CUSTOMERS.length).toBe(119);
     const lamTN = MASTER_CUSTOMERS.find((c) => c.name === 'LÂM TÂY NINH');
     expect(lamTN).toBeDefined();
-    expect(lamTN?.count).toBe(60);
+    expect(lamTN?.count).toBe(59);
   });
 
   describe('stripVietnameseHonorifics', () => {

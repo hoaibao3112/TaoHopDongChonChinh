@@ -194,7 +194,7 @@ describe('5. Kiểm tra Ghi Dòng Trấu Vào File Excel', () => {
     ws.getCell('E10').value = 'Người lập bảng';
     ws.getCell('L10').value = 'Xác nhận';
 
-    const templateBuf = (await wb.xlsx.writeBuffer()) as any;
+    const templateBuf = await wb.xlsx.writeBuffer();
 
     // Chuẩn bị 2 phiếu trấu mới cần ghi
     const slips: ScannedSlipItem[] = [
@@ -253,7 +253,7 @@ describe('5. Kiểm tra Ghi Dòng Trấu Vào File Excel', () => {
 
     // Đọc lại file sau khi ghi để xác thực
     const checkWb = new ExcelJS.Workbook();
-    await checkWb.xlsx.load(writeResult.updatedBuffer as any);
+    await checkWb.xlsx.load(writeResult.updatedBuffer as Parameters<typeof checkWb.xlsx.load>[0]);
     const checkWs = checkWb.getWorksheet('QUÝ');
     expect(checkWs).toBeDefined();
 
@@ -360,7 +360,7 @@ describe('5. Kiểm tra Ghi Dòng Trấu Vào File Excel', () => {
     expect(res.insertedCount).toBe(2);
 
     const outWb = new ExcelJS.Workbook();
-    await outWb.xlsx.load(res.updatedBuffer as any);
+    await outWb.xlsx.load(res.updatedBuffer as Parameters<typeof outWb.xlsx.load>[0]);
     const outWs = outWb.getWorksheet('QUÝ')!;
     expect(outWs).toBeDefined();
 

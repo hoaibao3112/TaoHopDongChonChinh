@@ -18,8 +18,11 @@ const CONTRACT_PATH = path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xls
 const FRESH_PATH = path.join(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
 const DRY_PATH = path.join(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
 
+const HAS_DEDUCTION_REAL_FILES =
+  fs.existsSync(CONTRACT_PATH) && fs.existsSync(FRESH_PATH) && fs.existsSync(DRY_PATH);
+
 describe('Contract Deduction Engine & Surgical XML Patcher', () => {
-  it('trích xuất đúng các chuyến theo đúng 1 ngày từ 2 file Lúa Tươi & Lúa Khô và tách riêng mua ngoài (00)', () => {
+  it.skipIf(!HAS_DEDUCTION_REAL_FILES)('trích xuất đúng các chuyến theo đúng 1 ngày từ 2 file Lúa Tươi & Lúa Khô và tách riêng mua ngoài (00)', () => {
     const freshBuf = fs.readFileSync(FRESH_PATH);
     const dryBuf = fs.readFileSync(DRY_PATH);
 
@@ -31,7 +34,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
     expect(extracted.contractSlips.every((s) => s.ngayCanIso === '2026-11-24')).toBe(true);
   });
 
-  it('gom nhóm hợp đồng chuẩn xác trong CHI TIẾT HĐ 2026 và phân biệt nhiều HĐ cùng khách', () => {
+  it.skipIf(!HAS_DEDUCTION_REAL_FILES)('gom nhóm hợp đồng chuẩn xác trong CHI TIẾT HĐ 2026 và phân biệt nhiều HĐ cùng khách', () => {
     const contractBuf = fs.readFileSync(CONTRACT_PATH);
     const parsed = parseContractWorkbookForDeduction(contractBuf);
 
@@ -41,7 +44,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
     expect(sangGroups.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('phát hiện NHẬN SỚM, phân biệt hết cọc (HẾT HĐ) vs dở dang (ĐANG NHẬN) và patch XML giữ nguyên công thức & cấu trúc workbook', async () => {
+  it.skipIf(!HAS_DEDUCTION_REAL_FILES)('phát hiện NHẬN SỚM, phân biệt hết cọc (HẾT HĐ) vs dở dang (ĐANG NHẬN) và patch XML giữ nguyên công thức & cấu trúc workbook', async () => {
     const contractBuf = fs.readFileSync(CONTRACT_PATH);
     const parsed = parseContractWorkbookForDeduction(contractBuf);
 
@@ -201,7 +204,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
     expect(d09.totalKg).toBe(590000);
   });
 
-  it('bảo toàn công thức cộng sẵn (R2075) và không làm hỏng calcChain.xml khi cộng dồn', () => {
+  it.skipIf(!HAS_DEDUCTION_REAL_FILES)('bảo toàn công thức cộng sẵn (R2075) và không làm hỏng calcChain.xml khi cộng dồn', () => {
     const contractBuf = fs.readFileSync(CONTRACT_PATH);
     const patchedBytes = applyContractDeductionPatchesToWorkbook(
       contractBuf,
@@ -223,7 +226,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
     expect(s3).toContain('<f>47506+172159+12000</f><v>231665</v>');
   });
 
-  it('không bị mất hoặc dư vài đồng khi tổng hợp tiền cọc/khối lượng của hợp đồng nhiều dòng có công thức chia lẻ (vd LOAN KIÊN GIANG 200tr, SANG THẠNH HÓA 80tr)', () => {
+  it.skipIf(!HAS_DEDUCTION_REAL_FILES)('không bị mất hoặc dư vài đồng khi tổng hợp tiền cọc/khối lượng của hợp đồng nhiều dòng có công thức chia lẻ (vd LOAN KIÊN GIANG 200tr, SANG THẠNH HÓA 80tr)', () => {
     const contractBuf = fs.readFileSync(CONTRACT_PATH);
     const parsed = parseContractWorkbookForDeduction(contractBuf);
 
@@ -303,5 +306,38 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
     expect(miniProposals).toHaveLength(1);
     expect(miniProposals[0].totalAddedKg).toBe(100000);
     expect(miniProposals[0].totalAddedDeposit).toBe(100000000);
+  });
+
+  it('xử lý đầy đủ trích xuất, ghép hợp đồng và tạo kế hoạch trừ cọc trên workbook Excel tổng hợp', () => {
+    const freshWb = XLSX.utils.book_new();
+    const freshRows = [
+      ['SỐ HĐ', 'NGÀY CÂN', 'NHÂN VIÊN THU MUA', 'KHÁCH HÀNG', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'MÃ LÔ', 'SỐ LƯỢNG', 'GIÁ', 'THÀNH TIỀN', 'TRỪ TẠM ỨNG', 'TRỪ CỌC', 'TẠM ỨNG', 'NGÂN HÀNG', 'GHI CHÚ'],
+      ['01', '06/12/2026', 'ĐẠT', 'DÂN MỘC HÓA', 'GHE TEST 01', 'OM18', 'DMH06122601', 120000, 7500, 900000000, 0, 30000000, 0, 'VIETINBANK', ''],
+      ['00', '06/12/2026', 'ĐẠT', 'KHÁCH LẺ', 'XE TEST 02', '5451', 'KL06122601', 15000, 7200, 108000000, 0, 0, 0, 'VCB', ''],
+    ];
+    XLSX.utils.book_append_sheet(freshWb, XLSX.utils.aoa_to_sheet(freshRows), 'LUA TUOI (2)');
+    const freshBuf = XLSX.write(freshWb, { type: 'buffer', bookType: 'xlsx' });
+
+    const contractWb = XLSX.utils.book_new();
+    const contractRows = [
+      [''],
+      ['KCS KÝ HĐ', 'NGÀY KÝ', 'SỐ HĐ', 'LOẠI HỢP ĐỒNG (GIÁ)', 'NHÀ CUNG CẤP', 'LOẠI HỢP ĐỒNG (LÚA)', 'LOẠI LÚA', 'NGÀY NHẬN HÀNG DỰ KIẾN', 'SỐ LƯỢNG HĐ KG', 'ĐƠN GIÁ', '', '', '', 'TIỀN CỌC', '', '', 'TRỪ CỌC', 'NGÀY TRỪ CỌC', 'PHƯƠNG TIỆN', '', 'SỐ LƯỢNG THỰC TẾ NHẬN', 'SỐ LƯỢNG CÒN LẠI', 'TRẠNG THÁI HĐ', 'GHI CHÚ'],
+      ['ĐẠT', '01/12/2026', '01/HT', 'CỐ ĐỊNH', 'DÂN MỘC HÓA', 'LÚA TƯƠI', 'OM18', '06/12/2026', 120000, 7500, '', '', '', 30000000, '', '', 0, '', '', '', 0, 120000, 'MỚI', ''],
+    ];
+    XLSX.utils.book_append_sheet(contractWb, XLSX.utils.aoa_to_sheet(contractRows), 'CHI TIẾT HĐ 2026');
+    const contractBuf = XLSX.write(contractWb, { type: 'buffer', bookType: 'xlsx' });
+
+    const extracted = extractRiceIntakeForDate(freshBuf, null, '2026-12-06');
+    expect(extracted.contractSlips).toHaveLength(1);
+    expect(extracted.outsideOrNoContractSlips).toHaveLength(1);
+
+    const parsed = parseContractWorkbookForDeduction(contractBuf);
+    expect(parsed.groups).toHaveLength(1);
+
+    const proposals = buildDeductionProposals(extracted.contractSlips, parsed.groups, '2026-12-06');
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].totalAddedKg).toBe(120000);
+    expect(proposals[0].totalAddedDeposit).toBe(30000000);
+    expect(proposals[0].rowStates[0].newStatus).toBe('HẾT HĐ');
   });
 });

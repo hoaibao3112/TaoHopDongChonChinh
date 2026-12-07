@@ -37,31 +37,38 @@ export default function DriverCombobox({
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Đồng bộ search term khi value bên ngoài thay đổi
-  useEffect(() => {
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
     setSearchTerm(value);
-  }, [value]);
+  }
 
   // Tải danh bạ tài xế từ localStorage và máy chủ
   useEffect(() => {
+    const cancelled = false;
     // 1. Tải từ localStorage (nếu người dùng từng thêm tài xế trước đó trên trình duyệt này)
-    try {
-      const localStr = localStorage.getItem('dangtai_custom_drivers');
-      if (localStr) {
-        const localDrivers: TaiXeEntry[] = JSON.parse(localStr);
-        if (Array.isArray(localDrivers) && localDrivers.length > 0) {
-          setDrivers((prev) => {
-            const existing = new Set(prev.map((d) => d.nameSearch));
-            const toAdd = localDrivers.filter((d) => !existing.has(d.nameSearch));
-            return [...toAdd, ...prev];
-          });
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const localStr = localStorage.getItem('dangtai_custom_drivers');
+        if (localStr) {
+          const localDrivers: TaiXeEntry[] = JSON.parse(localStr);
+          if (Array.isArray(localDrivers) && localDrivers.length > 0) {
+            setDrivers((prev) => {
+              const existing = new Set(prev.map((d) => d.nameSearch));
+              const toAdd = localDrivers.filter((d) => !existing.has(d.nameSearch));
+              return [...toAdd, ...prev];
+            });
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    });
 
     // 2. Tải thêm từ server để đồng bộ
     fetch('/api/dang-tai/drivers')
       .then((res) => (res.ok ? res.json() : Promise.reject()))
       .then((data) => {
+        if (cancelled) return;
         if (data.drivers && Array.isArray(data.drivers) && data.drivers.length > 0) {
           setDrivers((prev) => {
             const serverDrivers: TaiXeEntry[] = data.drivers;

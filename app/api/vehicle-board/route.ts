@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRequestUserRole } from '@/lib/auth';
+import { getRequestUserRole, isSameOrigin } from '@/lib/auth';
 import { createDefaultVehicleBoardState } from '@/lib/vehicle-board/defaults';
 import {
   getVehicleBoardState,
@@ -18,19 +18,6 @@ const NO_STORE_HEADERS = {
 function hasBoardAccess(req: NextRequest): boolean {
   const role = getRequestUserRole(req);
   return role === 'dangtai' || role === 'admin' || role === 'contracts' || role === 'payroll';
-}
-
-function isSameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return true;
-  try {
-    const originHost = new URL(origin).host;
-    const requestHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
-    if (!requestHost) return true;
-    return originHost === requestHost;
-  } catch {
-    return false;
-  }
 }
 
 export async function GET(req: NextRequest) {

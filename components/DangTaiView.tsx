@@ -69,12 +69,13 @@ export default function DangTaiView() {
   const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
   const [activeSubTab, setActiveSubTab] = useState<'list' | 'dispatch' | 'contracts'>('list');
   const [allowHistoryEdit, setAllowHistoryEdit] = useState<boolean>(false);
+  const [prevSelectedDate, setPrevSelectedDate] = useState<string>(selectedDate);
+  if (prevSelectedDate !== selectedDate) {
+    setPrevSelectedDate(selectedDate);
+    setAllowHistoryEdit(false);
+  }
   const isHistoricalDate = selectedDate !== getTodayString();
   const isReadOnly = isHistoricalDate && !allowHistoryEdit;
-
-  useEffect(() => {
-    setAllowHistoryEdit(false);
-  }, [selectedDate]);
   const [items, setItems] = useState<XeDangTai[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -207,7 +208,13 @@ export default function DangTaiView() {
   };
 
   useEffect(() => {
-    loadData(selectedDate);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void loadData(selectedDate);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedDate]);
 
   // Tải danh mục ánh xạ bí danh (vd: A KHU B -> A KHU E) từ CSDL
@@ -980,9 +987,9 @@ export default function DangTaiView() {
       });
 
       const resText = await res.text();
-      let data: any = null;
+      let data: { updatedList?: XeDangTai[]; results?: ScanResultItem[]; error?: string } | null = null;
       try {
-        data = JSON.parse(resText);
+        data = JSON.parse(resText) as { updatedList?: XeDangTai[]; results?: ScanResultItem[]; error?: string };
       } catch {
         if (res.status === 504) {
           throw new Error('Máy chủ bị Timeout 504 (quá thời gian xử lý Vercel). Hãy thử quét 1-2 phiếu một lần để nhanh hơn.');
@@ -1086,9 +1093,9 @@ export default function DangTaiView() {
       });
 
       const resText = await res.text();
-      let data: any = null;
+      let data: { items?: OcrBangDangTaiItem[]; previewImage?: string | null; error?: string } | null = null;
       try {
-        data = JSON.parse(resText);
+        data = JSON.parse(resText) as { items?: OcrBangDangTaiItem[]; previewImage?: string | null; error?: string };
       } catch {
         if (res.status === 504) {
           throw new Error('Máy chủ bị Timeout 504 khi đọc sổ viết tay. Vui lòng chụp gần hơn và thử lại.');
@@ -1116,25 +1123,27 @@ export default function DangTaiView() {
   };
 
   // Thay đổi trực tiếp trên bảng xem trước sổ đăng tài
-  const handleLogItemChange = (
+  const handleLogItemChange = <K extends keyof OcrBangDangTaiItem>(
     tempId: string,
-    field: keyof OcrBangDangTaiItem,
-    value: any
+    field: K,
+    value: K extends 'soLuongUocTinh' ? string | number : OcrBangDangTaiItem[K]
   ) => {
     setLogPreviewItems((prev) =>
       prev.map((item) => {
         if (item.tempId !== tempId) return item;
-        const updated = { ...item, [field]: value };
+        if (field === 'soLuongUocTinh') {
+          return {
+            ...item,
+            soLuongUocTinh: normalizeEstimatedWeight(value as string | number),
+          };
+        }
+
+        const updated = { ...item, [field]: value } as OcrBangDangTaiItem;
 
         // Nếu sửa biển số, tự động kiểm tra lại regex
         if (field === 'bienSoXe') {
           const cleanPlate = String(value || '').trim();
           updated.isValidPlate = isValidPlateFormat(cleanPlate);
-        }
-
-        // Nếu sửa số lượng ước tính
-        if (field === 'soLuongUocTinh') {
-          updated.soLuongUocTinh = normalizeEstimatedWeight(value);
         }
 
         return updated;

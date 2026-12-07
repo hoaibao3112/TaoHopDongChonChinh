@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import XLSX from 'xlsx-js-style';
 import { finalizeWorkbookWithPrintSetup } from '@/lib/excel/excelPrintHelper';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
+import { requireAuthRoles } from '@/lib/auth';
 import { XuatNSXTMExportPayload } from '@/lib/rice-payroll/xuat-nsx-tm-types';
 
 export const runtime = 'nodejs';
@@ -34,9 +35,12 @@ function setCell(
   numFmt?: string,
   formula?: string
 ) {
+  const safeVal = !formula && type === 's' && typeof value === 'string'
+    ? sanitizeExcelCell(value)
+    : value;
   ws[addr] = {
     t: type,
-    v: value,
+    v: safeVal,
     s: style,
     ...(numFmt ? { z: numFmt } : {}),
     ...(formula ? { f: formula } : {}),
@@ -109,11 +113,10 @@ function styleNumber(bold = false): XLSX.CellStyle {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'dangtai'], { checkCsrf: true });
+  if (!auth.ok) return auth.response;
+
   try {
-    const isAuth = await isRequestAuthenticated(req);
-    if (!isAuth) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
 
     const payload: XuatNSXTMExportPayload = await req.json();
     const {

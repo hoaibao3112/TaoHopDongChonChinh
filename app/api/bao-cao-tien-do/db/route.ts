@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRequestUserRole } from '@/lib/auth';
+import { getRequestUserRole, isSameOrigin } from '@/lib/auth';
 import {
   deleteProgressDailyReport,
   getProgressContractMaster,
@@ -23,19 +23,6 @@ const NO_STORE_HEADERS = {
 function hasProgressAccess(req: NextRequest): boolean {
   const role = getRequestUserRole(req);
   return role === 'admin' || role === 'dangtai' || role === 'baocao' || role === 'chingoc';
-}
-
-function isSameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return true;
-  try {
-    const originHost = new URL(origin).host;
-    const requestHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
-    if (!requestHost) return true;
-    return originHost === requestHost;
-  } catch {
-    return false;
-  }
 }
 
 export async function GET(req: NextRequest) {

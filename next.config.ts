@@ -1,5 +1,18 @@
 import type { NextConfig } from 'next';
 
+function getUpstashOrigin(): string {
+  const raw = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  if (!raw) return '';
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return '';
+  }
+}
+
+const isDev = process.env.NODE_ENV !== 'production';
+const upstashOrigin = getUpstashOrigin();
+
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/api/contracts/export': ['./templates/**/*'],
@@ -7,6 +20,12 @@ const nextConfig: NextConfig = {
 
   // ✅ Bảo mật: HTTP Security Headers
   async headers() {
+    const connectSources = [
+      "'self'",
+      ...(upstashOrigin ? [upstashOrigin] : []),
+      'https://generativelanguage.googleapis.com',
+    ].join(' ');
+
     return [
       {
         source: '/(.*)',
@@ -29,11 +48,11 @@ const nextConfig: NextConfig = {
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval'", // unsafe-eval cần cho Next.js dev
+              `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self'",
-              "connect-src 'self' https://upright-dogfish-99021.upstash.io https://generativelanguage.googleapis.com",
+              `connect-src ${connectSources}`,
               "frame-ancestors 'none'",
               "form-action 'self'",
               "base-uri 'self'",

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getRequestUserRole } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import { buildLucXayExcelBuffer } from '@/lib/luc-xay/export-excel';
 import { LucMillingRow } from '@/lib/luc-xay/types';
 
@@ -14,10 +14,10 @@ const exportSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const role = getRequestUserRole(req);
-  if (!role) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, ['admin', 'payroll', 'baocao', 'contracts', 'dangtai'], {
+    checkCsrf: true,
+  });
+  if (!auth.ok) return auth.response;
 
   try {
     const body: unknown = await req.json();

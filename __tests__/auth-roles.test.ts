@@ -13,24 +13,24 @@ import {
 import { NextRequest, NextResponse } from 'next/server';
 
 describe('Bảo mật Phân quyền Đăng nhập & JWT Cookie (Auth & Role-Based Access)', () => {
-  it('Mật khẩu hoaibao -> Phân hệ Tính Lương Nông Sản (/tinh-luong)', () => {
+  it('Mật khẩu hoaibao -> Mở quyền quản trị thống nhất (/)', () => {
     const result = checkPassword('hoaibao');
     expect(result.isAuthenticated).toBe(true);
-    expect(result.role).toBe('payroll');
-    expect(result.redirectUrl).toBe('/tinh-luong');
+    expect(result.role).toBe('admin');
+    expect(result.redirectUrl).toBe('/');
   });
 
   it('Mật khẩu hoaibao có khoảng trắng thừa -> vẫn nhận diện chuẩn xác', () => {
     const result = checkPassword('   hoaibao  ');
     expect(result.isAuthenticated).toBe(true);
-    expect(result.role).toBe('payroll');
-    expect(result.redirectUrl).toBe('/tinh-luong');
+    expect(result.role).toBe('admin');
+    expect(result.redirectUrl).toBe('/');
   });
 
   it('Mật khẩu chonchinh -> Phân hệ Tạo Hợp Đồng Mua Bán (/)', () => {
     const result = checkPassword('chonchinh');
     expect(result.isAuthenticated).toBe(true);
-    expect(result.role).toBe('contracts');
+    expect(result.role).toBe('admin');
     expect(result.redirectUrl).toBe('/');
   });
 
@@ -142,5 +142,58 @@ describe('Bảo mật Phân quyền Đăng nhập & JWT Cookie (Auth & Role-Base
     expect(sessionCookie?.secure).toBe(true);
     expect(sessionCookie?.sameSite).toBe('lax');
     expect(sessionCookie?.value.split('.')).toHaveLength(3);
+  });
+
+  it('verifyAdminSessionFromToken chỉ chấp nhận mật khẩu admin / hoaibao và từ chối chonchinh hoặc token thiếu pv', async () => {
+    const {
+      verifyAdminSessionFromToken,
+      signSessionToken,
+      computePasswordVersion,
+      SESSION_COOKIE_NAME,
+      requireAuthRoles,
+    } = await import('@/lib/auth');
+    const { getRolePasswords } = await import('@/lib/passwordStore');
+
+    const map = await getRolePasswords();
+    const hoaibaoToken = signSessionToken('admin', computePasswordVersion(map.payroll));
+    const chonchinhToken = signSessionToken('admin', computePasswordVersion(map.dangtai));
+    const bareAdminToken = signSessionToken('admin');
+
+    expect((await verifyAdminSessionFromToken(hoaibaoToken)).ok).toBe(true);
+    expect((await verifyAdminSessionFromToken(chonchinhToken)).ok).toBe(false);
+    expect((await verifyAdminSessionFromToken(bareAdminToken)).ok).toBe(false);
+
+    // Kiểm tra requireAuthRoles chặn sai quyền (403) và khác origin CSRF (403)
+    const huskToken = signSessionToken('husk');
+    const badRoleReq = new NextRequest('https://app.chonchinh.vn/api/rice-payroll/parse', {
+      method: 'POST',
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${huskToken}` },
+    });
+    const rBadRole = requireAuthRoles(badRoleReq, ['admin', 'payroll']);
+    expect(rBadRole.ok).toBe(false);
+    if (!rBadRole.ok) expect(rBadRole.response.status).toBe(403);
+
+    const csrfReq = new NextRequest('https://app.chonchinh.vn/api/rice-payroll/parse', {
+      method: 'POST',
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${hoaibaoToken}`,
+        origin: 'https://evil.example',
+        host: 'app.chonchinh.vn',
+      },
+    });
+    const rCsrf = requireAuthRoles(csrfReq, ['admin'], { checkCsrf: true });
+    expect(rCsrf.ok).toBe(false);
+    if (!rCsrf.ok) expect(rCsrf.response.status).toBe(403);
+  });
+
+  it('checkRateLimitAsync giới hạn số lần gọi khi không có Redis (fallback memory)', async () => {
+    const { checkRateLimitAsync } = await import('@/lib/security/rateLimit');
+    const ip = `10.0.0.${Date.now() % 250}`;
+    const ns = `test-rl-${Date.now()}`;
+    expect((await checkRateLimitAsync(ip, ns, 2, 60_000)).allowed).toBe(true);
+    expect((await checkRateLimitAsync(ip, ns, 2, 60_000)).allowed).toBe(true);
+    const blocked = await checkRateLimitAsync(ip, ns, 2, 60_000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.remaining).toBe(0);
   });
 });

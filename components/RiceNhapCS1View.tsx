@@ -58,12 +58,6 @@ export default function RiceNhapCS1View() {
   const [viewMode, setViewMode] = useState<CS1ViewMode>('ALL');
   const [workerTab, setWorkerTab] = useState<CS1TeamKey>('NGHỊ');
 
-  useEffect(() => {
-    if (viewMode === 'NGHỊ' || viewMode === 'NGUYÊN') {
-      setWorkerTab(viewMode);
-    }
-  }, [viewMode]);
-
   // ── State: Gán Đội cho từng mẻ (key = batchId, value = 'NGHỊ' | 'NGUYÊN')
   const [teamAssignmentMap, setTeamAssignmentMap] = useState<Record<string, CS1TeamKey>>({});
 
@@ -99,14 +93,17 @@ export default function RiceNhapCS1View() {
   const [editingTrauId, setEditingTrauId] = useState<string | null>(null);
   const [editingTrauSourceTeam, setEditingTrauSourceTeam] = useState<CS1TeamKey | null>(null);
 
-  useEffect(() => {
+  const [prevViewMode, setPrevViewMode] = useState<CS1ViewMode>(viewMode);
+  if (prevViewMode !== viewMode) {
+    setPrevViewMode(viewMode);
     if (viewMode === 'NGHỊ' || viewMode === 'NGUYÊN') {
+      setWorkerTab(viewMode);
       setTrauFilterTeam(viewMode);
       if (!editingTrauId) setTrauFormTeam(viewMode);
     } else {
       setTrauFilterTeam('ALL');
     }
-  }, [viewMode, editingTrauId]);
+  }
 
   const computeTrauMoney = (vehicle: string, tonsNum: number, priceNum: number): number => {
     if (isNaN(tonsNum) || tonsNum <= 0) return 0;
@@ -333,19 +330,25 @@ export default function RiceNhapCS1View() {
 
   // Đọc ghi chú từ cache localStorage trước, sau đó đồng bộ ngay từ Cloud
   useEffect(() => {
-    try {
-      const savedNote = localStorage.getItem('cs1_quick_notes');
-      if (savedNote !== null) setQuickNoteText(savedNote);
-      const savedTime = localStorage.getItem('cs1_quick_notes_time');
-      if (savedTime) setQuickNoteSavedAt(savedTime);
-    } catch {}
-
-    fetchCloudNoteCS1();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const savedNote = localStorage.getItem('cs1_quick_notes');
+        if (savedNote !== null) setQuickNoteText(savedNote);
+        const savedTime = localStorage.getItem('cs1_quick_notes_time');
+        if (savedTime) setQuickNoteSavedAt(savedTime);
+      } catch {}
+      void fetchCloudNoteCS1();
+    });
 
     // Tự động tải lại khi quay lại tab trình duyệt
     const onFocus = () => fetchCloudNoteCS1();
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
   }, [fetchCloudNoteCS1]);
 
   const handleUpdateQuickNote = (text: string) => {
@@ -391,17 +394,24 @@ export default function RiceNhapCS1View() {
 
   // Đọc bảng giá đã lưu từ localStorage khi mở trang
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('cs1_rice_prices');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setRicePrices(parsed);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const saved = localStorage.getItem('cs1_rice_prices');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setRicePrices(parsed);
+          }
         }
+      } catch (e) {
+        console.warn('Lỗi đọc bảng giá lúa từ localStorage:', e);
       }
-    } catch (e) {
-      console.warn('Lỗi đọc bảng giá lúa từ localStorage:', e);
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // ─── Xử lý Bảng Giá Loại Lúa ──────────────────────────────────────────
@@ -564,7 +574,13 @@ export default function RiceNhapCS1View() {
   );
 
   useEffect(() => {
-    void loadSampleData();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void loadSampleData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadSampleData]);
 
   useEffect(() => {

@@ -86,3 +86,63 @@ export function checkRateLimit(
     retryAfterSeconds: 0,
   };
 }
+
+/**
+ * Rate limit phân tán qua Upstash Redis khi có biến môi trường, fallback về in-memory khi chạy local.
+ */
+export async function checkRateLimitAsync(
+  ip: string,
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<RateLimitResult> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, '');
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  if (!url || !token) {
+    return checkRateLimit(ip, key, maxRequests, windowMs);
+  }
+
+  try {
+    const windowBucket = Math.floor(Date.now() / windowMs);
+    const redisKey = `rl:${key}:${ip}:${windowBucket}`;
+    const res = await fetch(`${url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', redisKey],
+        ['PEXPIRE', redisKey, String(windowMs), 'NX'],
+      ]),
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      return checkRateLimit(ip, key, maxRequests, windowMs);
+    }
+
+    const pipelineRes = (await res.json()) as Array<{ result?: number }>;
+    const count = Number(pipelineRes?.[0]?.result ?? 1);
+    const resetAt = (windowBucket + 1) * windowMs;
+
+    if (count > maxRequests) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetAt,
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAt - Date.now()) / 1000)),
+      };
+    }
+
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - count),
+      resetAt,
+      retryAfterSeconds: 0,
+    };
+  } catch {
+    return checkRateLimit(ip, key, maxRequests, windowMs);
+  }
+}

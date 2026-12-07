@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { requireAuthRoles } from '@/lib/auth';
 import {
   getAllCustomersAndAliases,
   upsertCustomCustomer,
@@ -10,10 +10,12 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const CUSTOMER_READ_ROLES = ['admin', 'dangtai', 'contracts', 'payroll', 'chingoc', 'baocao'] as const;
+const CUSTOMER_WRITE_ROLES = ['admin', 'dangtai', 'contracts', 'payroll'] as const;
+
 export async function GET(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, CUSTOMER_READ_ROLES);
+  if (!auth.ok) return auth.response;
 
   try {
     const data = await getAllCustomersAndAliases();
@@ -31,9 +33,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, CUSTOMER_WRITE_ROLES, { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await req.json();
@@ -82,9 +83,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isRequestAuthenticated(req)) {
-    return NextResponse.json({ error: 'Chưa xác thực phiên đăng nhập' }, { status: 401 });
-  }
+  const auth = requireAuthRoles(req, CUSTOMER_WRITE_ROLES, { checkCsrf: true });
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await req.json();

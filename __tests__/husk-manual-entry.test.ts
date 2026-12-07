@@ -108,7 +108,7 @@ describe('Phiếu cân xuất trấu nhập tay (Thủ công / Ghe & Xe)', () =>
     expect(res.totalAmount).toBe(330000);
 
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(res.updatedBuffer as any);
+    await wb.xlsx.load(res.updatedBuffer as Parameters<typeof wb.xlsx.load>[0]);
     const ws = wb.getWorksheet('QUÝ')!;
 
     // Tìm dòng đã chèn
@@ -173,7 +173,7 @@ describe('Phiếu cân xuất trấu nhập tay (Thủ công / Ghe & Xe)', () =>
     expect(res.totalAmount).toBe(77000); // 7.0 * 11000 = 77.000đ
 
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(res.updatedBuffer as any);
+    await wb.xlsx.load(res.updatedBuffer as Parameters<typeof wb.xlsx.load>[0]);
     const ws = wb.getWorksheet('QUÝ')!;
 
     let found = false;
@@ -182,8 +182,12 @@ describe('Phiếu cân xuất trấu nhập tay (Thủ công / Ghe & Xe)', () =>
       if (desc.includes('71C 03117')) {
         found = true;
         expect(Number(row.getCell(6).value)).toBe(7.0); // Cột F ghi đúng 7.0 tấn đã điều chỉnh
-        const cellRVal = row.getCell(18).value as any;
-        expect(cellRVal?.result ?? cellRVal).toBe(77000); // Cột R tính đúng 77.000đ
+        const cellRVal = row.getCell(18).value;
+        const resolvedR =
+          cellRVal && typeof cellRVal === 'object' && 'result' in cellRVal
+            ? (cellRVal as { result?: unknown }).result
+            : cellRVal;
+        expect(resolvedR).toBe(77000); // Cột R tính đúng 77.000đ
       }
     });
     expect(found).toBe(true);
