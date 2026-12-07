@@ -14,6 +14,10 @@ const isDev = process.env.NODE_ENV !== 'production';
 const upstashOrigin = getUpstashOrigin();
 
 const nextConfig: NextConfig = {
+  experimental: {
+    agentUpgrade: 'security',
+  },
+
   outputFileTracingIncludes: {
     '/api/contracts/export': ['./templates/**/*'],
   },
