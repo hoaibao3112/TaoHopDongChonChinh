@@ -30,6 +30,7 @@ export default function AppHeader() {
 
   const isHome = pathname === '/';
   const isTaoHopDong = pathname.startsWith('/tao-hop-dong') || pathname.startsWith('/contracts');
+  const isBangKe = pathname.startsWith('/bang-ke');
   const isPayroll = pathname.startsWith('/tinh-luong');
   const isNhapSay = pathname === '/nhap-say';
   const isNhapSayCS1 = pathname.startsWith('/nhap-say-cs1');
@@ -138,6 +139,14 @@ export default function AppHeader() {
 
   // Quyền truy cập các tab
   const canAccessContracts = role === 'contracts' || role === 'dangtai' || role === 'admin' || role === null;
+  const canAccessBangKe =
+    role === 'admin' ||
+    role === 'contracts' ||
+    role === 'dangtai' ||
+    role === 'payroll' ||
+    role === 'chingoc' ||
+    role === 'baocao' ||
+    role === null;
   const canAccessPayroll = role === 'payroll' || role === 'admin' || role === null;
   const canAccessHusk = role === 'husk' || role === 'payroll' || role === 'admin' || role === null;
   const canAccessBaoCao = role === 'baocao' || role === 'admin';
@@ -377,6 +386,23 @@ export default function AppHeader() {
             >
               <span className="text-sm sm:text-base">📄</span>
               <span>Tạo Hợp Đồng</span>
+            </Link>
+          )}
+
+          {canAccessBangKe && (
+            <Link
+              href="/bang-ke"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isBangKe
+                  ? 'bg-white text-teal-800 shadow-sm ring-2 ring-teal-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">🧾</span>
+              <span>Bảng Kê Mua Hàng</span>
+              <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
             </Link>
           )}
 
