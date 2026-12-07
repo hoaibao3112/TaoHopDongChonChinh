@@ -103,7 +103,15 @@ export interface VarietyProgressSummary {
 }
 
 export interface ContractProgressAnomaly {
-  kind: 'unscheduled_actual' | 'closed_early_zero_row' | 'zero_plan_with_actual';
+  kind:
+    | 'unscheduled_actual'
+    | 'closed_early_zero_row'
+    | 'zero_plan_with_actual'
+    | 'plan_earlier_than_contract'
+    | 'plan_later_than_contract'
+    | 'plan_for_closed_contract'
+    | 'actual_earlier_than_contract'
+    | 'suspicious_deduct_date';
   rowNumber: number;
   supplier: string;
   contractNo: string;

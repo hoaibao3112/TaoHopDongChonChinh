@@ -237,6 +237,48 @@ describe('rice-progress parser and aggregator', () => {
       )
     ).toBe(true);
 
+    // Kiểm tra cảnh báo nhận sớm: lịch ngày 02/12 có AN GÒ QUAO (01/HT), nhưng File HĐ dự kiến tận 05/12
+    const earlyPlanGroup: ContractGroup = {
+      ...contractGroups[0],
+      groupId: 'g3',
+      supplier: 'AN GÒ QUAO',
+      supplierNorm: 'an go quao',
+      contractNo: '01/HT',
+      contractNoNorm: '1',
+      isFullyClosed: false,
+      totalDeposit: 30000000,
+      existingDeductedDeposit: 0,
+      existingReceivedKg: 0,
+      rows: [
+        {
+          ...contractGroups[0].rows[0],
+          rowNumber: 2301,
+          supplier: 'AN GÒ QUAO',
+          contractNo: '01/HT',
+          expectedDateIso: '2026-12-05',
+          contractKg: 150000,
+          existingReceivedKg: 0,
+          existingDeductedDeposit: 0,
+          existingDeductDateIso: '',
+          status: 'MỚI',
+        },
+      ],
+    };
+    const earlyReport = buildProgressReport({
+      planDays: parsed.days,
+      tuoiRows,
+      khoRows,
+      contractRows: earlyPlanGroup.rows,
+      contractGroups: [earlyPlanGroup],
+      mode: 'month',
+      monthKey: '12/2026',
+    });
+    expect(
+      earlyReport.anomalies.some(
+        (a) => a.kind === 'plan_earlier_than_contract' && a.supplier === 'AN GÒ QUAO'
+      )
+    ).toBe(true);
+
     const yearReport = buildProgressReport({
       planDays: parsed.days,
       tuoiRows,

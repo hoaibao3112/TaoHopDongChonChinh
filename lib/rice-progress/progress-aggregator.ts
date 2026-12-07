@@ -1,3 +1,7 @@
+import {
+  normalizeContractNoKey,
+  normalizeSupplierKey,
+} from '../contract-deduction/contract-parser';
 import { ContractGroup, ContractSheetRow } from '../contract-deduction/types';
 import {
   DailyIntakeKhoRow,
@@ -102,8 +106,15 @@ function matchesFilter(
   return true;
 }
 
+function diffDaysIso(aIso: string, bIso: string): number {
+  const a = new Date(`${aIso}T00:00:00Z`).getTime();
+  const b = new Date(`${bIso}T00:00:00Z`).getTime();
+  return Math.round((b - a) / 86400000);
+}
+
 function detectContractAnomalies(
   contractGroups: ContractGroup[],
+  periodPlanItems: DailyPlanItem[],
   mode: ProgressViewMode,
   dateIso: string,
   fromIso: string,
@@ -115,9 +126,18 @@ function detectContractAnomalies(
   const inPeriod = (iso: string) =>
     matchesFilter(iso, mode, dateIso, fromIso, toIso, monthKey, year);
 
+  const groupByKey = new Map<string, ContractGroup[]>();
   for (const g of contractGroups) {
-    const hasRowInPeriod = g.rows.some((r) => inPeriod(r.expectedDateIso));
-    if (!hasRowInPeriod) continue;
+    const key = `${g.supplierNorm}|${g.contractNoNorm}`;
+    const list = groupByKey.get(key) || [];
+    list.push(g);
+    groupByKey.set(key, list);
+  }
+
+  for (const g of contractGroups) {
+    const hasExpectedInPeriod = g.rows.some((r) => inPeriod(r.expectedDateIso));
+    const hasDeductInPeriod = g.rows.some((r) => inPeriod(r.existingDeductDateIso));
+    if (!hasExpectedInPeriod && !hasDeductInPeriod) continue;
 
     // Quy ước nghiệp vụ: chỉ cần tiền cọc đã trừ hết (hoặc trạng thái đã đóng) là coi như HẾT HĐ
     const isDepositFullyDeducted =
@@ -128,7 +148,7 @@ function detectContractAnomalies(
       : 'HẾT CỌC (chưa đổi trạng thái HĐ)';
 
     for (const r of g.rows) {
-      if (!r.expectedDateIso && r.existingReceivedKg > 0) {
+      if (hasExpectedInPeriod && !r.expectedDateIso && r.existingReceivedKg > 0) {
         anomalies.push({
           kind: 'unscheduled_actual',
           rowNumber: r.rowNumber,
@@ -173,6 +193,120 @@ function detectContractAnomalies(
           message: `Dòng #${r.rowNumber} (${isoToDmy(r.expectedDateIso)}) kế hoạch = 0 kg nhưng thực nhận ${formatKgVN(r.existingReceivedKg)} kg.`,
         });
       }
+
+      if (
+        (inPeriod(r.expectedDateIso) || inPeriod(r.existingDeductDateIso)) &&
+        r.expectedDateIso &&
+        r.existingDeductDateIso &&
+        r.existingReceivedKg > 0 &&
+        r.existingDeductDateIso < r.expectedDateIso
+      ) {
+        const earlyDays = diffDaysIso(r.existingDeductDateIso, r.expectedDateIso);
+        if (earlyDays > 20) {
+          anomalies.push({
+            kind: 'suspicious_deduct_date',
+            rowNumber: r.rowNumber,
+            supplier: r.supplier,
+            contractNo: r.contractNo,
+            expectedDateDmy: isoToDmy(r.expectedDateIso),
+            deductDateDmy: isoToDmy(r.existingDeductDateIso),
+            planKg: r.contractKg,
+            receivedKg: r.existingReceivedKg,
+            status: r.status || '-',
+            message: `Dòng #${r.rowNumber}: nghi gõ nhầm ngày trừ cọc (${isoToDmy(r.existingDeductDateIso)}) so với ngày dự kiến (${isoToDmy(r.expectedDateIso)}).`,
+          });
+        } else if (earlyDays >= 1) {
+          anomalies.push({
+            kind: 'actual_earlier_than_contract',
+            rowNumber: r.rowNumber,
+            supplier: r.supplier,
+            contractNo: r.contractNo,
+            expectedDateDmy: isoToDmy(r.expectedDateIso),
+            deductDateDmy: isoToDmy(r.existingDeductDateIso),
+            planKg: r.contractKg,
+            receivedKg: r.existingReceivedKg,
+            status: r.status || '-',
+            message: `Nhận thực tế SỚM hơn File HĐ ${earlyDays} ngày: đã trừ cọc ${isoToDmy(r.existingDeductDateIso)} (${formatKgVN(r.existingReceivedKg)} kg) dù dự kiến HĐ là ${isoToDmy(r.expectedDateIso)}.`,
+          });
+        }
+      }
+    }
+  }
+
+  // Đối chiếu lịch trong file KẾ HOẠCH NHẬN HÀNG HẰNG NGÀY với File Hợp Đồng
+  for (const item of periodPlanItems) {
+    if (item.isOutsideContract) continue;
+    const key = `${normalizeSupplierKey(item.supplier)}|${normalizeContractNoKey(item.contractNo)}`;
+    const candidates = groupByKey.get(key);
+    if (!candidates || candidates.length === 0) continue;
+
+    // Ưu tiên HĐ đang mở hoặc có ngày dự kiến gần nhất với ngày kế hoạch
+    const matched =
+      candidates.find((g) => !g.isFullyClosed && !(g.totalDeposit > 0 && g.existingDeductedDeposit >= g.totalDeposit)) ||
+      candidates[candidates.length - 1];
+    if (!matched) continue;
+
+    const isDepositDone =
+      matched.totalDeposit > 0 && matched.existingDeductedDeposit >= matched.totalDeposit;
+    const isClosed = matched.isFullyClosed || isDepositDone;
+
+    const expectedDates = matched.rows
+      .map((r) => r.expectedDateIso)
+      .filter(Boolean)
+      .sort();
+    const earliestExp = expectedDates[0] || '';
+    const latestExp = expectedDates[expectedDates.length - 1] || '';
+
+    const lastDeductIso = matched.rows
+      .map((r) => r.existingDeductDateIso)
+      .filter(Boolean)
+      .sort()
+      .pop() || '';
+
+    if (isClosed && lastDeductIso && lastDeductIso < item.dateIso && candidates.length === 1) {
+      anomalies.push({
+        kind: 'plan_for_closed_contract',
+        rowNumber: item.rowNumber,
+        supplier: item.supplier,
+        contractNo: item.contractNo,
+        expectedDateDmy: earliestExp ? isoToDmy(earliestExp) : '-',
+        deductDateDmy: isoToDmy(lastDeductIso),
+        planKg: item.quantityKg,
+        receivedKg: matched.existingReceivedKg,
+        status: isDepositDone && !matched.isFullyClosed ? 'HẾT CỌC' : 'HẾT HĐ',
+        message: `Lịch ngày ${item.dateDmy} lên kế hoạch ${formatKgVN(item.quantityKg)} kg (HĐ ${item.contractNo}), nhưng trên File HĐ đã đóng từ ${isoToDmy(lastDeductIso)}.`,
+      });
+      continue;
+    }
+
+    if (earliestExp && item.dateIso < earliestExp) {
+      const earlyDays = diffDaysIso(item.dateIso, earliestExp);
+      anomalies.push({
+        kind: 'plan_earlier_than_contract',
+        rowNumber: item.rowNumber,
+        supplier: item.supplier,
+        contractNo: item.contractNo,
+        expectedDateDmy: isoToDmy(earliestExp),
+        deductDateDmy: item.dateDmy,
+        planKg: item.quantityKg,
+        receivedKg: 0,
+        status: 'NHẬN SỚM',
+        message: `Lịch ngày ${item.dateDmy} dự kiến nhận ${formatKgVN(item.quantityKg)} kg — SỚM hơn ${earlyDays} ngày so với ngày dự kiến đầu tiên trên File HĐ (${isoToDmy(earliestExp)}).`,
+      });
+    } else if (!isClosed && latestExp && item.dateIso > latestExp) {
+      const lateDays = diffDaysIso(latestExp, item.dateIso);
+      anomalies.push({
+        kind: 'plan_later_than_contract',
+        rowNumber: item.rowNumber,
+        supplier: item.supplier,
+        contractNo: item.contractNo,
+        expectedDateDmy: isoToDmy(latestExp),
+        deductDateDmy: item.dateDmy,
+        planKg: item.quantityKg,
+        receivedKg: 0,
+        status: 'NHẬN TRỄ',
+        message: `Lịch ngày ${item.dateDmy} dự kiến nhận ${formatKgVN(item.quantityKg)} kg — TRỄ hơn ${lateDays} ngày so với ngày dự kiến cuối trên File HĐ (${isoToDmy(latestExp)}).`,
+      });
     }
   }
 
@@ -477,6 +611,7 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
     contractGroups.length > 0
       ? detectContractAnomalies(
           contractGroups,
+          dayPlanItems,
           mode,
           effectiveDateIso,
           effectiveFromIso,

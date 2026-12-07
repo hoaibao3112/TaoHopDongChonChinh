@@ -1036,17 +1036,44 @@ export default function BaoCaoTienDoView() {
               ⚠️ Cảnh Báo Đối Chiếu File Hợp Đồng ({report.anomalies.length} điểm lưu ý)
             </h3>
           </div>
-          <ul className="divide-y divide-amber-100 px-5 py-2 text-xs text-amber-950">
-            {report.anomalies.slice(0, 15).map((a, idx) => (
-              <li key={`${a.rowNumber}-${idx}`} className="py-2 flex flex-wrap justify-between gap-2">
+          <ul className="divide-y divide-amber-100 px-5 py-2 text-xs text-amber-950 max-h-96 overflow-y-auto">
+            {report.anomalies.slice(0, 40).map((a, idx) => (
+              <li key={`${a.kind}-${a.rowNumber}-${idx}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
                 <span>
+                  <span
+                    className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      a.kind === 'plan_earlier_than_contract' || a.kind === 'actual_earlier_than_contract'
+                        ? 'bg-sky-100 text-sky-800'
+                        : a.kind === 'plan_later_than_contract'
+                          ? 'bg-orange-100 text-orange-800'
+                          : a.kind === 'suspicious_deduct_date' || a.kind === 'plan_for_closed_contract'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-200/70 text-amber-900'
+                    }`}
+                  >
+                    {a.kind === 'plan_earlier_than_contract'
+                      ? 'Lịch nhận sớm'
+                      : a.kind === 'actual_earlier_than_contract'
+                        ? 'Trừ cọc sớm'
+                        : a.kind === 'plan_later_than_contract'
+                          ? 'Lịch nhận trễ'
+                          : a.kind === 'plan_for_closed_contract'
+                            ? 'HĐ đã đóng'
+                            : a.kind === 'suspicious_deduct_date'
+                              ? 'Nghi nhầm ngày'
+                              : a.kind === 'unscheduled_actual'
+                                ? 'Trống ngày DK'
+                                : a.kind === 'zero_plan_with_actual'
+                                  ? 'KH=0 có nhận'
+                                  : 'Đã giao gộp'}
+                  </span>
                   <b>
                     {a.supplier} ({a.contractNo})
                   </b>
                   : {a.message}
                 </span>
                 <span className="font-mono text-[11px] text-amber-800">
-                  Trạng thái: {a.status}
+                  {a.status}
                 </span>
               </li>
             ))}
