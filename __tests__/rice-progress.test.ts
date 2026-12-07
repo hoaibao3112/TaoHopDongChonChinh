@@ -7,6 +7,7 @@ import { buildProgressExcelBuffer } from '../lib/rice-progress/export-excel';
 import { buildProgressReport } from '../lib/rice-progress/progress-aggregator';
 import { DailyIntakeKhoRow, DailyIntakeTuoiRow } from '../lib/rice-payroll/daily-intake-report';
 import { ContractGroup } from '../lib/contract-deduction/types';
+import { PlanCarryoverAdjustment } from '../lib/rice-progress/types';
 
 function makeSyntheticPlanWorkbookBuffer(): ArrayBuffer {
   const wb = XLSX.utils.book_new();
@@ -278,6 +279,41 @@ describe('rice-progress parser and aggregator', () => {
         (a) => a.kind === 'plan_earlier_than_contract' && a.supplier === 'AN GÒ QUAO'
       )
     ).toBe(true);
+
+    // Kiểm tra điều chỉnh xe cù lại / mưa dở dang: dời 70 tấn từ 01/12 (LÁI NGOÀI A 100 tấn) sang 02/12
+    const dec1Item = parsed.days.find((d) => d.dateIso === '2026-12-01')?.items[1];
+    expect(dec1Item).toBeDefined();
+    const carryovers: PlanCarryoverAdjustment[] = [
+      {
+        id: 'c1',
+        fromDateIso: '2026-12-01',
+        toDateIso: '2026-12-02',
+        itemId: dec1Item!.id,
+        supplier: dec1Item!.supplier,
+        contractNo: dec1Item!.contractNo,
+        isOutsideContract: dec1Item!.isOutsideContract,
+        kcs: dec1Item!.kcs,
+        variety: dec1Item!.variety,
+        originalKg: 100000,
+        movedKg: 70000,
+        deductOnly: false,
+        note: 'Mưa nhận 30 tấn, còn 70 tấn mai nhận tiếp',
+        createdAt: '2026-12-07T08:00:00Z',
+      },
+    ];
+    const carryReport = buildProgressReport({
+      planDays: parsed.days,
+      tuoiRows,
+      khoRows,
+      carryovers,
+      mode: 'month',
+      monthKey: '12/2026',
+    });
+    const d1 = carryReport.dailyRows.find((r) => r.dateIso === '2026-12-01');
+    const d2 = carryReport.dailyRows.find((r) => r.dateIso === '2026-12-02');
+    expect(d1?.planOutsideKg).toBe(30000);
+    expect(d2?.planOutsideKg).toBe(70000);
+    expect(carryReport.totals.planTotalKg).toBe(450000);
 
     const yearReport = buildProgressReport({
       planDays: parsed.days,

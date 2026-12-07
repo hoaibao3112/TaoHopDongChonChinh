@@ -15,8 +15,15 @@ import {
 } from '@/lib/rice-payroll/daily-intake-report';
 import { parseDailyPlanWorkbook } from '@/lib/rice-progress/daily-plan-parser';
 import { buildProgressExcelBuffer } from '@/lib/rice-progress/export-excel';
-import { buildProgressReport } from '@/lib/rice-progress/progress-aggregator';
-import { DailyPlanDay, ProgressViewMode } from '@/lib/rice-progress/types';
+import RiceProgressCarryoverTab from '@/components/RiceProgressCarryoverTab';
+import { applyPlanCarryovers, buildProgressReport } from '@/lib/rice-progress/progress-aggregator';
+import {
+  DailyPlanDay,
+  PlanCarryoverAdjustment,
+  ProgressViewMode,
+} from '@/lib/rice-progress/types';
+
+const CARRYOVER_STORAGE_KEY = 'rice_progress_carryovers_v1';
 
 function formatPctLabel(pct: number | null): string {
   if (pct === null) return '-';
@@ -76,6 +83,10 @@ export default function BaoCaoTienDoView() {
   const [zaloVariant, setZaloVariant] = useState<'short' | 'detail'>('short');
   const [copied, setCopied] = useState(false);
 
+  const [activeTab, setActiveTab] = useState<'report' | 'carryover'>('report');
+  const [carryovers, setCarryovers] = useState<PlanCarryoverAdjustment[]>([]);
+  const [carryoverDateIso, setCarryoverDateIso] = useState<string>('');
+
   const planInputRef = useRef<HTMLInputElement>(null);
   const tuoiInputRef = useRef<HTMLInputElement>(null);
   const khoInputRef = useRef<HTMLInputElement>(null);
@@ -103,6 +114,7 @@ export default function BaoCaoTienDoView() {
 
       if (defaultEndIso) {
         setSelectedDateIso((prev) => prev || defaultEndIso);
+        setCarryoverDateIso((prev) => prev || defaultEndIso);
         setToIso((prev) => prev || defaultEndIso);
         const [y, m] = defaultEndIso.split('-');
         setFromIso((prev) => prev || `${y}-${m}-01`);
@@ -205,6 +217,59 @@ export default function BaoCaoTienDoView() {
       active = false;
     };
   }, [applyServerPayload]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/bao-cao-tien-do/carryovers', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active) return;
+        if (json?.success && Array.isArray(json.carryovers) && json.carryovers.length > 0) {
+          setCarryovers(json.carryovers);
+          try {
+            localStorage.setItem(CARRYOVER_STORAGE_KEY, JSON.stringify(json.carryovers));
+          } catch {}
+          return;
+        }
+        try {
+          const saved = localStorage.getItem(CARRYOVER_STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) setCarryovers(parsed);
+          }
+        } catch {}
+      })
+      .catch(() => {
+        if (!active) return;
+        try {
+          const saved = localStorage.getItem(CARRYOVER_STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) setCarryovers(parsed);
+          }
+        } catch {}
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const persistCarryovers = useCallback((next: PlanCarryoverAdjustment[]) => {
+    setCarryovers(next);
+    try {
+      localStorage.setItem(CARRYOVER_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+    fetch('/api/bao-cao-tien-do/carryovers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ carryovers: next }),
+    }).catch(() => {});
+  }, []);
+
+  const adjustedPlanDays = useMemo(
+    () => applyPlanCarryovers(planDays, carryovers),
+    [planDays, carryovers]
+  );
 
   const handleUploadPlan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -313,6 +378,7 @@ export default function BaoCaoTienDoView() {
       khoRows,
       contractRows,
       contractGroups,
+      carryovers,
       mode,
       dateIso: selectedDateIso,
       fromIso,
@@ -326,6 +392,7 @@ export default function BaoCaoTienDoView() {
     khoRows,
     contractRows,
     contractGroups,
+    carryovers,
     mode,
     selectedDateIso,
     fromIso,
@@ -496,6 +563,56 @@ export default function BaoCaoTienDoView() {
         </div>
       )}
 
+      {/* 2 Tab chính: Báo cáo Tiến độ vs Điều chỉnh Xe Cù Lại / Dời Ngày */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('report')}
+          className={`rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition cursor-pointer ${
+            activeTab === 'report'
+              ? 'bg-teal-700 text-white shadow-sm'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          📊 Báo Cáo Tiến Độ &amp; Thu Mua
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('carryover')}
+          className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition cursor-pointer ${
+            activeTab === 'carryover'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <span>🚛 Điều Chỉnh Xe Cù Lại / Dời Ngày</span>
+          {carryovers.length > 0 && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                activeTab === 'carryover'
+                  ? 'bg-white text-amber-700'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {carryovers.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'carryover' && (
+        <RiceProgressCarryoverTab
+          adjustedPlanDays={adjustedPlanDays}
+          carryovers={carryovers}
+          selectedDateIso={carryoverDateIso}
+          onChangeDateIso={setCarryoverDateIso}
+          onPersistCarryovers={persistCarryovers}
+          onNotify={(text) => setStatusMsg({ type: 'success', text })}
+        />
+      )}
+
+      {activeTab === 'report' && (
+        <>
       {/* Thanh chọn Chế độ xem & Khoảng thời gian */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
@@ -1141,6 +1258,8 @@ export default function BaoCaoTienDoView() {
           dangerouslySetInnerHTML={{ __html: activeZaloHtml }}
         />
       </div>
+        </>
+      )}
     </div>
   );
 }

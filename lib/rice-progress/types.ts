@@ -2,6 +2,24 @@ export type ProgressViewMode = 'day' | 'range' | 'month' | 'year';
 
 export type RiceFormKind = 'TUOI' | 'KHO' | 'OTHER';
 
+export interface PlanCarryoverAdjustment {
+  id: string;
+  fromDateIso: string;
+  toDateIso: string;
+  itemId: string;
+  supplier: string;
+  contractNo: string;
+  isOutsideContract: boolean;
+  kcs: string;
+  variety: string;
+  originalKg: number;
+  movedKg: number;
+  /** true = chỉ trừ ở ngày gốc (vì tab ngày đích đã ghi rồi); false = trừ ngày gốc & cộng sang ngày đích */
+  deductOnly: boolean;
+  note: string;
+  createdAt: string;
+}
+
 export interface DailyPlanItem {
   id: string;
   dateIso: string; // YYYY-MM-DD

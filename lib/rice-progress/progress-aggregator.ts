@@ -16,6 +16,7 @@ import {
   DailyProgressRow,
   KcsPlanSummary,
   MonthlyProgressRow,
+  PlanCarryoverAdjustment,
   ProgressReportResult,
   ProgressTotals,
   ProgressViewMode,
@@ -58,12 +59,90 @@ export interface BuildProgressReportInput {
   khoRows: DailyIntakeKhoRow[];
   contractRows?: ContractSheetRow[];
   contractGroups?: ContractGroup[];
+  carryovers?: PlanCarryoverAdjustment[];
   mode: ProgressViewMode;
   dateIso?: string;
   fromIso?: string;
   toIso?: string;
   monthKey?: string;
   year?: string;
+}
+
+export function applyPlanCarryovers(
+  planDays: DailyPlanDay[],
+  carryovers: PlanCarryoverAdjustment[]
+): DailyPlanDay[] {
+  if (!carryovers || carryovers.length === 0) return planDays;
+
+  const dayMap = new Map<string, DailyPlanDay>();
+  for (const d of planDays) {
+    dayMap.set(d.dateIso, {
+      ...d,
+      items: d.items.map((it) => ({ ...it })),
+    });
+  }
+
+  for (const adj of carryovers) {
+    if (adj.movedKg <= 0) continue;
+    const srcDay = dayMap.get(adj.fromDateIso);
+    if (!srcDay) continue;
+
+    const srcItem =
+      srcDay.items.find((it) => it.id === adj.itemId) ||
+      srcDay.items.find(
+        (it) =>
+          it.supplier === adj.supplier &&
+          it.contractNo === adj.contractNo &&
+          it.variety === adj.variety
+      );
+    if (!srcItem) continue;
+
+    const actualMove = Math.min(adj.movedKg, srcItem.quantityKg);
+    if (actualMove <= 0) continue;
+
+    srcItem.quantityKg -= actualMove;
+    srcItem.note = srcItem.note
+      ? `${srcItem.note} | Cù lại ${formatKgVN(actualMove)} kg -> ${isoToDmy(adj.toDateIso)}`
+      : `Cù lại ${formatKgVN(actualMove)} kg -> ${isoToDmy(adj.toDateIso)}`;
+
+    if (!adj.deductOnly && adj.toDateIso && adj.toDateIso !== adj.fromDateIso) {
+      const [y, m] = adj.toDateIso.split('-');
+      let dstDay = dayMap.get(adj.toDateIso);
+      if (!dstDay) {
+        dstDay = {
+          dateIso: adj.toDateIso,
+          dateDmy: isoToDmy(adj.toDateIso),
+          monthKey: `${m}/${y}`,
+          year: y,
+          sheetName: `${adj.toDateIso.slice(8, 10)}.${m}.${y}`,
+          totalKg: 0,
+          contractKg: 0,
+          outsideKg: 0,
+          items: [],
+        };
+        dayMap.set(adj.toDateIso, dstDay);
+      }
+      dstDay.items.push({
+        ...srcItem,
+        id: `${srcItem.id}-carry-${adj.id}`,
+        dateIso: adj.toDateIso,
+        dateDmy: isoToDmy(adj.toDateIso),
+        quantityKg: actualMove,
+        note: `Cù lại từ ${isoToDmy(adj.fromDateIso)}${adj.note ? `: ${adj.note}` : ''}`,
+      });
+    }
+  }
+
+  const out: DailyPlanDay[] = [];
+  for (const d of dayMap.values()) {
+    d.items = d.items.filter((it) => it.quantityKg > 0);
+    d.contractKg = d.items.reduce((s, it) => s + (it.isOutsideContract ? 0 : it.quantityKg), 0);
+    d.outsideKg = d.items.reduce((s, it) => s + (it.isOutsideContract ? it.quantityKg : 0), 0);
+    d.totalKg = d.contractKg + d.outsideKg;
+    out.push(d);
+  }
+
+  return out.sort((a, b) => a.dateIso.localeCompare(b.dateIso));
 }
 
 interface ActualDayBucket {
@@ -315,13 +394,16 @@ function detectContractAnomalies(
 
 export function buildProgressReport(input: BuildProgressReportInput): ProgressReportResult {
   const {
-    planDays,
+    planDays: rawPlanDays,
     tuoiRows,
     khoRows,
     contractRows = [],
     contractGroups = [],
+    carryovers = [],
     mode,
   } = input;
+
+  const planDays = applyPlanCarryovers(rawPlanDays, carryovers);
 
   const planByDate = new Map<string, DailyPlanDay>();
   for (const d of planDays) {
@@ -610,15 +692,15 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
   const anomalies =
     contractGroups.length > 0
       ? detectContractAnomalies(
-          contractGroups,
-          dayPlanItems,
-          mode,
-          effectiveDateIso,
-          effectiveFromIso,
-          effectiveToIso,
-          effectiveMonthKey,
-          effectiveYear
-        )
+        contractGroups,
+        dayPlanItems,
+        mode,
+        effectiveDateIso,
+        effectiveFromIso,
+        effectiveToIso,
+        effectiveMonthKey,
+        effectiveYear
+      )
       : [];
 
   const pendingVehiclesCount = new Set(
@@ -637,9 +719,9 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
           : `năm ${effectiveYear}`;
 
   const shortLines: string[] = [];
-  shortLines.push(`Dạ sếp, tổng hợp tiến độ nhận hàng ${periodLabel}:`);
+  shortLines.push(`Dạ em gửi, tổng hợp tiến độ nhận hàng ${periodLabel}:`);
   shortLines.push(
-    `- Kế hoạch tổng: ${formatTonsVN(totals.planTotalKg)} tấn (Trong HĐ: ${formatTonsVN(totals.planContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.planOutsideKg)} tấn)`
+    `- Kế hoạch nhận dự kiến: ${formatTonsVN(totals.planTotalKg)} tấn (Trong HĐ: ${formatTonsVN(totals.planContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.planOutsideKg)} tấn)`
   );
   shortLines.push(
     `- Thực nhận tổng: ${formatTonsVN(totals.actualTotalKg)} tấn (Trong HĐ: ${formatTonsVN(totals.actualContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.actualOutsideKg)} tấn)`
@@ -657,6 +739,7 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
       shortLines.push(`Theo từng ngày: ${daySummaries}.`);
     }
   }
+
   if (missingPlanDatesDmy.length > 0) {
     shortLines.push(`* Lưu ý: chưa có tab kế hoạch ngày ${missingPlanDatesDmy.join(', ')}.`);
   }
