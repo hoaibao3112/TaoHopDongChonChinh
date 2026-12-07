@@ -1,0 +1,1475 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  addDaysIso,
+  formatIsoToDmy,
+  generateContractReportFromExcelBuffer,
+  GeneratedContractExcelReport,
+  getTodayVietnamIso,
+} from '@/lib/clipboard/contractExcelToReport';
+import {
+  LocalContractBackupEntry,
+  listLocalContractBackups,
+  saveLocalContractBackup,
+} from '@/lib/contract-deduction/client-backup';
+import { parseContractWorkbookForDeduction } from '@/lib/contract-deduction/contract-parser';
+import { applyContractDeductionPatchesToWorkbook } from '@/lib/contract-deduction/excel-patcher';
+import {
+  buildDeductionProposals,
+  buildPatchInstructionsFromProposals,
+  buildRowStatesForProposal,
+} from '@/lib/contract-deduction/matcher';
+import {
+  extractRiceIntakeForDate,
+  getYesterdayVietnamIso,
+} from '@/lib/contract-deduction/rice-extractor';
+import {
+  ContractBackupMetadata,
+  ContractGroup,
+  DeductionProposal,
+  RiceExtractionResult,
+} from '@/lib/contract-deduction/types';
+
+function formatNumberVi(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '0';
+  const sign = n < 0 ? '-' : '';
+  return (
+    sign +
+    Math.round(Math.abs(n))
+      .toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  );
+}
+
+function formatBytesVi(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+function formatIsoTimestampVn(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour12: false,
+  });
+}
+
+function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export default function ContractDeductionView() {
+  const todayIso = useMemo(() => getTodayVietnamIso(), []);
+  const yesterdayIso = useMemo(() => getYesterdayVietnamIso(), []);
+  const twoDaysAgoIso = useMemo(() => addDaysIso(todayIso, -2), [todayIso]);
+
+  const [targetDateIso, setTargetDateIso] = useState<string>(yesterdayIso);
+
+  const [freshBuffer, setFreshBuffer] = useState<ArrayBuffer | null>(null);
+  const [freshFileName, setFreshFileName] = useState<string>('');
+  const [dryBuffer, setDryBuffer] = useState<ArrayBuffer | null>(null);
+  const [dryFileName, setDryFileName] = useState<string>('');
+  const [contractBuffer, setContractBuffer] = useState<ArrayBuffer | null>(null);
+  const [contractFileName, setContractFileName] = useState<string>('');
+  const [contractSheetName, setContractSheetName] = useState<string>('CHI TIẾT HĐ 2026');
+
+  const [riceExtraction, setRiceExtraction] = useState<RiceExtractionResult | null>(null);
+  const [contractGroups, setContractGroups] = useState<ContractGroup[]>([]);
+  const [proposals, setProposals] = useState<DeductionProposal[]>([]);
+
+  const [onlyEarlyFilter, setOnlyEarlyFilter] = useState<boolean>(false);
+  const [showOutsideTrips, setShowOutsideTrips] = useState<boolean>(false);
+
+  const [serverBackups, setServerBackups] = useState<ContractBackupMetadata[]>([]);
+  const [localBackups, setLocalBackups] = useState<LocalContractBackupEntry[]>([]);
+  const [backupStatusText, setBackupStatusText] = useState<string>('');
+  const [isBackingUp, setIsBackingUp] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+
+  const [previewReport, setPreviewReport] = useState<GeneratedContractExcelReport | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const freshInputRef = useRef<HTMLInputElement | null>(null);
+  const dryInputRef = useRef<HTMLInputElement | null>(null);
+  const contractInputRef = useRef<HTMLInputElement | null>(null);
+
+  const refreshBackups = useCallback(async () => {
+    try {
+      const [localList, serverRes] = await Promise.all([
+        listLocalContractBackups(),
+        fetch('/api/contract-deduction/backups', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
+      setLocalBackups(localList);
+      if (serverRes?.backups && Array.isArray(serverRes.backups)) {
+        setServerBackups(serverRes.backups);
+      }
+    } catch {
+      // ignore backup fetch errors
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (active) {
+        void refreshBackups();
+      }
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [refreshBackups]);
+
+  const recomputeMatching = useCallback(
+    (
+      nextFreshBuf: ArrayBuffer | null,
+      nextDryBuf: ArrayBuffer | null,
+      nextContractGroups: ContractGroup[],
+      nextDateIso: string
+    ) => {
+      setPreviewReport(null);
+      if (!nextFreshBuf && !nextDryBuf) {
+        setRiceExtraction(null);
+        setProposals([]);
+        return;
+      }
+      const extracted = extractRiceIntakeForDate(nextFreshBuf, nextDryBuf, nextDateIso);
+      setRiceExtraction(extracted);
+
+      if (nextContractGroups.length === 0) {
+        setProposals([]);
+        return;
+      }
+      const built = buildDeductionProposals(
+        extracted.contractSlips,
+        nextContractGroups,
+        nextDateIso
+      );
+      setProposals(built);
+    },
+    []
+  );
+
+  const readBrowserExcelFile = async (file: File): Promise<ArrayBuffer> => {
+    try {
+      return await file.arrayBuffer();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Không đọc được file "${file.name}" (thường do Excel chưa lưu xong hoặc đang khóa file — hãy bấm Ctrl + S trong Excel rồi chọn lại). Chi tiết: ${msg}`
+      );
+    }
+  };
+
+  const handleUploadFreshFile = async (file: File | undefined) => {
+    if (!file) return;
+    setErrorMessage(null);
+    try {
+      const buf = await readBrowserExcelFile(file);
+      setFreshBuffer(buf);
+      setFreshFileName(file.name);
+      recomputeMatching(buf, dryBuffer, contractGroups, targetDateIso);
+      setStatusMessage(`Đã nạp File Lúa Tươi: ${file.name}`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Lỗi đọc File Lúa Tươi');
+    }
+  };
+
+  const handleUploadDryFile = async (file: File | undefined) => {
+    if (!file) return;
+    setErrorMessage(null);
+    try {
+      const buf = await readBrowserExcelFile(file);
+      setDryBuffer(buf);
+      setDryFileName(file.name);
+      recomputeMatching(freshBuffer, buf, contractGroups, targetDateIso);
+      setStatusMessage(`Đã nạp File Lúa Khô: ${file.name}`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Lỗi đọc File Lúa Khô');
+    }
+  };
+
+  const applyContractBufferAndBackup = async (
+    buf: ArrayBuffer,
+    fileName: string,
+    shouldSaveBackup: boolean
+  ) => {
+    const parsed = parseContractWorkbookForDeduction(buf);
+    if (!parsed.sheetName || parsed.groups.length === 0) {
+      throw new Error(
+        `File "${fileName}" không chứa dữ liệu hợp đồng hợp lệ trong sheet CHI TIẾT HĐ 2026.`
+      );
+    }
+
+    setContractBuffer(buf);
+    setContractFileName(fileName);
+    setContractSheetName(parsed.sheetName);
+    setContractGroups(parsed.groups);
+    recomputeMatching(freshBuffer, dryBuffer, parsed.groups, targetDateIso);
+
+    if (shouldSaveBackup) {
+      setIsBackingUp(true);
+      setBackupStatusText('Đang sao lưu bản gốc lên Server & Trình duyệt...');
+      try {
+        const localSaved = await saveLocalContractBackup({
+          fileName,
+          sourceNote: `Bản gốc trước khi trừ ngày ${formatIsoToDmy(targetDateIso)}`,
+          buffer: buf,
+        });
+        setLocalBackups(localSaved);
+
+        const fd = new FormData();
+        fd.append('file', new Blob([buf]), fileName);
+        fd.append(
+          'sourceNote',
+          `Bản gốc trước khi trừ ngày ${formatIsoToDmy(targetDateIso)}`
+        );
+        const res = await fetch('/api/contract-deduction/backups', {
+          method: 'POST',
+          body: fd,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { backups?: ContractBackupMetadata[] };
+          if (data.backups) setServerBackups(data.backups);
+          setBackupStatusText(
+            `Đã sao lưu an toàn bản gốc "${fileName}" lên cả Server & Trình duyệt.`
+          );
+        } else {
+          setBackupStatusText(
+            `Đã sao lưu "${fileName}" trong trình duyệt (Server chưa lưu được — kiểm tra kết nối/dung lượng).`
+          );
+        }
+      } catch {
+        setBackupStatusText(
+          `Đã lưu dự phòng "${fileName}" trong trình duyệt (IndexedDB).`
+        );
+      } finally {
+        setIsBackingUp(false);
+      }
+    }
+  };
+
+  const handleUploadContractFile = async (file: File | undefined) => {
+    if (!file) return;
+    setErrorMessage(null);
+    try {
+      const buf = await readBrowserExcelFile(file);
+      await applyContractBufferAndBackup(buf, file.name, true);
+      setStatusMessage(
+        `Đã nạp File Hợp Đồng "${file.name}" và tự động lưu bản gốc dự phòng.`
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Lỗi đọc File Hợp Đồng');
+    }
+  };
+
+  const handleChangeTargetDate = (nextIso: string) => {
+    setTargetDateIso(nextIso);
+    recomputeMatching(freshBuffer, dryBuffer, contractGroups, nextIso);
+  };
+
+  const handleRestoreFromServerBackup = async (backup: ContractBackupMetadata) => {
+    setErrorMessage(null);
+    try {
+      const res = await fetch(`/api/contract-deduction/backups/${backup.id}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error('Không tải được bản sao lưu từ Server');
+      const buf = await res.arrayBuffer();
+      await applyContractBufferAndBackup(buf, backup.fileName, false);
+      setBackupStatusText(
+        `Đang dùng lại bản gốc từ Server: ${backup.fileName} (${formatIsoTimestampVn(
+          backup.createdAt
+        )})`
+      );
+      setStatusMessage(`Đã nạp lại bản gốc "${backup.fileName}" từ Server.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Lỗi khôi phục bản sao lưu');
+    }
+  };
+
+  const handleRestoreFromLocalBackup = async (entry: LocalContractBackupEntry) => {
+    setErrorMessage(null);
+    try {
+      await applyContractBufferAndBackup(entry.buffer, entry.fileName, false);
+      setBackupStatusText(
+        `Đang dùng lại bản gốc trong trình duyệt: ${entry.fileName} (${formatIsoTimestampVn(
+          entry.savedAt
+        )})`
+      );
+      setStatusMessage(`Đã nạp lại bản gốc "${entry.fileName}" từ trình duyệt.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Lỗi đọc bản sao lưu nội bộ');
+    }
+  };
+
+  const updateProposalById = (
+    propId: string,
+    updater: (prev: DeductionProposal) => DeductionProposal
+  ) => {
+    setPreviewReport(null);
+    setProposals((prev) => prev.map((p) => (p.id === propId ? updater(p) : p)));
+  };
+
+  const handleChangeProposalGroup = (propId: string, nextGroupId: string) => {
+    const group = contractGroups.find((g) => g.groupId === nextGroupId) || null;
+    updateProposalById(propId, (p) => {
+      if (!group) {
+        return {
+          ...p,
+          matchedGroupId: null,
+          matchConfidence: 'unmatched',
+          matchNote: 'Chưa chọn hợp đồng',
+          targetRowNumber: null,
+          isEarlyDelivery: false,
+          earlyReasons: [],
+          rowStates: [],
+          skip: true,
+        };
+      }
+      const firstOpenRow =
+        group.rows.find((r) => r.existingReceivedKg === 0 && r.existingDeductedDeposit === 0) ||
+        group.rows[0];
+      const nextTargetRow = firstOpenRow ? firstOpenRow.rowNumber : null;
+      const addedKg =
+        p.overrideAddedKg !== undefined ? p.overrideAddedKg : p.totalAddedKg;
+      const addedDep =
+        p.overrideAddedDeposit !== undefined
+          ? p.overrideAddedDeposit
+          : p.totalAddedDeposit;
+      const stateInfo = buildRowStatesForProposal(
+        group,
+        nextTargetRow,
+        p.targetDateIso,
+        addedKg,
+        addedDep
+      );
+      return {
+        ...p,
+        matchedGroupId: group.groupId,
+        matchConfidence: 'manual',
+        matchNote: `Đã chọn thủ công HĐ ${group.supplier} (${group.contractNo})`,
+        targetRowNumber: nextTargetRow,
+        rowStates: stateInfo.rowStates,
+        isEarlyDelivery: stateInfo.isEarlyDelivery,
+        earlyReasons: stateInfo.earlyReasons,
+        skip: false,
+      };
+    });
+  };
+
+  const handleChangeTargetRow = (propId: string, nextRowNumber: number) => {
+    updateProposalById(propId, (p) => {
+      const group = contractGroups.find((g) => g.groupId === p.matchedGroupId);
+      if (!group) return p;
+      const addedKg =
+        p.overrideAddedKg !== undefined ? p.overrideAddedKg : p.totalAddedKg;
+      const addedDep =
+        p.overrideAddedDeposit !== undefined
+          ? p.overrideAddedDeposit
+          : p.totalAddedDeposit;
+      const stateInfo = buildRowStatesForProposal(
+        group,
+        nextRowNumber,
+        p.targetDateIso,
+        addedKg,
+        addedDep
+      );
+      return {
+        ...p,
+        targetRowNumber: nextRowNumber,
+        rowStates: stateInfo.rowStates,
+        isEarlyDelivery: stateInfo.isEarlyDelivery,
+        earlyReasons: stateInfo.earlyReasons,
+      };
+    });
+  };
+
+  const handleChangeAddedNumbers = (
+    propId: string,
+    patch: { addedKg?: number; addedDeposit?: number }
+  ) => {
+    updateProposalById(propId, (p) => {
+      const nextKg = patch.addedKg !== undefined ? patch.addedKg : (p.overrideAddedKg ?? p.totalAddedKg);
+      const nextDep =
+        patch.addedDeposit !== undefined
+          ? patch.addedDeposit
+          : (p.overrideAddedDeposit ?? p.totalAddedDeposit);
+      const group = contractGroups.find((g) => g.groupId === p.matchedGroupId);
+      if (!group) {
+        return {
+          ...p,
+          overrideAddedKg: nextKg,
+          overrideAddedDeposit: nextDep,
+        };
+      }
+      const stateInfo = buildRowStatesForProposal(
+        group,
+        p.targetRowNumber,
+        p.targetDateIso,
+        nextKg,
+        nextDep
+      );
+      return {
+        ...p,
+        overrideAddedKg: nextKg,
+        overrideAddedDeposit: nextDep,
+        rowStates: stateInfo.rowStates,
+        isEarlyDelivery: stateInfo.isEarlyDelivery,
+        earlyReasons: stateInfo.earlyReasons,
+      };
+    });
+  };
+
+  const handleUpdateRowState = (
+    propId: string,
+    rowNumber: number,
+    patch: { newExpectedDateIso?: string; newStatus?: string }
+  ) => {
+    updateProposalById(propId, (p) => ({
+      ...p,
+      rowStates: p.rowStates.map((rs) =>
+        rs.rowNumber === rowNumber ? { ...rs, ...patch } : rs
+      ),
+    }));
+  };
+
+  const handleSetAllGroupStatus = (propId: string, status: string) => {
+    updateProposalById(propId, (p) => ({
+      ...p,
+      rowStates: p.rowStates.map((rs) => ({ ...rs, newStatus: status })),
+    }));
+  };
+
+  const buildPatchedWorkbookBytes = (): Uint8Array => {
+    if (!contractBuffer) {
+      throw new Error('Vui lòng chọn File Hợp Đồng trước.');
+    }
+    const instructions = buildPatchInstructionsFromProposals(proposals, contractGroups);
+    if (instructions.length === 0) {
+      throw new Error('Chưa có thay đổi nào được chọn để xuất vào File Hợp Đồng.');
+    }
+    return applyContractDeductionPatchesToWorkbook(
+      contractBuffer,
+      contractSheetName,
+      instructions
+    );
+  };
+
+  const handlePreviewContractReport = () => {
+    setErrorMessage(null);
+    try {
+      const patchedBytes = buildPatchedWorkbookBytes();
+      const copyBuffer = new Uint8Array(patchedBytes).buffer;
+      const report = generateContractReportFromExcelBuffer(copyBuffer, {
+        reportDate: todayIso,
+        fromDate: addDaysIso(todayIso, 1),
+        newlySignedDate: yesterdayIso,
+      });
+      setPreviewReport(report);
+      setStatusMessage('Đã tạo thử Báo Cáo Hợp Đồng từ dữ liệu vừa trừ để bạn kiểm tra.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Không thể tạo thử Báo Cáo Hợp Đồng.'
+      );
+    }
+  };
+
+  const handleExportPatchedWorkbook = () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    setErrorMessage(null);
+    try {
+      const patchedBytes = buildPatchedWorkbookBytes();
+      const copyBuffer = new Uint8Array(patchedBytes).buffer;
+      const blob = new Blob([copyBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const baseName = contractFileName.replace(/\.(xlsx|xlsm|xls)$/i, '') || 'HOP_DONG_LUA';
+      const outFileName = `${baseName}_DA_TRU_${targetDateIso}.xlsx`;
+      downloadBlob(blob, outFileName);
+      setStatusMessage(
+        `Xuất thành công "${outFileName}". Bản gốc của bạn vẫn được giữ nguyên trong danh sách Sao lưu.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Lỗi xuất File Hợp Đồng.'
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const summaryStats = useMemo(() => {
+    const active = proposals.filter((p) => !p.skip && p.matchedGroupId);
+    const totalKg = active.reduce(
+      (s, p) => s + (p.overrideAddedKg ?? p.totalAddedKg),
+      0
+    );
+    const totalDeposit = active.reduce(
+      (s, p) => s + (p.overrideAddedDeposit ?? p.totalAddedDeposit),
+      0
+    );
+    const earlyCount = active.filter((p) => p.isEarlyDelivery).length;
+    const unmatchedCount = proposals.filter((p) => !p.matchedGroupId).length;
+    const dupCount = active.filter((p) => Boolean(p.possibleDuplicateWarning)).length;
+    return {
+      activeCount: active.length,
+      totalKg,
+      totalDeposit,
+      earlyCount,
+      unmatchedCount,
+      dupCount,
+    };
+  }, [proposals]);
+
+  const displayedProposals = useMemo(() => {
+    if (!onlyEarlyFilter) return proposals;
+    return proposals.filter((p) => p.isEarlyDelivery);
+  }, [proposals, onlyEarlyFilter]);
+
+  const openContractOptions = useMemo(() => {
+    return contractGroups
+      .filter((g) => !g.isFullyClosed)
+      .map((g) => ({
+        groupId: g.groupId,
+        label: `${g.supplier} — ${g.contractNo} (${g.riceCategory} ${g.variety}, ký ${formatIsoToDmy(
+          g.signDateIso
+        )}, cọc còn ${formatNumberVi(g.totalDeposit - g.existingDeductedDeposit)}đ)`,
+      }));
+  }, [contractGroups]);
+
+  return (
+    <div className="space-y-6 pb-20">
+      {/* Header & Hướng dẫn */}
+      <section className="rounded-2xl bg-white p-4 sm:p-6 ring-1 ring-slate-900/8 shadow-xs">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+              Trừ Hợp Đồng Tự Động Từ File Lúa Tươi &amp; Lúa Khô
+            </h1>
+            <p className="mt-1 text-base/6 sm:text-sm/5 text-slate-600">
+              Bỏ 2 file lúa + File Hợp Đồng theo từng ngày cân. Hệ thống tự lưu bản gốc trước khi trừ, báo rõ các hợp đồng <strong>Nhận sớm</strong> để bạn sửa ngày dự kiến trực tiếp rồi mới xuất file chuẩn Excel.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handlePreviewContractReport}
+              disabled={!contractBuffer || summaryStats.activeCount === 0}
+              className="rounded-xl bg-slate-100 px-3.5 py-2 text-sm font-bold text-slate-800 hover:bg-slate-200 disabled:opacity-50 cursor-pointer"
+            >
+              Xem thử Báo Cáo HĐ
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPatchedWorkbook}
+              disabled={!contractBuffer || summaryStats.activeCount === 0 || isExporting}
+              className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white ring-1 ring-emerald-700 hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50 cursor-pointer"
+            >
+              {isExporting ? 'Đang kiểm tra & xuất...' : 'Xuất File Hợp Đồng Đã Trừ (.xlsx)'}
+            </button>
+          </div>
+        </div>
+
+        {statusMessage && (
+          <div
+            role="status"
+            className="mt-3 rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-900 ring-1 ring-emerald-200"
+          >
+            {statusMessage}
+          </div>
+        )}
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-900 ring-1 ring-rose-200"
+          >
+            {errorMessage}
+          </div>
+        )}
+      </section>
+
+      {/* Bước 1: Chọn Ngày + Bỏ 3 File */}
+      <section className="rounded-2xl bg-white p-4 sm:p-6 ring-1 ring-slate-900/8 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="deduct-target-date"
+              className="block text-sm font-bold text-slate-900"
+            >
+              1. Chọn đúng NGÀY CÂN cần trừ vào Hợp Đồng
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="deduct-target-date"
+                name="targetDateIso"
+                type="date"
+                value={targetDateIso}
+                onChange={(e) => handleChangeTargetDate(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => handleChangeTargetDate(yesterdayIso)}
+                className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                  targetDateIso === yesterdayIso
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Hôm qua ({formatIsoToDmy(yesterdayIso)})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeTargetDate(twoDaysAgoIso)}
+                className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                  targetDateIso === twoDaysAgoIso
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Hôm kia ({formatIsoToDmy(twoDaysAgoIso)})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeTargetDate(todayIso)}
+                className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                  targetDateIso === todayIso
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Hôm nay ({formatIsoToDmy(todayIso)})
+              </button>
+            </div>
+          </div>
+
+          {riceExtraction && riceExtraction.availableDates.length > 0 && (
+            <div className="space-y-1">
+              <span className="block text-xs font-bold text-slate-500">
+                Các ngày mới nhất có trong 2 file lúa:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {riceExtraction.availableDates.slice(0, 6).map((dIso) => (
+                  <button
+                    key={dIso}
+                    type="button"
+                    onClick={() => handleChangeTargetDate(dIso)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                      targetDateIso === dIso
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-blue-50 text-blue-800 hover:bg-blue-100'
+                    }`}
+                  >
+                    {formatIsoToDmy(dIso)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 3 ô chọn file */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* File Lúa Tươi */}
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void handleUploadFreshFile(e.dataTransfer.files?.[0]);
+            }}
+            className={`rounded-2xl border-2 border-dashed p-4 transition-colors ${
+              freshBuffer
+                ? 'border-emerald-400 bg-emerald-50/50'
+                : 'border-slate-300 bg-slate-50/70'
+            }`}
+          >
+            <div className="text-sm font-bold text-slate-900">File Lúa Tươi (.xlsx)</div>
+            <p className="mt-1 text-xs text-slate-500">
+              {freshFileName
+                ? `Đã nạp: ${freshFileName}`
+                : 'Thả hoặc chọn file TỔNG SỐ LIỆU NHẬP LÚA TƯƠI'}
+            </p>
+            <input
+              ref={freshInputRef}
+              id="upload-fresh-excel"
+              name="freshExcelFile"
+              type="file"
+              accept=".xlsx,.xls"
+              aria-label="Chọn File Lúa Tươi"
+              onChange={(e) => void handleUploadFreshFile(e.target.files?.[0])}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => freshInputRef.current?.click()}
+              className="mt-3 rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 cursor-pointer"
+            >
+              {freshBuffer ? 'Đổi File Lúa Tươi' : 'Chọn File Lúa Tươi'}
+            </button>
+          </div>
+
+          {/* File Lúa Khô */}
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void handleUploadDryFile(e.dataTransfer.files?.[0]);
+            }}
+            className={`rounded-2xl border-2 border-dashed p-4 transition-colors ${
+              dryBuffer
+                ? 'border-emerald-400 bg-emerald-50/50'
+                : 'border-slate-300 bg-slate-50/70'
+            }`}
+          >
+            <div className="text-sm font-bold text-slate-900">File Lúa Khô (.xlsx)</div>
+            <p className="mt-1 text-xs text-slate-500">
+              {dryFileName
+                ? `Đã nạp: ${dryFileName}`
+                : 'Thả hoặc chọn file TỔNG NHẬP LÚA KHÔ'}
+            </p>
+            <input
+              ref={dryInputRef}
+              id="upload-dry-excel"
+              name="dryExcelFile"
+              type="file"
+              accept=".xlsx,.xls"
+              aria-label="Chọn File Lúa Khô"
+              onChange={(e) => void handleUploadDryFile(e.target.files?.[0])}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => dryInputRef.current?.click()}
+              className="mt-3 rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-800 ring-1 ring-slate-300 hover:bg-slate-100 cursor-pointer"
+            >
+              {dryBuffer ? 'Đổi File Lúa Khô' : 'Chọn File Lúa Khô'}
+            </button>
+          </div>
+
+          {/* File Hợp Đồng */}
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void handleUploadContractFile(e.dataTransfer.files?.[0]);
+            }}
+            className={`rounded-2xl border-2 border-dashed p-4 transition-colors ${
+              contractBuffer
+                ? 'border-blue-500 bg-blue-50/50'
+                : 'border-slate-300 bg-slate-50/70'
+            }`}
+          >
+            <div className="text-sm font-bold text-slate-900">
+              File Hợp Đồng Lúa (.xlsx)
+            </div>
+            <p className="mt-1 text-xs text-slate-600">
+              {contractFileName
+                ? `Đã nạp: ${contractFileName} (${contractGroups.length} nhóm HĐ)`
+                : 'Bỏ file vào sẽ tự động lưu lại bản gốc vào Hệ thống trước khi trừ'}
+            </p>
+            {backupStatusText && (
+              <p className="mt-1 text-[11px] font-semibold text-blue-800">
+                {isBackingUp ? '⏳ ' : '🛡️ '}
+                {backupStatusText}
+              </p>
+            )}
+            <input
+              ref={contractInputRef}
+              id="upload-contract-excel"
+              name="contractExcelFile"
+              type="file"
+              accept=".xlsx,.xls"
+              aria-label="Chọn File Hợp Đồng"
+              onChange={(e) => void handleUploadContractFile(e.target.files?.[0])}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => contractInputRef.current?.click()}
+              className="mt-3 rounded-xl bg-white px-3 py-2 text-xs font-bold text-blue-800 ring-1 ring-blue-300 hover:bg-blue-50 cursor-pointer"
+            >
+              {contractBuffer ? 'Đổi File Hợp Đồng' : 'Chọn File Hợp Đồng'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Kho Sao Lưu File Hợp Đồng Gốc */}
+      {(serverBackups.length > 0 || localBackups.length > 0) && (
+        <section className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-slate-900/8 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                Kho Lưu Dự Phòng File Hợp Đồng Gốc (Lấy lại bất cứ lúc nào nếu cần)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Mỗi lần bỏ File Hợp Đồng vào, hệ thống đều giữ lại nguyên vẹn bản gốc trên Server và trên trình duyệt máy này.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshBackups()}
+              className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+            >
+              Làm mới danh sách
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {serverBackups.length > 0 && (
+              <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                  Lưu trên Server CSDL ({serverBackups.length})
+                </div>
+                <div className="max-h-48 overflow-y-auto space-y-1.5">
+                  {serverBackups.map((bk) => (
+                    <div
+                      key={bk.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/80"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold text-slate-900">
+                          {bk.fileName}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatIsoTimestampVn(bk.createdAt)} &bull;{' '}
+                          {formatBytesVi(bk.fileSizeBytes)}
+                          {bk.sourceNote ? ` &bull; ${bk.sourceNote}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleRestoreFromServerBackup(bk)}
+                          className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                        >
+                          Nạp lại
+                        </button>
+                        <a
+                          href={`/api/contract-deduction/backups/${bk.id}`}
+                          className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800 hover:bg-slate-200"
+                        >
+                          Tải bản gốc
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {localBackups.length > 0 && (
+              <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                  Lưu dự phòng trong trình duyệt máy này ({localBackups.length})
+                </div>
+                <div className="max-h-48 overflow-y-auto space-y-1.5">
+                  {localBackups.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/80"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold text-slate-900">
+                          {entry.fileName}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatIsoTimestampVn(entry.savedAt)} &bull;{' '}
+                          {formatBytesVi(entry.fileSizeBytes)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleRestoreFromLocalBackup(entry)}
+                          className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                        >
+                          Nạp lại
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadBlob(
+                              new Blob([entry.buffer], {
+                                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                              }),
+                              entry.fileName
+                            );
+                          }}
+                          className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800 hover:bg-slate-200 cursor-pointer"
+                        >
+                          Tải bản gốc
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Bước 2: Bảng đối chiếu & Cảnh báo Nhận Sớm */}
+      {(riceExtraction || proposals.length > 0) && (
+        <section className="space-y-4">
+          {/* KPI Summary Strip */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-900/8 shadow-xs">
+              <div className="text-xs font-semibold text-slate-500">HĐ sẽ trừ</div>
+              <div className="mt-1 text-xl font-black text-slate-900">
+                {summaryStats.activeCount} / {proposals.length}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-900/8 shadow-xs">
+              <div className="text-xs font-semibold text-slate-500">Tổng lượng thực nhận</div>
+              <div className="mt-1 text-xl font-black text-emerald-800">
+                {formatNumberVi(summaryStats.totalKg)} kg
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-900/8 shadow-xs">
+              <div className="text-xs font-semibold text-slate-500">Tổng trừ cọc</div>
+              <div className="mt-1 text-xl font-black text-blue-800">
+                {formatNumberVi(summaryStats.totalDeposit)} đ
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOnlyEarlyFilter((v) => !v)}
+              className={`rounded-2xl p-3.5 text-left ring-1 shadow-xs transition-colors cursor-pointer ${
+                onlyEarlyFilter
+                  ? 'bg-amber-100 ring-amber-400'
+                  : summaryStats.earlyCount > 0
+                    ? 'bg-amber-50 ring-amber-300 hover:bg-amber-100'
+                    : 'bg-white ring-slate-900/8'
+              }`}
+            >
+              <div className="text-xs font-bold text-amber-900">
+                Nhận sớm {onlyEarlyFilter ? '(Đang lọc)' : '(Bấm để lọc)'}
+              </div>
+              <div className="mt-1 text-xl font-black text-amber-800">
+                {summaryStats.earlyCount} HĐ
+              </div>
+            </button>
+            <div
+              className={`rounded-2xl p-3.5 ring-1 shadow-xs ${
+                summaryStats.unmatchedCount > 0
+                  ? 'bg-rose-50 ring-rose-300'
+                  : 'bg-white ring-slate-900/8'
+              }`}
+            >
+              <div className="text-xs font-semibold text-rose-900">Chưa khớp / Cần gán</div>
+              <div className="mt-1 text-xl font-black text-rose-800">
+                {summaryStats.unmatchedCount} mục
+              </div>
+            </div>
+          </div>
+
+          {/* Danh sách từng Hợp đồng đối chiếu */}
+          {proposals.length === 0 ? (
+            <div className="rounded-2xl bg-white p-8 text-center ring-1 ring-slate-900/8 shadow-xs">
+              <div className="text-base font-bold text-slate-900">
+                Không có chuyến lúa theo Hợp Đồng nào trong ngày {formatIsoToDmy(targetDateIso)}.
+              </div>
+              <p className="mt-1 text-sm text-slate-500">
+                Hãy thử bấm chọn 1 ngày khác ở mục &ldquo;Các ngày mới nhất có trong 2 file lúa&rdquo; bên trên, hoặc kiểm tra xem File Hợp Đồng đã được nạp chưa.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {displayedProposals.map((prop) => {
+                const matchedGroup = contractGroups.find(
+                  (g) => g.groupId === prop.matchedGroupId
+                );
+                const addedKg = prop.overrideAddedKg ?? prop.totalAddedKg;
+                const addedDeposit =
+                  prop.overrideAddedDeposit ?? prop.totalAddedDeposit;
+                const vehiclesText =
+                  prop.overrideVehiclesText ?? prop.vehiclesText;
+
+                const afterTotalDeposit = matchedGroup
+                  ? matchedGroup.existingDeductedDeposit + addedDeposit
+                  : addedDeposit;
+                const remainingDeposit = matchedGroup
+                  ? matchedGroup.totalDeposit - afterTotalDeposit
+                  : 0;
+
+                return (
+                  <article
+                    key={prop.id}
+                    className={`rounded-2xl bg-white p-4 sm:p-5 ring-1 shadow-xs space-y-4 ${
+                      prop.skip
+                        ? 'opacity-65 ring-slate-200'
+                        : prop.isEarlyDelivery
+                          ? 'ring-2 ring-amber-400'
+                          : !matchedGroup
+                            ? 'ring-2 ring-rose-400'
+                            : 'ring-slate-900/10'
+                    }`}
+                  >
+                    {/* Header Hợp đồng */}
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-lg px-2 py-0.5 text-xs font-black ${
+                              prop.source === 'fresh'
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {prop.source === 'fresh' ? 'LÚA TƯƠI' : 'LÚA KHÔ'}
+                          </span>
+                          <span className="text-base font-black text-slate-900">
+                            {prop.supplierFromRice} &bull; HĐ {prop.contractNoFromRice}
+                          </span>
+                          {prop.riceVarietyFromRice && (
+                            <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">
+                              {prop.riceVarietyFromRice}
+                            </span>
+                          )}
+                          {prop.isEarlyDelivery && (
+                            <span className="rounded-lg bg-amber-500 px-2.5 py-0.5 text-xs font-black text-white">
+                              NHẬN SỚM — CẦN SỬA LỊCH DỰ KIẾN
+                            </span>
+                          )}
+                          {!matchedGroup && (
+                            <span className="rounded-lg bg-rose-600 px-2.5 py-0.5 text-xs font-black text-white">
+                              CHƯA KHỚP HỢP ĐỒNG
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-xs font-medium text-slate-600">{prop.matchNote}</p>
+
+                        {prop.earlyReasons.length > 0 && (
+                          <div className="rounded-xl bg-amber-50 p-2.5 text-xs font-semibold text-amber-950 ring-1 ring-amber-300 space-y-1">
+                            {prop.earlyReasons.map((reason, rIdx) => (
+                              <div key={rIdx}>⚠️ {reason}</div>
+                            ))}
+                          </div>
+                        )}
+
+                        {prop.possibleDuplicateWarning && (
+                          <div className="rounded-xl bg-rose-50 p-2.5 text-xs font-semibold text-rose-900 ring-1 ring-rose-300">
+                            ⚠️ Kiểm tra trùng lặp: {prop.possibleDuplicateWarning}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <label className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={!prop.skip}
+                            onChange={(e) =>
+                              updateProposalById(prop.id, (p) => ({
+                                ...p,
+                                skip: !e.target.checked,
+                              }))
+                            }
+                            className="size-4 accent-emerald-700"
+                          />
+                          <span className="text-xs font-bold text-slate-800">
+                            Trừ vào file Excel
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Chi tiết các chuyến trong ngày tạo nên khoản trừ này */}
+                    <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80 text-xs space-y-1">
+                      <div className="font-bold text-slate-700">
+                        Các chuyến ngày {formatIsoToDmy(prop.targetDateIso)} ({prop.slips.length} chuyến):
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {prop.slips.map((s) => (
+                          <span
+                            key={s.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 ring-1 ring-slate-200 text-slate-800"
+                          >
+                            <strong>{s.phuongTien || '(Chưa PT)'}</strong>
+                            <span>&bull; {formatNumberVi(s.soLuongKg)} kg</span>
+                            <span>&bull; Cọc: {formatNumberVi(s.truCoc)} đ</span>
+                            <span className="text-slate-400">(#{s.rowNumber})</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Chọn Hợp Đồng, Dòng ghi & Chỉnh số trừ */}
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                      <div className="xl:col-span-2">
+                        <label
+                          htmlFor={`prop-grp-${prop.id}`}
+                          className="block text-xs font-bold text-slate-700 mb-1"
+                        >
+                          Hợp đồng ghép trong CHI TIẾT HĐ 2026
+                        </label>
+                        <select
+                          id={`prop-grp-${prop.id}`}
+                          name={`propGroup_${prop.id}`}
+                          value={prop.matchedGroupId || ''}
+                          onChange={(e) =>
+                            handleChangeProposalGroup(prop.id, e.target.value)
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        >
+                          <option value="">-- Chọn hợp đồng mở cần trừ --</option>
+                          {matchedGroup && matchedGroup.isFullyClosed && (
+                            <option value={matchedGroup.groupId}>
+                              [ĐÃ HẾT HĐ] {matchedGroup.supplier} — {matchedGroup.contractNo}
+                            </option>
+                          )}
+                          {openContractOptions.map((opt) => (
+                            <option key={opt.groupId} value={opt.groupId}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {matchedGroup && (
+                        <div>
+                          <label
+                            htmlFor={`prop-row-${prop.id}`}
+                            className="block text-xs font-bold text-slate-700 mb-1"
+                          >
+                            Ghi số liệu (Q, R, S, U) vào dòng
+                          </label>
+                          <select
+                            id={`prop-row-${prop.id}`}
+                            name={`propRow_${prop.id}`}
+                            value={prop.targetRowNumber || ''}
+                            onChange={(e) =>
+                              handleChangeTargetRow(prop.id, Number(e.target.value))
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                          >
+                            {matchedGroup.rows.map((r) => (
+                              <option key={r.rowNumber} value={r.rowNumber}>
+                                Dòng #{r.rowNumber} | Dự kiến:{' '}
+                                {r.expectedDateIso ? formatIsoToDmy(r.expectedDateIso) : 'Trống'} |
+                                SL HĐ: {formatNumberVi(r.contractKg)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {matchedGroup && (
+                        <div className="rounded-xl bg-blue-50/80 p-2.5 ring-1 ring-blue-200 text-xs">
+                          <div className="text-blue-900 font-semibold">
+                            Tiền cọc HĐ: <strong>{formatNumberVi(matchedGroup.totalDeposit)} đ</strong>
+                          </div>
+                          <div className="text-blue-900 mt-0.5">
+                            Sau trừ (cũ + mới):{' '}
+                            <strong>{formatNumberVi(afterTotalDeposit)} đ</strong>
+                          </div>
+                          <div
+                            className={`mt-0.5 font-black ${
+                              remainingDeposit <= 0 ? 'text-emerald-700' : 'text-amber-800'
+                            }`}
+                          >
+                            {remainingDeposit <= 0
+                              ? 'Đã trừ HẾT TIỀN CỌC'
+                              : `Cọc còn lại: ${formatNumberVi(remainingDeposit)} đ`}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Cho phép sửa lượng kg, tiền cọc trừ, phương tiện */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label
+                          htmlFor={`prop-kg-${prop.id}`}
+                          className="block text-xs font-bold text-slate-600 mb-1"
+                        >
+                          Cộng vào SỐ LƯỢNG THỰC TẾ NHẬN (cột U, kg)
+                        </label>
+                        <input
+                          id={`prop-kg-${prop.id}`}
+                          name={`propKg_${prop.id}`}
+                          type="number"
+                          value={addedKg}
+                          onChange={(e) =>
+                            handleChangeAddedNumbers(prop.id, {
+                              addedKg: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`prop-dep-${prop.id}`}
+                          className="block text-xs font-bold text-slate-600 mb-1"
+                        >
+                          Cộng vào TRỪ CỌC (cột Q, VNĐ)
+                        </label>
+                        <input
+                          id={`prop-dep-${prop.id}`}
+                          name={`propDep_${prop.id}`}
+                          type="number"
+                          value={addedDeposit}
+                          onChange={(e) =>
+                            handleChangeAddedNumbers(prop.id, {
+                              addedDeposit: Math.max(
+                                0,
+                                Math.round(Number(e.target.value) || 0)
+                              ),
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`prop-veh-${prop.id}`}
+                          className="block text-xs font-bold text-slate-600 mb-1"
+                        >
+                          Ghi vào PHƯƠNG TIỆN (cột S)
+                        </label>
+                        <input
+                          id={`prop-veh-${prop.id}`}
+                          name={`propVeh_${prop.id}`}
+                          type="text"
+                          value={vehiclesText.replace(/\n/g, ' | ')}
+                          onChange={(e) =>
+                            updateProposalById(prop.id, (p) => ({
+                              ...p,
+                              overrideVehiclesText: e.target.value.replace(/\s*\|\s*/g, '\n'),
+                            }))
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Bảng các dòng trong HĐ để sửa trực tiếp NGÀY DỰ KIẾN (H) & TRẠNG THÁI (W) */}
+                    {matchedGroup && prop.rowStates.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 overflow-hidden">
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100/80 px-3 py-2 border-b border-slate-200">
+                          <span className="text-xs font-bold text-slate-800">
+                            Cập nhật từng dòng của HĐ {matchedGroup.contractNo} (Sửa ngày dự kiến cột H &amp; Trạng thái cột W)
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllGroupStatus(prop.id, 'HẾT HĐ')}
+                              className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-50 cursor-pointer"
+                            >
+                              Tất cả → HẾT HĐ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllGroupStatus(prop.id, 'ĐANG NHẬN')}
+                              className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50 cursor-pointer"
+                            >
+                              Tất cả → ĐANG NHẬN
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-slate-600">
+                              <tr>
+                                <th className="px-3 py-2 font-bold">Dòng</th>
+                                <th className="px-3 py-2 font-bold">SL HĐ (I)</th>
+                                <th className="px-3 py-2 font-bold">Tiền cọc (N)</th>
+                                <th className="px-3 py-2 font-bold">Đã nhận / Trừ cũ</th>
+                                <th className="px-3 py-2 font-bold">
+                                  Ngày nhận dự kiến (cột H)
+                                </th>
+                                <th className="px-3 py-2 font-bold">Trạng thái HĐ (cột W)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {prop.rowStates.map((rs) => {
+                                const isTarget = rs.rowNumber === prop.targetRowNumber;
+                                return (
+                                  <tr
+                                    key={rs.rowNumber}
+                                    className={isTarget ? 'bg-emerald-50/70' : 'bg-white'}
+                                  >
+                                    <td className="px-3 py-2 font-bold text-slate-900 whitespace-nowrap">
+                                      #{rs.rowNumber}
+                                      {isTarget && (
+                                        <span className="ml-1.5 rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                          Ghi vào
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap font-medium">
+                                      {formatNumberVi(rs.contractKg)} kg
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap font-medium">
+                                      {formatNumberVi(rs.depositTotal)} đ
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-slate-600">
+                                      {formatNumberVi(rs.existingReceivedKg)} kg &bull;{' '}
+                                      {formatNumberVi(rs.existingDeductedDeposit)} đ
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <input
+                                          type="date"
+                                          aria-label={`Ngày dự kiến dòng ${rs.rowNumber}`}
+                                          value={rs.newExpectedDateIso}
+                                          onChange={(e) =>
+                                            handleUpdateRowState(prop.id, rs.rowNumber, {
+                                              newExpectedDateIso: e.target.value,
+                                            })
+                                          }
+                                          className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-900"
+                                        />
+                                        {rs.newExpectedDateIso !== prop.targetDateIso && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleUpdateRowState(prop.id, rs.rowNumber, {
+                                                newExpectedDateIso: prop.targetDateIso,
+                                              })
+                                            }
+                                            className="rounded bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200 cursor-pointer"
+                                          >
+                                            Đổi → {formatIsoToDmy(prop.targetDateIso)}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <select
+                                        aria-label={`Trạng thái dòng ${rs.rowNumber}`}
+                                        value={rs.newStatus}
+                                        onChange={(e) =>
+                                          handleUpdateRowState(prop.id, rs.rowNumber, {
+                                            newStatus: e.target.value,
+                                          })
+                                        }
+                                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+                                      >
+                                        <option value="MỚI">MỚI</option>
+                                        <option value="ĐANG NHẬN">ĐANG NHẬN</option>
+                                        <option value="HẾT HĐ">HẾT HĐ</option>
+                                      </select>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Mục kiểm tra các chuyến 00 / mua ngoài cùng ngày */}
+          {riceExtraction && riceExtraction.outsideOrNoContractSlips.length > 0 && (
+            <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setShowOutsideTrips((v) => !v)}
+                className="flex w-full items-center justify-between text-left cursor-pointer"
+              >
+                <span className="text-sm font-bold text-slate-800">
+                  Các chuyến mua ngoài / ghi số HĐ &ldquo;00&rdquo; trong ngày{' '}
+                  {formatIsoToDmy(targetDateIso)} (
+                  {riceExtraction.outsideOrNoContractSlips.length} chuyến — không trừ HĐ)
+                </span>
+                <span className="text-xs font-bold text-blue-700">
+                  {showOutsideTrips ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
+                </span>
+              </button>
+
+              {showOutsideTrips && (
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600">
+                      <tr>
+                        <th className="px-2.5 py-1.5">Nguồn</th>
+                        <th className="px-2.5 py-1.5">Số HĐ</th>
+                        <th className="px-2.5 py-1.5">Khách hàng</th>
+                        <th className="px-2.5 py-1.5">Phương tiện</th>
+                        <th className="px-2.5 py-1.5">Loại lúa</th>
+                        <th className="px-2.5 py-1.5">Số lượng</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {riceExtraction.outsideOrNoContractSlips.map((s) => (
+                        <tr key={s.id}>
+                          <td className="px-2.5 py-1.5 font-bold">
+                            {s.source === 'fresh' ? 'Tươi' : 'Khô'}
+                          </td>
+                          <td className="px-2.5 py-1.5">{s.soHd || '(trống)'}</td>
+                          <td className="px-2.5 py-1.5 font-semibold">{s.nhaCungCap}</td>
+                          <td className="px-2.5 py-1.5">{s.phuongTien}</td>
+                          <td className="px-2.5 py-1.5">{s.loaiLua}</td>
+                          <td className="px-2.5 py-1.5 font-bold">
+                            {formatNumberVi(s.soLuongKg)} kg
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Xem thử Báo Cáo Hợp Đồng sau khi trừ */}
+      {previewReport && (
+        <section className="rounded-2xl bg-white p-4 sm:p-5 ring-2 ring-emerald-400 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Xem thử Báo Cáo Hợp Đồng từ file sau khi trừ
+              </h2>
+              <p className="text-xs text-slate-600">
+                Tổng kế hoạch còn mở từ ngày mai ({formatIsoToDmy(addDaysIso(todayIso, 1))}):{' '}
+                <strong>{formatNumberVi(previewReport.totalKg)} kg</strong> ({previewReport.days.length}{' '}
+                ngày).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPreviewReport(null)}
+              className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+            >
+              Đóng xem thử
+            </button>
+          </div>
+          <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3.5 text-xs text-slate-800 ring-1 ring-slate-200">
+            {previewReport.reportText}
+          </pre>
+        </section>
+      )}
+    </div>
+  );
+}

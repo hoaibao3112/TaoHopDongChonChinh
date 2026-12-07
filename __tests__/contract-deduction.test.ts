@@ -1,0 +1,224 @@
+import fs from 'fs';
+import path from 'path';
+import ExcelJS from 'exceljs';
+import PizZip from 'pizzip';
+import { describe, expect, it } from 'vitest';
+import { extractRiceIntakeForDate } from '../lib/contract-deduction/rice-extractor';
+import { parseContractWorkbookForDeduction } from '../lib/contract-deduction/contract-parser';
+import {
+  buildDeductionProposals,
+  buildPatchInstructionsFromProposals,
+} from '../lib/contract-deduction/matcher';
+import { applyContractDeductionPatchesToWorkbook } from '../lib/contract-deduction/excel-patcher';
+import { generateContractReportFromExcelBuffer } from '../lib/clipboard/contractExcelToReport';
+import { RiceSlipCandidate } from '../lib/contract-deduction/types';
+
+const CONTRACT_PATH = path.join(process.cwd(), 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
+const FRESH_PATH = path.join(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
+const DRY_PATH = path.join(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
+
+describe('Contract Deduction Engine & Surgical XML Patcher', () => {
+  it('trích xuất đúng các chuyến theo đúng 1 ngày từ 2 file Lúa Tươi & Lúa Khô và tách riêng mua ngoài (00)', () => {
+    const freshBuf = fs.readFileSync(FRESH_PATH);
+    const dryBuf = fs.readFileSync(DRY_PATH);
+
+    const extracted = extractRiceIntakeForDate(freshBuf, dryBuf, '2026-11-24');
+    expect(extracted.targetDateIso).toBe('2026-11-24');
+    // Ngày 24/11 có QUÂN HƯNG HÀ 02 (3 xe/ghe tươi), VIỄN U MINH THƯỢNG 01 (tươi), SANG THẠNH HÓA 05 (khô), QUỐC THẠNH HÓA 01 (khô)
+    expect(extracted.contractSlips.length).toBeGreaterThanOrEqual(5);
+    expect(extracted.outsideOrNoContractSlips.some((s) => s.soHd === '00')).toBe(true);
+    expect(extracted.contractSlips.every((s) => s.ngayCanIso === '2026-11-24')).toBe(true);
+  });
+
+  it('gom nhóm hợp đồng chuẩn xác trong CHI TIẾT HĐ 2026 và phân biệt nhiều HĐ cùng khách', () => {
+    const contractBuf = fs.readFileSync(CONTRACT_PATH);
+    const parsed = parseContractWorkbookForDeduction(contractBuf);
+
+    expect(parsed.sheetName).toBe('CHI TIẾT HĐ 2026');
+    const sangGroups = parsed.groups.filter((g) => g.supplier.includes('SANG THẠNH HÓA') && !g.isFullyClosed);
+    // SANG THẠNH HÓA có 3 HĐ mở riêng biệt: 02/HT (OM18 tươi), 04/HT (NẾP TƯƠI), 03/HT (OM18 tươi)
+    expect(sangGroups.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('phát hiện NHẬN SỚM, phân biệt hết cọc (HẾT HĐ) vs dở dang (ĐANG NHẬN) và patch XML giữ nguyên công thức & cấu trúc workbook', async () => {
+    const contractBuf = fs.readFileSync(CONTRACT_PATH);
+    const parsed = parseContractWorkbookForDeduction(contractBuf);
+
+    // Giả lập ngày 06/12/2026 có 3 khoản giao thực tế:
+    // 1) THÊM VĨNH ĐẠI 01/HT (Lúa tươi, R2125 có lịch 06/12/2026 -> đúng ngày dự kiến -> ĐANG NHẬN)
+    // 2) ĐÀO VỊ THANH 01/HT (Lúa khô, R2193..R2199 lịch 12/12..18/12 -> NHẬN SỚM 1 phần -> ĐANG NHẬN + cảnh báo Nhận sớm)
+    // 3) LIÊN CAI LẬY 01/HT (Lúa khô, R2132..R2135 lịch 09/12..12/12, tổng cọc 114tr -> nhận sớm & trừ hết -> HẾT HĐ)
+    const slips: RiceSlipCandidate[] = [
+      {
+        id: 'test-fresh-1',
+        source: 'fresh',
+        rowNumber: 9001,
+        soHd: '01',
+        ngayCanIso: '2026-12-06',
+        ngayCanDmy: '06/12/2026',
+        nhanVienThuMua: 'ĐẠT',
+        nhaCungCap: 'THÊM VĨNH ĐẠI',
+        phuongTien: 'GHE MINH TÂM',
+        loaiLua: 'OM18',
+        soLuongKg: 128500,
+        truCoc: 25000000,
+        tamUng: 0,
+        nganHang: 'VIETINBANK',
+        ghiChu: '',
+      },
+      {
+        id: 'test-dry-dao',
+        source: 'dry',
+        rowNumber: 9004,
+        soHd: '01',
+        ngayCanIso: '2026-12-06',
+        ngayCanDmy: '06/12/2026',
+        nhanVienThuMua: 'NHÂN',
+        nhaCungCap: 'ĐÀO VỊ THANH',
+        phuongTien: 'NGUYÊN NGUYÊN 05',
+        loaiLua: 'OM18',
+        soLuongKg: 145000,
+        truCoc: 30000000,
+        tamUng: 0,
+        nganHang: 'MBBANK',
+        ghiChu: '',
+      },
+      {
+        id: 'test-dry-1',
+        source: 'dry',
+        rowNumber: 9002,
+        soHd: '01',
+        ngayCanIso: '2026-12-06',
+        ngayCanDmy: '06/12/2026',
+        nhanVienThuMua: 'THỨC',
+        nhaCungCap: 'LIÊN CAI LẬY',
+        phuongTien: 'NGUYÊN NGUYÊN 01',
+        loaiLua: 'OM18',
+        soLuongKg: 300000,
+        truCoc: 60000000,
+        tamUng: 0,
+        nganHang: 'VIETINBANK',
+        ghiChu: '',
+      },
+      {
+        id: 'test-dry-2',
+        source: 'dry',
+        rowNumber: 9003,
+        soHd: '01',
+        ngayCanIso: '2026-12-06',
+        ngayCanDmy: '06/12/2026',
+        nhanVienThuMua: 'THỨC',
+        nhaCungCap: 'LIÊN CAI LẬY',
+        phuongTien: 'NGUYÊN NGUYÊN 08',
+        loaiLua: 'OM18',
+        soLuongKg: 265000,
+        truCoc: 54000000,
+        tamUng: 0,
+        nganHang: 'VIETINBANK',
+        ghiChu: '',
+      },
+    ];
+
+    const proposals = buildDeductionProposals(slips, parsed.groups, '2026-12-06');
+    expect(proposals).toHaveLength(3);
+
+    const themProp = proposals.find((p) => p.supplierFromRice === 'THÊM VĨNH ĐẠI')!;
+    expect(themProp.matchConfidence).toBe('exact');
+    expect(themProp.targetRowNumber).toBe(2125); // Khớp đúng dòng ngày 06/12/2026
+    expect(themProp.isEarlyDelivery).toBe(false);
+    expect(themProp.rowStates.find((r) => r.rowNumber === 2125)?.newStatus).toBe('ĐANG NHẬN');
+    expect(themProp.rowStates.find((r) => r.rowNumber === 2126)?.newStatus).toBe('MỚI');
+
+    const daoProp = proposals.find((p) => p.supplierFromRice === 'ĐÀO VỊ THANH')!;
+    expect(daoProp.matchConfidence).toBe('exact');
+    expect(daoProp.targetRowNumber).toBe(2193); // Lịch 12/12 nhưng đã nhận ngày 06/12
+    expect(daoProp.isEarlyDelivery).toBe(true);
+    expect(daoProp.rowStates.find((r) => r.rowNumber === 2193)?.newStatus).toBe('ĐANG NHẬN');
+    expect(daoProp.rowStates.find((r) => r.rowNumber === 2194)?.newStatus).toBe('MỚI');
+
+    const lienProp = proposals.find((p) => p.supplierFromRice === 'LIÊN CAI LẬY')!;
+    expect(lienProp.matchConfidence).toBe('exact');
+    expect(lienProp.totalAddedDeposit).toBe(114000000);
+    expect(lienProp.totalAddedKg).toBe(565000);
+    expect(lienProp.isEarlyDelivery).toBe(true);
+    expect(lienProp.rowStates.every((r) => r.newStatus === 'HẾT HĐ')).toBe(true);
+
+    // Cho người dùng sửa tay NGÀY NHẬN HÀNG DỰ KIẾN dòng 2193 thành 2026-12-06 trước khi xuất
+    const r2193State = daoProp.rowStates.find((r) => r.rowNumber === 2193)!;
+    r2193State.newExpectedDateIso = '2026-12-06';
+
+    const instructions = buildPatchInstructionsFromProposals(proposals, parsed.groups);
+    const patchedBytes = applyContractDeductionPatchesToWorkbook(
+      contractBuf,
+      parsed.sheetName,
+      instructions
+    );
+
+    // 1. Kiểm tra bằng PizZip: toàn bộ 7 sheet & sharedFormula ở V2127 vẫn còn nguyên!
+    const patchedZip = new PizZip(patchedBytes);
+    const origZip = new PizZip(contractBuf);
+    expect(Object.keys(patchedZip.files).sort()).toEqual(Object.keys(origZip.files).sort());
+    const sheet3Xml = patchedZip.file('xl/worksheets/sheet3.xml')!.asText();
+    expect(sheet3Xml).toContain('<f t="shared" ref="V2127:V2189" si="227">I2127-U2127</f>');
+    expect(patchedZip.file('xl/workbook.xml')!.asText()).toContain('fullCalcOnLoad="1"');
+
+    // 2. Kiểm tra bằng ExcelJS: đọc lại giá trị các ô vừa ghi có khớp tuyệt đối không
+    const verifyWb = new ExcelJS.Workbook();
+    await verifyWb.xlsx.load(Buffer.from(patchedBytes));
+    expect(verifyWb.worksheets).toHaveLength(7);
+    const ws = verifyWb.getWorksheet('CHI TIẾT HĐ 2026')!;
+
+    expect(ws.getRow(2125).getCell('Q').value).toBe(25000000);
+    expect(ws.getRow(2125).getCell('U').value).toBe(128500);
+    expect(ws.getRow(2125).getCell('S').value).toBe('GHE MINH TÂM');
+    expect(ws.getRow(2125).getCell('W').value).toBe('ĐANG NHẬN');
+    expect(ws.getRow(2126).getCell('W').value).toBe('MỚI');
+
+    expect(ws.getRow(2193).getCell('Q').value).toBe(30000000);
+    expect(ws.getRow(2193).getCell('U').value).toBe(145000);
+    expect((ws.getRow(2193).getCell('H').value as Date).toISOString().slice(0, 10)).toBe(
+      '2026-12-06'
+    );
+    expect(ws.getRow(2193).getCell('W').value).toBe('ĐANG NHẬN');
+
+    expect(ws.getRow(2132).getCell('Q').value).toBe(114000000);
+    expect(ws.getRow(2132).getCell('U').value).toBe(565000);
+    expect(ws.getRow(2132).getCell('S').value).toBe('NGUYÊN NGUYÊN 01\nNGUYÊN NGUYÊN 08');
+    expect(ws.getRow(2132).getCell('W').value).toBe('HẾT HĐ');
+    expect(ws.getRow(2133).getCell('W').value).toBe('HẾT HĐ');
+    expect(ws.getRow(2135).getCell('W').value).toBe('HẾT HĐ');
+
+    // 3. Đối chiếu ngay với hàm tạo Báo Cáo Hợp Đồng: ngày 09/12..12/12 phải tự động trừ bỏ LIÊN CAI LẬY!
+    const report = generateContractReportFromExcelBuffer(Buffer.from(patchedBytes), {
+      reportDate: '2026-12-07',
+      fromDate: '2026-12-09',
+      toDate: '2026-12-12',
+    });
+    const d09 = report.days.find((d) => d.dateIso === '2026-12-09')!;
+    // Trước khi trừ: 470.000 kg lúa khô OM18; trừ LIÊN CAI LẬY (150.000 kg) -> còn 320.000 kg! Tổng ngày = 590.000 kg
+    expect(d09.items.find((x) => x.label === 'Lúa khô OM18')?.kg).toBe(320000);
+    expect(d09.totalKg).toBe(590000);
+  });
+
+  it('bảo toàn công thức cộng sẵn (R2075) và không làm hỏng calcChain.xml khi cộng dồn', () => {
+    const contractBuf = fs.readFileSync(CONTRACT_PATH);
+    const patchedBytes = applyContractDeductionPatchesToWorkbook(
+      contractBuf,
+      'CHI TIẾT HĐ 2026',
+      [
+        {
+          rowNumber: 2075,
+          addedDeposit: 5000000,
+          addedKg: 12000,
+          appendVehiclesText: 'GHE BỔ SUNG',
+          deductDateIso: '2026-12-06',
+          contractKgForRemainingCache: 150000,
+        },
+      ]
+    );
+    const patchedZip = new PizZip(patchedBytes);
+    const s3 = patchedZip.file('xl/worksheets/sheet3.xml')!.asText();
+    expect(s3).toContain('<f>10000000+35000000+5000000</f><v>50000000</v>');
+    expect(s3).toContain('<f>47506+172159+12000</f><v>231665</v>');
+  });
+});

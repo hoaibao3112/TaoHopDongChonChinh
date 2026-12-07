@@ -30,6 +30,7 @@ export default function AppHeader() {
 
   const isHome = pathname === '/';
   const isTaoHopDong = pathname.startsWith('/tao-hop-dong') || pathname.startsWith('/contracts');
+  const isTruHopDong = pathname.startsWith('/tru-hop-dong');
   const isBangKe = pathname.startsWith('/bang-ke');
   const isPayroll = pathname.startsWith('/tinh-luong');
   const isNhapSay = pathname === '/nhap-say';
@@ -139,6 +140,14 @@ export default function AppHeader() {
 
   // Quyền truy cập các tab
   const canAccessContracts = role === 'contracts' || role === 'dangtai' || role === 'admin' || role === null;
+  const canAccessTruHopDong =
+    role === 'admin' ||
+    role === 'contracts' ||
+    role === 'dangtai' ||
+    role === 'payroll' ||
+    role === 'chingoc' ||
+    role === 'baocao' ||
+    role === null;
   const canAccessBangKe =
     role === 'admin' ||
     role === 'contracts' ||
@@ -386,6 +395,23 @@ export default function AppHeader() {
             >
               <span className="text-sm sm:text-base">📄</span>
               <span>Tạo Hợp Đồng</span>
+            </Link>
+          )}
+
+          {canAccessTruHopDong && (
+            <Link
+              href="/tru-hop-dong"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isTruHopDong
+                  ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">✂️</span>
+              <span>Trừ Hợp Đồng</span>
+              <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
             </Link>
           )}
 

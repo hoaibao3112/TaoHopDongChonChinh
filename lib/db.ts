@@ -136,6 +136,18 @@ export async function ensureTables(): Promise<void> {
       );
       CREATE INDEX IF NOT EXISTS idx_payroll_export_history_tab_created
         ON payroll_export_history (tab_key, created_at DESC);
+      CREATE TABLE IF NOT EXISTS contract_workbook_backups (
+        id VARCHAR(80) PRIMARY KEY,
+        file_name VARCHAR(255) NOT NULL,
+        file_size_bytes INT NOT NULL,
+        sha256 VARCHAR(64) NOT NULL,
+        source_note VARCHAR(255) NOT NULL DEFAULT '',
+        created_by VARCHAR(64) NOT NULL DEFAULT '',
+        file_data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_contract_workbook_backups_created
+        ON contract_workbook_backups (created_at DESC);
     `);
     tablesEnsured = true;
   } catch (err) {
@@ -1005,6 +1017,174 @@ export async function deletePayrollExportHistoryFromDb(id: string): Promise<bool
     return true;
   } catch (err) {
     console.warn('[DB deletePayrollExportHistory Warning]:', err);
+    return false;
+  }
+}
+
+export interface DbContractBackupRow {
+  id: string;
+  file_name: string;
+  file_size_bytes: number;
+  sha256: string;
+  source_note: string;
+  created_by: string;
+  created_at: string;
+  file_data?: Buffer;
+}
+
+export async function insertContractBackupToDb(record: {
+  id: string;
+  fileName: string;
+  fileSizeBytes: number;
+  sha256: string;
+  sourceNote: string;
+  createdBy: string;
+  fileData: Buffer;
+  keepLimit?: number;
+}): Promise<DbContractBackupRow | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    // Nếu file mới nhất trùng hệt SHA-256 -> cập nhật thời gian để tránh lưu trùng lặp dung lượng lớn
+    const latest = await db.query(
+      `SELECT id, file_name, file_size_bytes, sha256, source_note, created_by, created_at
+       FROM contract_workbook_backups
+       ORDER BY created_at DESC
+       LIMIT 1`
+    );
+    if (latest.rows?.[0] && latest.rows[0].sha256 === record.sha256) {
+      const existingId = String(latest.rows[0].id);
+      const upd = await db.query(
+        `UPDATE contract_workbook_backups
+         SET file_name = $2, source_note = $3, created_at = NOW()
+         WHERE id = $1
+         RETURNING id, file_name, file_size_bytes, sha256, source_note, created_by, created_at`,
+        [existingId, record.fileName, record.sourceNote || '']
+      );
+      const r = upd.rows[0];
+      return {
+        id: String(r.id),
+        file_name: String(r.file_name),
+        file_size_bytes: Number(r.file_size_bytes),
+        sha256: String(r.sha256),
+        source_note: String(r.source_note || ''),
+        created_by: String(r.created_by || ''),
+        created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+      };
+    }
+
+    const ins = await db.query(
+      `INSERT INTO contract_workbook_backups
+        (id, file_name, file_size_bytes, sha256, source_note, created_by, file_data, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+       RETURNING id, file_name, file_size_bytes, sha256, source_note, created_by, created_at`,
+      [
+        record.id,
+        record.fileName,
+        record.fileSizeBytes,
+        record.sha256,
+        record.sourceNote || '',
+        record.createdBy || '',
+        record.fileData,
+      ]
+    );
+
+    const keep = Math.max(5, Math.min(30, record.keepLimit || 15));
+    await db.query(
+      `DELETE FROM contract_workbook_backups
+       WHERE id NOT IN (
+         SELECT id FROM contract_workbook_backups ORDER BY created_at DESC LIMIT $1
+       )`,
+      [keep]
+    );
+
+    const r = ins.rows[0];
+    return {
+      id: String(r.id),
+      file_name: String(r.file_name),
+      file_size_bytes: Number(r.file_size_bytes),
+      sha256: String(r.sha256),
+      source_note: String(r.source_note || ''),
+      created_by: String(r.created_by || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn('[DB insertContractBackup Warning]:', err);
+    return null;
+  }
+}
+
+export async function listContractBackupsFromDb(
+  limit = 15
+): Promise<DbContractBackupRow[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT id, file_name, file_size_bytes, sha256, source_note, created_by, created_at
+       FROM contract_workbook_backups
+       ORDER BY created_at DESC
+       LIMIT $1`,
+      [Math.min(30, Math.max(1, limit))]
+    );
+    return (res.rows || []).map((r) => ({
+      id: String(r.id),
+      file_name: String(r.file_name),
+      file_size_bytes: Number(r.file_size_bytes),
+      sha256: String(r.sha256),
+      source_note: String(r.source_note || ''),
+      created_by: String(r.created_by || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[DB listContractBackups Warning]:', err);
+    return null;
+  }
+}
+
+export async function getContractBackupByIdFromDb(
+  id: string
+): Promise<DbContractBackupRow | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT id, file_name, file_size_bytes, sha256, source_note, created_by, created_at, file_data
+       FROM contract_workbook_backups
+       WHERE id = $1
+       LIMIT 1`,
+      [id]
+    );
+    if (!res.rows || res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: String(r.id),
+      file_name: String(r.file_name),
+      file_size_bytes: Number(r.file_size_bytes),
+      sha256: String(r.sha256),
+      source_note: String(r.source_note || ''),
+      created_by: String(r.created_by || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+      file_data: Buffer.isBuffer(r.file_data) ? r.file_data : Buffer.from(r.file_data),
+    };
+  } catch (err) {
+    console.warn('[DB getContractBackupById Warning]:', err);
+    return null;
+  }
+}
+
+export async function deleteContractBackupFromDb(id: string): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query('DELETE FROM contract_workbook_backups WHERE id = $1', [id]);
+    return true;
+  } catch (err) {
+    console.warn('[DB deleteContractBackup Warning]:', err);
     return false;
   }
 }

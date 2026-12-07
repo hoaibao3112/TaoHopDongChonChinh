@@ -33,6 +33,15 @@ const DASHBOARD_MODULES: DashboardModule[] = [
     href: '/tao-hop-dong',
   },
   {
+    key: 'tru-hop-dong',
+    label: 'Trừ Hợp Đồng',
+    icon: '✂️',
+    circleBg: 'bg-emerald-700',
+    textColor: 'text-slate-800',
+    borderColor: 'border-slate-200/80 hover:border-emerald-300',
+    href: '/tru-hop-dong',
+  },
+  {
     key: 'bang-ke',
     label: 'Bảng Kê Mua Hàng',
     icon: '🧾',
