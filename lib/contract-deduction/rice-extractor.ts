@@ -34,7 +34,7 @@ export function getYesterdayVietnamIso(now = new Date()): string {
 
 function isContractRelatedSlip(soHd: string, truCoc: number): boolean {
   const cleaned = soHd.trim().toUpperCase();
-  if (truCoc > 0) return true;
+  if (truCoc >= 0.5) return true;
   if (!cleaned || cleaned === '0' || cleaned === '00' || cleaned === 'KHONG' || cleaned === 'KHÔNG') {
     return false;
   }
@@ -98,7 +98,7 @@ function parseSingleRiceWorkbook(
     const r = rawRows[i] || [];
     const dateInfo = parseExcelDateInfo(r[cDate]);
     const supplier = normalizeText(r[cSupplier]).toUpperCase();
-    const soLuongKg = Math.round(toNumber(r[cWeight]));
+    const soLuongKg = toNumber(r[cWeight]);
 
     if (!dateInfo || soLuongKg <= 0) continue;
     if (supplier.includes('TỔNG CỘNG') || supplier.includes('TONG CONG')) continue;
@@ -118,8 +118,8 @@ function parseSingleRiceWorkbook(
       phuongTien: normalizeText(r[cVehicle]).toUpperCase(),
       loaiLua: normalizeText(r[cVariety]).toUpperCase(),
       soLuongKg,
-      truCoc: Math.round(toNumber(r[cDeposit])),
-      tamUng: Math.round(toNumber(r[cAdvance])),
+      truCoc: toNumber(r[cDeposit]),
+      tamUng: toNumber(r[cAdvance]),
       nganHang: normalizeText(r[cBank]).toUpperCase() || 'CHƯA TT',
       ghiChu: normalizeText(r[cNote]),
     });

@@ -129,6 +129,10 @@ function isRowOpen(row: ContractSheetRow): boolean {
   return st === 'MỚI' || st === 'ĐANG NHẬN' || st === '';
 }
 
+function isZeroAmount(val: number): boolean {
+  return Math.abs(val) < 0.01;
+}
+
 function chooseTargetRow(
   group: ContractGroup,
   targetDateIso: string
@@ -141,8 +145,8 @@ function chooseTargetRow(
   const exactDateEmpty = candidates.find(
     (r) =>
       r.expectedDateIso === targetDateIso &&
-      r.existingReceivedKg === 0 &&
-      r.existingDeductedDeposit === 0
+      isZeroAmount(r.existingReceivedKg) &&
+      isZeroAmount(r.existingDeductedDeposit)
   );
   if (exactDateEmpty) return exactDateEmpty;
 
@@ -151,8 +155,8 @@ function chooseTargetRow(
     .filter(
       (r) =>
         r.expectedDateIso !== '' &&
-        r.existingReceivedKg === 0 &&
-        r.existingDeductedDeposit === 0
+        isZeroAmount(r.existingReceivedKg) &&
+        isZeroAmount(r.existingDeductedDeposit)
     )
     .sort((a, b) => a.expectedDateIso.localeCompare(b.expectedDateIso));
   if (datedEmpty.length > 0) return datedEmpty[0];
@@ -165,8 +169,8 @@ function chooseTargetRow(
   const emptyDateEmpty = candidates.find(
     (r) =>
       r.expectedDateIso === '' &&
-      r.existingReceivedKg === 0 &&
-      r.existingDeductedDeposit === 0
+      isZeroAmount(r.existingReceivedKg) &&
+      isZeroAmount(r.existingDeductedDeposit)
   );
   if (emptyDateEmpty) return emptyDateEmpty;
 
@@ -234,8 +238,8 @@ export function buildRowStatesForProposal(
       nextStatus = 'HẾT HĐ';
     } else if (
       r.rowNumber === targetRowNumber ||
-      r.existingReceivedKg > 0 ||
-      r.existingDeductedDeposit > 0
+      !isZeroAmount(r.existingReceivedKg) ||
+      !isZeroAmount(r.existingDeductedDeposit)
     ) {
       nextStatus = 'ĐANG NHẬN';
     }
@@ -267,7 +271,9 @@ function buildDuplicateWarning(
 ): string {
   const warnings: string[] = [];
   const sameDateRows = group.rows.filter(
-    (r) => r.existingDeductDateIso === targetDateIso && (r.existingReceivedKg > 0 || r.existingDeductedDeposit > 0)
+    (r) =>
+      r.existingDeductDateIso === targetDateIso &&
+      (!isZeroAmount(r.existingReceivedKg) || !isZeroAmount(r.existingDeductedDeposit))
   );
   if (sameDateRows.length > 0) {
     warnings.push(
@@ -311,8 +317,8 @@ export function buildDeductionProposals(
 
   for (const [, bucketSlips] of bucketMap.entries()) {
     const first = bucketSlips[0];
-    const totalAddedKg = bucketSlips.reduce((s, x) => s + x.soLuongKg, 0);
-    const totalAddedDeposit = bucketSlips.reduce((s, x) => s + x.truCoc, 0);
+    const totalAddedKg = Math.round(bucketSlips.reduce((s, x) => s + x.soLuongKg, 0));
+    const totalAddedDeposit = Math.round(bucketSlips.reduce((s, x) => s + x.truCoc, 0));
     const vehiclesText = bucketSlips
       .map((x) => x.phuongTien.trim())
       .filter(Boolean)
@@ -430,8 +436,8 @@ export function buildPatchInstructionsFromProposals(
     if (prop.targetRowNumber !== null) {
       const targetRowObj = group.rows.find((r) => r.rowNumber === prop.targetRowNumber);
       const targetInstr = ensureInstr(prop.targetRowNumber);
-      targetInstr.addedKg = (targetInstr.addedKg || 0) + addedKg;
-      targetInstr.addedDeposit = (targetInstr.addedDeposit || 0) + addedDeposit;
+      targetInstr.addedKg = Math.round((targetInstr.addedKg || 0) + addedKg);
+      targetInstr.addedDeposit = Math.round((targetInstr.addedDeposit || 0) + addedDeposit);
       targetInstr.deductDateIso = prop.targetDateIso;
       targetInstr.contractKgForRemainingCache = targetRowObj?.contractKg || 0;
       if (vehiclesText.trim()) {

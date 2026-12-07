@@ -156,6 +156,12 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         icon: '📑',
         description: 'Định dạng tự động báo cáo kế hoạch nhận lúa theo hợp đồng gửi Zalo',
       },
+      {
+        label: 'Báo Cáo Tiến Độ & Thu Mua',
+        href: '/bao-cao-tien-do',
+        icon: '📈',
+        description: 'So sánh kế hoạch hằng ngày với thực nhận lúa trong & ngoài HĐ theo ngày, tháng, năm',
+      },
     ],
   },
   {

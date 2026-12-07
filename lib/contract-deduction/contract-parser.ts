@@ -110,8 +110,8 @@ export function parseContractWorkbookForDeduction(
     const contractNo = normalizeText(r[cContractNo]).toUpperCase();
     const kcs = normalizeText(r[cKcs]).toUpperCase();
     const status = normalizeText(r[cStatus]).toUpperCase();
-    const contractKg = Math.round(toNumber(r[cContractKg]));
-    const depositTotal = Math.round(toNumber(r[cDeposit]));
+    const contractKg = toNumber(r[cContractKg]);
+    const depositTotal = toNumber(r[cDeposit]);
     const signInfo = parseExcelDateInfo(r[cSignDate]);
     const expectedInfo = parseExcelDateInfo(r[cExpected]);
 
@@ -121,11 +121,11 @@ export function parseContractWorkbookForDeduction(
     }
 
     const deductDateInfo = parseExcelDateInfo(r[cDeductDate]);
-    const existingReceivedKg = Math.round(toNumber(r[cReceivedKg]));
+    const existingReceivedKg = toNumber(r[cReceivedKg]);
     const rawRem = toNumber(r[cRemainingKg]);
     const existingRemainingKg =
       rawRem !== 0 || r[cRemainingKg] !== ''
-        ? Math.round(rawRem)
+        ? rawRem
         : Math.max(0, contractKg - existingReceivedKg);
 
     parsedRows.push({
@@ -139,9 +139,9 @@ export function parseContractWorkbookForDeduction(
       variety: normalizeText(r[cVariety]).toUpperCase(),
       expectedDateIso: expectedInfo ? dmyToIso(expectedInfo.dateStr) : '',
       contractKg,
-      unitPrice: Math.round(toNumber(r[cUnitPrice])),
+      unitPrice: toNumber(r[cUnitPrice]),
       depositTotal,
-      existingDeductedDeposit: Math.round(toNumber(r[cDeductDeposit])),
+      existingDeductedDeposit: toNumber(r[cDeductDeposit]),
       existingDeductDateIso: deductDateInfo ? dmyToIso(deductDateInfo.dateStr) : '',
       existingVehicles: String(r[cVehicles] ?? '').trim(),
       existingReceivedKg,
@@ -189,10 +189,13 @@ export function parseContractWorkbookForDeduction(
   }
 
   for (const g of groups) {
-    g.totalContractKg = g.rows.reduce((s, r) => s + r.contractKg, 0);
-    g.totalDeposit = g.rows.reduce((s, r) => s + r.depositTotal, 0);
-    g.existingDeductedDeposit = g.rows.reduce((s, r) => s + r.existingDeductedDeposit, 0);
-    g.existingReceivedKg = g.rows.reduce((s, r) => s + r.existingReceivedKg, 0);
+    // Cộng tổng theo giá trị gốc trước khi làm tròn để tránh sai lệch vài đồng khi từng dòng chia cọc/kg bị lẻ thập phân
+    g.totalContractKg = Math.round(g.rows.reduce((s, r) => s + r.contractKg, 0));
+    g.totalDeposit = Math.round(g.rows.reduce((s, r) => s + r.depositTotal, 0));
+    g.existingDeductedDeposit = Math.round(
+      g.rows.reduce((s, r) => s + r.existingDeductedDeposit, 0)
+    );
+    g.existingReceivedKg = Math.round(g.rows.reduce((s, r) => s + r.existingReceivedKg, 0));
 
     const openStatuses = new Set(['MỚI', 'ĐANG NHẬN']);
     g.isFullyClosed = g.rows.every((r) => r.status && !openStatuses.has(r.status));

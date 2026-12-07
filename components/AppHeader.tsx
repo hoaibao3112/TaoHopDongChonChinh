@@ -42,6 +42,7 @@ export default function AppHeader() {
   const isBaoCao = pathname.startsWith('/bao-cao-chua-xay');
   const isBaoCaoNhapNgay = pathname.startsWith('/bao-cao-nhap-ngay');
   const isBaoCaoHopDong = pathname.startsWith('/bao-cao-hop-dong');
+  const isBaoCaoTienDo = pathname.startsWith('/bao-cao-tien-do');
   const isBaoCaoLucXay = pathname.startsWith('/bao-cao-luc-xay');
   const isDangTai = pathname.startsWith('/dang-tai');
   const isNhapPhieuCan = pathname.startsWith('/nhap-phieu-can');
@@ -594,6 +595,23 @@ export default function AppHeader() {
               <span className="text-sm sm:text-base">📑</span>
               <span>Báo Cáo Hợp Đồng</span>
               <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+
+          {canAccessBaoCaoHopDong && (
+            <Link
+              href="/bao-cao-tien-do"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isBaoCaoTienDo
+                  ? 'bg-white text-teal-800 shadow-sm ring-1 ring-teal-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">📈</span>
+              <span>Tiến Độ &amp; Thu Mua</span>
+              <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
             </Link>

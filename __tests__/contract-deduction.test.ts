@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import ExcelJS from 'exceljs';
 import PizZip from 'pizzip';
+import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import { extractRiceIntakeForDate } from '../lib/contract-deduction/rice-extractor';
 import { parseContractWorkbookForDeduction } from '../lib/contract-deduction/contract-parser';
@@ -220,5 +221,87 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
     const s3 = patchedZip.file('xl/worksheets/sheet3.xml')!.asText();
     expect(s3).toContain('<f>10000000+35000000+5000000</f><v>50000000</v>');
     expect(s3).toContain('<f>47506+172159+12000</f><v>231665</v>');
+  });
+
+  it('không bị mất hoặc dư vài đồng khi tổng hợp tiền cọc/khối lượng của hợp đồng nhiều dòng có công thức chia lẻ (vd LOAN KIÊN GIANG 200tr, SANG THẠNH HÓA 80tr)', () => {
+    const contractBuf = fs.readFileSync(CONTRACT_PATH);
+    const parsed = parseContractWorkbookForDeduction(contractBuf);
+
+    // LOAN KIÊN GIANG 01/HT (rows 2155..2165): mỗi dòng = I*M ra 27.272.727,27... / 18.181.818,18... / 9.090.909,09...
+    // Cộng từng dòng đã làm tròn sẽ ra 199.999.998 (mất 2đ); cộng gốc trước mới ra đúng 200.000.000đ tròn.
+    const loanGroup = parsed.groups.find(
+      (g) => g.supplier.includes('LOAN KIÊN GIANG') && g.contractNo.includes('01/HT') && !g.isFullyClosed
+    )!;
+    expect(loanGroup).toBeDefined();
+    expect(loanGroup.totalDeposit).toBe(200000000);
+    expect(loanGroup.totalContractKg).toBe(1100000);
+
+    // SANG THẠNH HÓA 03/HT (rows 2052..2056): 80.000.000đ tròn (lỗi cũ làm tròn từng dòng cho ra 80.000.001đ -> trừ đủ 80tr không HẾT HĐ)
+    const sang03Group = parsed.groups.find(
+      (g) => g.supplier.includes('SANG THẠNH HÓA') && g.contractNo.includes('03/HT') && !g.isFullyClosed
+    )!;
+    expect(sang03Group).toBeDefined();
+    expect(sang03Group.totalDeposit).toBe(80000000);
+
+    const exactFinishProposals = buildDeductionProposals(
+      [
+        {
+          id: 'test-sang-exact',
+          source: 'fresh',
+          rowNumber: 9100,
+          soHd: '03',
+          ngayCanIso: '2026-12-06',
+          ngayCanDmy: '06/12/2026',
+          nhanVienThuMua: 'THỨC',
+          nhaCungCap: 'SANG THẠNH HÓA',
+          phuongTien: 'GHE TEST 1',
+          loaiLua: 'OM18',
+          soLuongKg: 135000.4,
+          truCoc: 26666666.6667,
+          tamUng: 0,
+          nganHang: 'VIETINBANK',
+          ghiChu: '',
+        },
+        {
+          id: 'test-sang-exact-2',
+          source: 'fresh',
+          rowNumber: 9101,
+          soHd: '03',
+          ngayCanIso: '2026-12-06',
+          ngayCanDmy: '06/12/2026',
+          nhanVienThuMua: 'THỨC',
+          nhaCungCap: 'SANG THẠNH HÓA',
+          phuongTien: 'GHE TEST 2',
+          loaiLua: 'OM18',
+          soLuongKg: 134999.6,
+          truCoc: 53333333.3333,
+          tamUng: 0,
+          nganHang: 'VIETINBANK',
+          ghiChu: '',
+        },
+      ],
+      parsed.groups,
+      '2026-12-06'
+    );
+
+    const sangProp = exactFinishProposals.find((p) => p.matchedGroupId === sang03Group.groupId)!;
+    expect(sangProp.totalAddedKg).toBe(270000);
+    expect(sangProp.totalAddedDeposit).toBe(80000000);
+    expect(sangProp.rowStates.every((r) => r.newStatus === 'HẾT HĐ')).toBe(true);
+
+    // Kiểm tra đọc trực tiếp từ buffer Excel có công thức chia lẻ cọc ở file Lúa Tươi -> tổng đúng 100.000.000đ tròn
+    const wb = XLSX.utils.book_new();
+    const sheetData = [
+      ['SỐ HĐ', 'NGÀY CÂN', 'NHÂN VIÊN THU MUA', 'KHÁCH HÀNG', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'MÃ LÔ', 'SỐ LƯỢNG', 'GIÁ', 'THÀNH TIỀN', 'TRỪ TẠM ỨNG', 'TRỪ CỌC', 'TẠM ỨNG'],
+      ['01', '2026-12-06', 'ĐẠT', 'DÂN MỘC HÓA', 'XE 1', 'OM18', 'L1', 50000.4, 7600, 380003040, 0, 100000000 / 3, 0],
+      ['01', '2026-12-06', 'ĐẠT', 'DÂN MỘC HÓA', 'XE 2', 'OM18', 'L2', 49999.6, 7600, 379996960, 0, (100000000 * 2) / 3, 0],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetData), 'LUA TUOI (2)');
+    const freshMiniBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const miniExtract = extractRiceIntakeForDate(freshMiniBuf, null, '2026-12-06');
+    const miniProposals = buildDeductionProposals(miniExtract.contractSlips, parsed.groups, '2026-12-06');
+    expect(miniProposals).toHaveLength(1);
+    expect(miniProposals[0].totalAddedKg).toBe(100000);
+    expect(miniProposals[0].totalAddedDeposit).toBe(100000000);
   });
 });

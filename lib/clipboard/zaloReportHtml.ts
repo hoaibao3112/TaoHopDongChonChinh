@@ -362,3 +362,31 @@ export function formatDangTaiZaloHtml(plainText: string): string {
 
   return wrapZaloHtml(htmlLines);
 }
+
+/**
+ * 5. Báo Cáo Tiến Độ & Thu Mua Tổng Hợp (gửi Sếp Duy / nhóm Thu Mua)
+ */
+export function formatProgressZaloHtml(plainText: string): string {
+  const lines = plainText.split(/\r?\n/);
+  const htmlLines = lines.map((line) => {
+    if (!line.trim()) return '';
+
+    if (/^(?:🌾\s*)*Dạ\s+(?:sếp|em|,)/i.test(line)) {
+      return span(ZALO_COLORS.redBold, line);
+    }
+    if (/^Tổng thực nhận:|^-\s*Đạt tổng thể:/i.test(line)) {
+      return span(ZALO_COLORS.greenBoldUnderline, line);
+    }
+    if (/^\*\s*Lưu ý:|^\*\s*Ghi chú:|^\*\s*Thiếu tab/i.test(line)) {
+      return span(ZALO_COLORS.redBoldItalic, line);
+    }
+    if (/^\*\s*Cơ cấu|^\*\s*Đối chiếu|^Theo từng ngày:/i.test(line)) {
+      return span(ZALO_COLORS.greenBold, line);
+    }
+    if (/^-\s*/.test(line)) {
+      return span(ZALO_COLORS.darkBold, line);
+    }
+    return escapeHtml(line);
+  });
+  return wrapZaloHtml(htmlLines);
+}

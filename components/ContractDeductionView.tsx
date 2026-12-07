@@ -517,13 +517,11 @@ export default function ContractDeductionView() {
 
   const summaryStats = useMemo(() => {
     const active = proposals.filter((p) => !p.skip && p.matchedGroupId);
-    const totalKg = active.reduce(
-      (s, p) => s + (p.overrideAddedKg ?? p.totalAddedKg),
-      0
+    const totalKg = Math.round(
+      active.reduce((s, p) => s + (p.overrideAddedKg ?? p.totalAddedKg), 0)
     );
-    const totalDeposit = active.reduce(
-      (s, p) => s + (p.overrideAddedDeposit ?? p.totalAddedDeposit),
-      0
+    const totalDeposit = Math.round(
+      active.reduce((s, p) => s + (p.overrideAddedDeposit ?? p.totalAddedDeposit), 0)
     );
     const earlyCount = active.filter((p) => p.isEarlyDelivery).length;
     const unmatchedCount = proposals.filter((p) => !p.matchedGroupId).length;

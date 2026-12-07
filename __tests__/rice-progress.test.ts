@@ -1,0 +1,224 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as XLSX from 'xlsx';
+import { describe, expect, it } from 'vitest';
+import { parseDailyPlanWorkbook } from '../lib/rice-progress/daily-plan-parser';
+import { buildProgressExcelBuffer } from '../lib/rice-progress/export-excel';
+import { buildProgressReport } from '../lib/rice-progress/progress-aggregator';
+import { DailyIntakeKhoRow, DailyIntakeTuoiRow } from '../lib/rice-payroll/daily-intake-report';
+import { ContractGroup } from '../lib/contract-deduction/types';
+
+function makeSyntheticPlanWorkbookBuffer(): ArrayBuffer {
+  const wb = XLSX.utils.book_new();
+
+  // Sheet 1: 01.12.2026 (có cả Trong HĐ và Ngoài HĐ, kèm dòng sub-row không STT và dòng TỔNG CỘNG)
+  const wsDec1 = XLSX.utils.aoa_to_sheet([
+    ['', 'CÔNG TY TNHH XUẤT NHẬP KHẨU CHƠN CHÍNH'],
+    ['', '', 'KẾ HOẠCH NHẬN HÀNG NGÀY 01 THÁNG 12 NĂM 2026'],
+    [],
+    ['STT', 'KCS', 'NHÀ CUNG CẤP', 'SỐ HĐ', 'LOẠI LÚA', 'SỐ LƯỢNG (KG)', 'GIÁ HẾT PHÍ', 'THÀNH TIỀN', 'ĐỊA ĐIỂM', 'GHI CHÚ'],
+    [1, 'THUẬN', 'CÔNG LONG ĐỊNH', '01/HT', 'OM18 KHÔ', 200000, 7000, 1400000000, 'LONG ĐỊNH', ''],
+    ['', 'THUẬN', 'LÁI NGOÀI A', '00', 'OM18 TƯƠI', 100000, 6500, 650000000, 'TẠI CTY', ''],
+    [2, 'ĐÔ', 'CHỐT LÚA', '', '', '', '', '', '', ''],
+    ['TỔNG CỘNG:', '', '', '', '', 300000, '', 2050000000, '', ''],
+  ]);
+  XLSX.utils.book_append_sheet(wb, wsDec1, '01.12.2026 ');
+
+  // Sheet 2: 02.12.2026
+  const wsDec2 = XLSX.utils.aoa_to_sheet([
+    ['', 'CÔNG TY TNHH XUẤT NHẬP KHẨU CHƠN CHÍNH'],
+    [],
+    [],
+    ['STT', 'KCS', 'NHÀ CUNG CẤP', 'SỐ HĐ', 'LOẠI LÚA', 'SỐ LƯỢNG (KG)', 'GIÁ', 'THÀNH TIỀN', 'ĐỊA ĐIỂM', 'GHI CHÚ'],
+    [1, 'ĐÔ', 'AN GÒ QUAO', '01/HT', 'OM18 KHÔ', 150000, 7100, 1065000000, '', ''],
+  ]);
+  XLSX.utils.book_append_sheet(wb, wsDec2, '02.12.2026');
+
+  // Sheet rác phải bỏ qua
+  const wsTrash = XLSX.utils.aoa_to_sheet([['NHÁP', 'KHÔNG ĐỌC']]);
+  XLSX.utils.book_append_sheet(wb, wsTrash, 'Sheet1');
+
+  // Sheet tháng khác (01.11.2026) để test chế độ năm
+  const wsNov = XLSX.utils.aoa_to_sheet([
+    [],
+    [],
+    [],
+    ['STT', 'KCS', 'NHÀ CUNG CẤP', 'SỐ HĐ', 'LOẠI LÚA', 'SỐ LƯỢNG (KG)'],
+    [1, 'NHÂN', 'SANG THẠNH HÓA', '02/HT', 'NẾP 4625 TƯƠI', 80000],
+  ]);
+  XLSX.utils.book_append_sheet(wb, wsNov, '01.11.2026');
+
+  return XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+}
+
+describe('rice-progress parser and aggregator', () => {
+  it('parses valid DD.MM.YYYY sheets (including trailing spaces) and skips non-date sheets', () => {
+    const buf = makeSyntheticPlanWorkbookBuffer();
+    const parsed = parseDailyPlanWorkbook(buf);
+
+    expect(parsed.totalSheetsScanned).toBe(4);
+    expect(parsed.validDateSheetsCount).toBe(3);
+    expect(parsed.skippedSheets).toContain('Sheet1');
+
+    const dec1 = parsed.days.find((d) => d.dateIso === '2026-12-01');
+    expect(dec1).toBeDefined();
+    expect(dec1?.contractKg).toBe(200000);
+    expect(dec1?.outsideKg).toBe(100000);
+    expect(dec1?.totalKg).toBe(300000);
+    expect(dec1?.items).toHaveLength(2);
+  });
+
+  it('aggregates range, month, and year modes with missing-tab & anomaly detection', () => {
+    const parsed = parseDailyPlanWorkbook(makeSyntheticPlanWorkbookBuffer());
+
+    const tuoiRows: DailyIntakeTuoiRow[] = [
+      {
+        id: 't1',
+        hd: '00',
+        ngayCan: '01/12/2026',
+        loaiLua: 'OM18',
+        slKg: 80000,
+        diaDiemSay: 'CS1',
+      },
+      {
+        id: 't2',
+        hd: '01/HT',
+        ngayCan: '05/12/2026', // thiếu tab kế hoạch 05.12.2026
+        loaiLua: 'OM18',
+        slKg: 50000,
+        diaDiemSay: 'CS2',
+      },
+    ];
+
+    const khoRows: DailyIntakeKhoRow[] = [
+      {
+        id: 'k1',
+        hd: '01/HT',
+        ngayCan: '01/12/2026',
+        loaiLua: 'OM18',
+        slKg: 180000,
+        phuongTien: 'AG-1234',
+        isPendingVehicle: false,
+      },
+      {
+        id: 'k2',
+        hd: '01/HT',
+        ngayCan: '02/12/2026',
+        loaiLua: 'OM18',
+        slKg: 150000,
+        phuongTien: 'KG-5678',
+        isPendingVehicle: true,
+      },
+    ];
+
+    const contractGroups: ContractGroup[] = [
+      {
+        groupId: 'g1',
+        supplier: 'CÔNG LONG ĐỊNH',
+        supplierNorm: 'cong long dinh',
+        contractNo: '01/HT',
+        contractNoNorm: '1',
+        signDateIso: '2026-11-23',
+        riceCategory: 'LÚA KHÔ',
+        variety: 'OM18',
+        totalContractKg: 200000,
+        totalDeposit: 50000000,
+        existingDeductedDeposit: 50000000,
+        existingReceivedKg: 200000,
+        isFullyClosed: true,
+        rows: [
+          {
+            rowNumber: 2101,
+            kcs: 'THUẬN',
+            signDateIso: '2026-11-23',
+            contractNo: '01/HT',
+            priceType: 'CỐ ĐỊNH',
+            supplier: 'CÔNG LONG ĐỊNH',
+            riceCategory: 'LÚA KHÔ',
+            variety: 'OM18',
+            expectedDateIso: '2026-12-01',
+            contractKg: 200000,
+            unitPrice: 7000,
+            depositTotal: 50000000,
+            existingDeductedDeposit: 27000000,
+            existingDeductDateIso: '2026-12-01',
+            existingVehicles: 'AG-1234',
+            existingReceivedKg: 135030,
+            existingRemainingKg: 64970,
+            status: 'HẾT HĐ',
+            note: '',
+          },
+          {
+            rowNumber: 2104,
+            kcs: 'THUẬN',
+            signDateIso: '2026-11-23',
+            contractNo: '01/HT',
+            priceType: 'CỐ ĐỊNH',
+            supplier: 'CÔNG LONG ĐỊNH',
+            riceCategory: 'LÚA KHÔ',
+            variety: 'OM18',
+            expectedDateIso: '',
+            contractKg: 0,
+            unitPrice: 7000,
+            depositTotal: 0,
+            existingDeductedDeposit: 24000000,
+            existingDeductDateIso: '2026-12-04',
+            existingVehicles: '',
+            existingReceivedKg: 129030,
+            existingRemainingKg: 0,
+            status: 'HẾT HĐ',
+            note: '',
+          },
+        ],
+      },
+    ];
+
+    const monthReport = buildProgressReport({
+      planDays: parsed.days,
+      tuoiRows,
+      khoRows,
+      contractRows: contractGroups.flatMap((g) => g.rows),
+      contractGroups,
+      mode: 'month',
+      monthKey: '12/2026',
+    });
+
+    expect(monthReport.totals.planTotalKg).toBe(450000);
+    expect(monthReport.totals.planContractKg).toBe(350000);
+    expect(monthReport.totals.planOutsideKg).toBe(100000);
+    expect(monthReport.totals.actualTotalKg).toBe(460000);
+    expect(monthReport.totals.actualContractKg).toBe(380000);
+    expect(monthReport.totals.actualOutsideKg).toBe(80000);
+    expect(monthReport.missingPlanDatesDmy).toEqual(['05/12/2026']);
+    expect(monthReport.pendingVehiclesCount).toBe(1);
+    expect(monthReport.anomalies.some((a) => a.kind === 'unscheduled_actual' && a.rowNumber === 2104)).toBe(true);
+
+    const yearReport = buildProgressReport({
+      planDays: parsed.days,
+      tuoiRows,
+      khoRows,
+      mode: 'year',
+      year: '2026',
+    });
+    expect(yearReport.monthlyRows.map((m) => m.monthKey)).toEqual(['11/2026', '12/2026']);
+    expect(yearReport.totals.planTotalKg).toBe(530000);
+
+    const xlsxBytes = buildProgressExcelBuffer(yearReport);
+    expect(xlsxBytes.byteLength).toBeGreaterThan(1000);
+    expect(xlsxBytes[0]).toBe(0x50); // 'P'
+    expect(xlsxBytes[1]).toBe(0x4b); // 'K'
+  });
+
+  it('parses the real KẾ HOẠCH NHẬN HÀNG HẰNG NGÀY.xlsx workbook if present', () => {
+    const realPath = path.join(process.cwd(), 'KẾ HOẠCH NHẬN HÀNG HẰNG NGÀY.xlsx');
+    if (!fs.existsSync(realPath)) return;
+
+    const parsed = parseDailyPlanWorkbook(fs.readFileSync(realPath));
+    expect(parsed.validDateSheetsCount).toBeGreaterThan(100);
+    const dec1 = parsed.days.find((d) => d.dateIso === '2026-12-01');
+    expect(dec1).toBeDefined();
+    expect(dec1?.contractKg).toBe(580000);
+    expect(dec1?.outsideKg).toBe(320000);
+    expect(dec1?.totalKg).toBe(900000);
+  });
+});
