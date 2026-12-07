@@ -148,6 +148,15 @@ export async function ensureTables(): Promise<void> {
       );
       CREATE INDEX IF NOT EXISTS idx_contract_workbook_backups_created
         ON contract_workbook_backups (created_at DESC);
+      CREATE TABLE IF NOT EXISTS progress_daily_reports (
+        date_iso VARCHAR(20) PRIMARY KEY,
+        plan_day JSONB,
+        tuoi_rows JSONB NOT NULL DEFAULT '[]'::jsonb,
+        kho_rows JSONB NOT NULL DEFAULT '[]'::jsonb,
+        carryovers JSONB NOT NULL DEFAULT '[]'::jsonb,
+        file_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
     `);
     tablesEnsured = true;
   } catch (err) {
@@ -1017,6 +1026,93 @@ export async function deletePayrollExportHistoryFromDb(id: string): Promise<bool
     return true;
   } catch (err) {
     console.warn('[DB deletePayrollExportHistory Warning]:', err);
+    return false;
+  }
+}
+
+export interface DbProgressDailyReportRow {
+  date_iso: string;
+  plan_day: unknown | null;
+  tuoi_rows: unknown[];
+  kho_rows: unknown[];
+  carryovers: unknown[];
+  file_meta: Record<string, unknown>;
+  updated_at: string;
+}
+
+export async function listProgressDailyReportsFromDb(): Promise<DbProgressDailyReportRow[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT date_iso, plan_day, tuoi_rows, kho_rows, carryovers, file_meta, updated_at
+       FROM progress_daily_reports
+       ORDER BY date_iso DESC`
+    );
+    return (res.rows || []).map((r) => ({
+      date_iso: String(r.date_iso),
+      plan_day: r.plan_day ?? null,
+      tuoi_rows: Array.isArray(r.tuoi_rows) ? r.tuoi_rows : [],
+      kho_rows: Array.isArray(r.kho_rows) ? r.kho_rows : [],
+      carryovers: Array.isArray(r.carryovers) ? r.carryovers : [],
+      file_meta: (r.file_meta || {}) as Record<string, unknown>,
+      updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[DB listProgressDailyReports Warning]:', err);
+    return null;
+  }
+}
+
+export async function upsertProgressDailyReportToDb(entry: {
+  dateIso: string;
+  planDay: unknown | null;
+  tuoiRows: unknown[];
+  khoRows: unknown[];
+  carryovers: unknown[];
+  fileMeta: Record<string, unknown>;
+}): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query(
+      `INSERT INTO progress_daily_reports
+        (date_iso, plan_day, tuoi_rows, kho_rows, carryovers, file_meta, updated_at)
+       VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, NOW())
+       ON CONFLICT (date_iso) DO UPDATE SET
+         plan_day = EXCLUDED.plan_day,
+         tuoi_rows = EXCLUDED.tuoi_rows,
+         kho_rows = EXCLUDED.kho_rows,
+         carryovers = EXCLUDED.carryovers,
+         file_meta = EXCLUDED.file_meta,
+         updated_at = NOW()`,
+      [
+        entry.dateIso,
+        entry.planDay ? JSON.stringify(entry.planDay) : null,
+        JSON.stringify(entry.tuoiRows || []),
+        JSON.stringify(entry.khoRows || []),
+        JSON.stringify(entry.carryovers || []),
+        JSON.stringify(entry.fileMeta || {}),
+      ]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB upsertProgressDailyReport Warning]:', err);
+    return false;
+  }
+}
+
+export async function deleteProgressDailyReportFromDb(dateIso: string): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query('DELETE FROM progress_daily_reports WHERE date_iso = $1', [dateIso]);
+    return true;
+  } catch (err) {
+    console.warn('[DB deleteProgressDailyReport Warning]:', err);
     return false;
   }
 }

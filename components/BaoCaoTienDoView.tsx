@@ -30,6 +30,18 @@ function formatPctLabel(pct: number | null): string {
   return `${pct.toFixed(1).replace('.', ',')}%`;
 }
 
+function dmyToIsoLocal(dmy: string): string {
+  const m = (dmy || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return '';
+  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+function formatIsoToVi(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
 function getPctBadgeClass(pct: number | null): string {
   if (pct === null) return 'bg-slate-100 text-slate-500';
   if (pct >= 100) return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
@@ -86,6 +98,9 @@ export default function BaoCaoTienDoView() {
   const [activeTab, setActiveTab] = useState<'report' | 'carryover'>('report');
   const [carryovers, setCarryovers] = useState<PlanCarryoverAdjustment[]>([]);
   const [carryoverDateIso, setCarryoverDateIso] = useState<string>('');
+  const [dbSavedDates, setDbSavedDates] = useState<string[]>([]);
+  const [isSavingDb, setIsSavingDb] = useState(false);
+  const [showDbModal, setShowDbModal] = useState(false);
 
   const planInputRef = useRef<HTMLInputElement>(null);
   const tuoiInputRef = useRef<HTMLInputElement>(null);
@@ -192,27 +207,47 @@ export default function BaoCaoTienDoView() {
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/bao-cao-tien-do/sample?t=${Date.now()}`, { cache: 'no-store' })
-      .then((res) => res.json().then((json) => ({ ok: res.ok, status: res.status, json })))
-      .then(({ ok, status, json }) => {
+    async function initData() {
+      setIsLoading(true);
+      try {
+        // 1. Ưu tiên đọc dữ liệu các ngày đã nạp trong DB
+        const dbRes = await fetch(`/api/bao-cao-tien-do/db?t=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        if (dbRes.ok) {
+          const dbJson = await dbRes.json();
+          if (active && dbJson.success && Array.isArray(dbJson.savedDatesIso)) {
+            setDbSavedDates(dbJson.savedDatesIso);
+            if (dbJson.savedDatesIso.length > 0) {
+              applyServerPayload(dbJson);
+              return;
+            }
+          }
+        }
+
+        // 2. Nếu DB chưa có ngày nào -> nạp bản mẫu để xem trước (KHÔNG tự ghi vào DB)
+        const res = await fetch(`/api/bao-cao-tien-do/sample?t=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        const json = await res.json();
         if (!active) return;
-        if (!ok || !json.success) {
-          throw new Error(json.error || `HTTP ${status}`);
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || `HTTP ${res.status}`);
         }
         applyServerPayload(json);
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (!active) return;
         setStatusMsg({
           type: 'error',
           text:
-            'Không tải được dữ liệu mẫu từ server: ' +
+            'Không tải được dữ liệu: ' +
             (err instanceof Error ? err.message : String(err)),
         });
-      })
-      .finally(() => {
+      } finally {
         if (active) setIsLoading(false);
-      });
+      }
+    }
+    void initData();
     return () => {
       active = false;
     };
@@ -426,6 +461,100 @@ export default function BaoCaoTienDoView() {
       window.setTimeout(() => setCopied(false), 2500);
     } else {
       alert('Không thể sao chép tự động, vui lòng bôi đen và sao chép thủ công.');
+    }
+  };
+
+  const handleSaveDatesToDb = async (targetDates: string[]) => {
+    const cleanDates = Array.from(
+      new Set(targetDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+    );
+    if (cleanDates.length === 0) {
+      setStatusMsg({ type: 'error', text: 'Chưa có ngày hợp lệ để nạp vào DB.' });
+      return;
+    }
+
+    setIsSavingDb(true);
+    setStatusMsg(null);
+    try {
+      const daysPayload = cleanDates.map((dateIso) => ({
+        dateIso,
+        planDay: planDays.find((p) => p.dateIso === dateIso) || null,
+        tuoiRows: tuoiRows.filter((r) => dmyToIsoLocal(r.ngayCan) === dateIso),
+        khoRows: khoRows.filter((r) => dmyToIsoLocal(r.ngayCan) === dateIso),
+        carryovers: carryovers.filter((c) => c.fromDateIso === dateIso || c.toDateIso === dateIso),
+        fileMeta: {
+          planName: fileLabels.plan || null,
+          tuoiName: fileLabels.tuoi || null,
+          khoName: fileLabels.kho || null,
+          contractName: fileLabels.contract || null,
+        },
+      }));
+
+      const res = await fetch('/api/bao-cao-tien-do/db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          days: daysPayload,
+          ...(contractRows.length > 0
+            ? {
+                contractRows,
+                contractGroups,
+                contractName: fileLabels.contract || null,
+              }
+            : {}),
+        }),
+      });
+      const json = (await res.json()) as {
+        success?: boolean;
+        error?: string;
+        savedDates?: string[];
+      };
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Không thể nạp vào DB');
+      }
+
+      setDbSavedDates((prev) =>
+        Array.from(new Set([...prev, ...(json.savedDates || cleanDates)])).sort((a, b) =>
+          b.localeCompare(a)
+        )
+      );
+      setStatusMsg({
+        type: 'success',
+        text:
+          cleanDates.length === 1
+            ? `✅ Đã nạp & lưu dữ liệu ngày ${formatIsoToVi(cleanDates[0])} vào DB!`
+            : `✅ Đã nạp & lưu ${cleanDates.length} ngày vào DB thành công!`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: 'Lỗi nạp DB: ' + (err instanceof Error ? err.message : String(err)),
+      });
+    } finally {
+      setIsSavingDb(false);
+    }
+  };
+
+  const handleDeleteDateFromDb = async (dateIso: string) => {
+    if (!window.confirm(`Xóa dữ liệu đã lưu trong DB của ngày ${formatIsoToVi(dateIso)}?`)) {
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/bao-cao-tien-do/db?date=${encodeURIComponent(dateIso)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok) throw new Error('Không thể xóa ngày khỏi DB');
+      setDbSavedDates((prev) => prev.filter((d) => d !== dateIso));
+      setStatusMsg({
+        type: 'success',
+        text: `Đã xóa ngày ${formatIsoToVi(dateIso)} khỏi DB.`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Lỗi xóa DB',
+      });
     }
   };
 
@@ -711,6 +840,63 @@ export default function BaoCaoTienDoView() {
           >
             ⏪ Lùi 1 ngày (Hôm qua)
           </button>
+
+          {(() => {
+            const targetSaveDate = mode === 'day' ? selectedDateIso : toIso || selectedDateIso;
+            const isTargetSaved = targetSaveDate ? dbSavedDates.includes(targetSaveDate) : false;
+            return (
+              <>
+                {targetSaveDate && (
+                  <button
+                    type="button"
+                    disabled={isSavingDb}
+                    onClick={() => void handleSaveDatesToDb([targetSaveDate])}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition cursor-pointer disabled:opacity-50 ${
+                      isTargetSaved
+                        ? 'bg-sky-600 hover:bg-sky-700 text-white'
+                        : 'bg-blue-600 hover:bg-blue-700 text-white'
+                    }`}
+                    title="Chỉ khi bấm nút này dữ liệu ngày đang chọn mới được ghi vào DB"
+                  >
+                    {isSavingDb
+                      ? '⏳ Đang nạp...'
+                      : isTargetSaved
+                      ? `💾 Cập Nhật DB (${formatIsoToVi(targetSaveDate)})`
+                      : `💾 Nạp Vào DB (${formatIsoToVi(targetSaveDate)})`}
+                  </button>
+                )}
+
+                {mode !== 'day' && report.dailyRows.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={isSavingDb}
+                    onClick={() => {
+                      const datesToSave = report.dailyRows.map((d) => d.dateIso);
+                      if (
+                        window.confirm(
+                          `Nạp & lưu toàn bộ ${datesToSave.length} ngày đang hiển thị (${report.periodLabel}) vào DB?`
+                        )
+                      ) {
+                        void handleSaveDatesToDb(datesToSave);
+                      }
+                    }}
+                    className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100 transition cursor-pointer disabled:opacity-50"
+                  >
+                    📥 Nạp {report.dailyRows.length} ngày vào DB
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowDbModal(true)}
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                  title="Xem danh sách các ngày đã nạp vào DB"
+                >
+                  🗄️ Đã lưu DB: {dbSavedDates.length} ngày
+                </button>
+              </>
+            );
+          })()}
 
           <button
             type="button"
@@ -1259,6 +1445,70 @@ export default function BaoCaoTienDoView() {
         />
       </div>
         </>
+      )}
+
+      {/* Modal quản lý các ngày đã nạp vào DB */}
+      {showDbModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-2xs"
+          onClick={() => setShowDbModal(false)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  🗄️ Các Ngày Đã Nạp Vào DB ({dbSavedDates.length} ngày)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chỉ những ngày đã bấm Nạp mới được lưu để tổng hợp báo cáo tháng chuẩn xác.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDbModal(false)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 space-y-2">
+              {dbSavedDates.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-500">
+                  Chưa có ngày nào được nạp vào DB. Hãy chọn ngày và bấm <strong>Nạp Vào DB</strong>.
+                </div>
+              ) : (
+                dbSavedDates.map((dIso) => (
+                  <div
+                    key={dIso}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('day');
+                        setSelectedDateIso(dIso);
+                        setShowDbModal(false);
+                      }}
+                      className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                    >
+                      📅 Ngày {formatIsoToVi(dIso)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteDateFromDb(dIso)}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                    >
+                      🗑️ Xóa
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
