@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import { formatProgressZaloHtml } from '@/lib/clipboard/zaloReportHtml';
 import { parseContractWorkbookForDeduction } from '@/lib/contract-deduction/contract-parser';
+import { getYesterdayVietnamIso } from '@/lib/contract-deduction/rice-extractor';
 import { ContractGroup, ContractSheetRow } from '@/lib/contract-deduction/types';
 import {
   DailyIntakeKhoRow,
@@ -88,14 +89,22 @@ export default function BaoCaoTienDoView() {
         khoRows: nextKho,
         mode: 'range',
       });
-      const latestIso = prelim.availableDatesIso[0] || '';
-      const latestMonth = prelim.availableMonths[0] || '';
-      const latestYear = prelim.availableYears[0] || '';
+      const yesterdayIso = getYesterdayVietnamIso();
+      const defaultEndIso =
+        prelim.availableDatesIso.find((iso) => iso <= yesterdayIso) ||
+        prelim.availableDatesIso[0] ||
+        '';
+      const latestMonth = defaultEndIso
+        ? `${defaultEndIso.slice(5, 7)}/${defaultEndIso.slice(0, 4)}`
+        : prelim.availableMonths[0] || '';
+      const latestYear = defaultEndIso
+        ? defaultEndIso.slice(0, 4)
+        : prelim.availableYears[0] || '';
 
-      if (latestIso) {
-        setSelectedDateIso((prev) => prev || latestIso);
-        setToIso((prev) => prev || latestIso);
-        const [y, m] = latestIso.split('-');
+      if (defaultEndIso) {
+        setSelectedDateIso((prev) => prev || defaultEndIso);
+        setToIso((prev) => prev || defaultEndIso);
+        const [y, m] = defaultEndIso.split('-');
         setFromIso((prev) => prev || `${y}-${m}-01`);
       }
       if (latestMonth) setSelectedMonth((prev) => prev || latestMonth);
@@ -324,6 +333,17 @@ export default function BaoCaoTienDoView() {
     selectedMonth,
     selectedYear,
   ]);
+
+  const handleSelectYesterday = () => {
+    const yesterdayIso = getYesterdayVietnamIso();
+    const targetIso =
+      report.availableDatesIso.find((iso) => iso === yesterdayIso) ||
+      report.availableDatesIso.find((iso) => iso <= yesterdayIso) ||
+      report.availableDatesIso[0] ||
+      yesterdayIso;
+    setMode('day');
+    setSelectedDateIso(targetIso);
+  };
 
   const activeZaloText =
     zaloVariant === 'short' ? report.zaloShortText : report.zaloDetailText;
@@ -566,6 +586,14 @@ export default function BaoCaoTienDoView() {
               ))}
             </select>
           )}
+
+          <button
+            type="button"
+            onClick={handleSelectYesterday}
+            className="rounded-xl border border-teal-300 bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100 transition cursor-pointer"
+          >
+            ⏪ Lùi 1 ngày (Hôm qua)
+          </button>
 
           <button
             type="button"

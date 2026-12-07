@@ -193,6 +193,50 @@ describe('rice-progress parser and aggregator', () => {
     expect(monthReport.pendingVehiclesCount).toBe(1);
     expect(monthReport.anomalies.some((a) => a.kind === 'unscheduled_actual' && a.rowNumber === 2104)).toBe(true);
 
+    // Kiểm tra quy ước: cọc trừ hết là HẾT HĐ dù quên đổi trạng thái
+    const forgotStatusGroup: ContractGroup = {
+      ...contractGroups[0],
+      groupId: 'g2',
+      contractNo: '02/HT',
+      isFullyClosed: false, // quên sửa trạng thái vẫn để ĐANG NHẬN
+      totalDeposit: 30000000,
+      existingDeductedDeposit: 30000000,
+      rows: [
+        {
+          ...contractGroups[0].rows[0],
+          rowNumber: 2201,
+          contractNo: '02/HT',
+          expectedDateIso: '2026-12-01',
+          contractKg: 100000,
+          existingReceivedKg: 95000,
+          status: 'ĐANG NHẬN',
+        },
+        {
+          ...contractGroups[0].rows[0],
+          rowNumber: 2202,
+          contractNo: '02/HT',
+          expectedDateIso: '2026-12-02',
+          contractKg: 50000,
+          existingReceivedKg: 0,
+          status: 'ĐANG NHẬN',
+        },
+      ],
+    };
+    const forgotStatusReport = buildProgressReport({
+      planDays: parsed.days,
+      tuoiRows,
+      khoRows,
+      contractRows: forgotStatusGroup.rows,
+      contractGroups: [forgotStatusGroup],
+      mode: 'month',
+      monthKey: '12/2026',
+    });
+    expect(
+      forgotStatusReport.anomalies.some(
+        (a) => a.kind === 'closed_early_zero_row' && a.rowNumber === 2202 && a.status === 'HẾT CỌC'
+      )
+    ).toBe(true);
+
     const yearReport = buildProgressReport({
       planDays: parsed.days,
       tuoiRows,

@@ -119,6 +119,14 @@ function detectContractAnomalies(
     const hasRowInPeriod = g.rows.some((r) => inPeriod(r.expectedDateIso));
     if (!hasRowInPeriod) continue;
 
+    // Quy ước nghiệp vụ: chỉ cần tiền cọc đã trừ hết (hoặc trạng thái đã đóng) là coi như HẾT HĐ
+    const isDepositFullyDeducted =
+      g.totalDeposit > 0 && g.existingDeductedDeposit >= g.totalDeposit;
+    const isEffectivelyClosed = g.isFullyClosed || isDepositFullyDeducted;
+    const closedLabel = g.isFullyClosed
+      ? 'HẾT HĐ'
+      : 'HẾT CỌC (chưa đổi trạng thái HĐ)';
+
     for (const r of g.rows) {
       if (!r.expectedDateIso && r.existingReceivedKg > 0) {
         anomalies.push({
@@ -130,14 +138,14 @@ function detectContractAnomalies(
           deductDateDmy: r.existingDeductDateIso ? isoToDmy(r.existingDeductDateIso) : '-',
           planKg: r.contractKg,
           receivedKg: r.existingReceivedKg,
-          status: r.status || '-',
+          status: r.status || (isDepositFullyDeducted ? 'HẾT CỌC' : '-'),
           message: `HĐ có lịch trong kỳ nhưng dòng #${r.rowNumber} trống ngày dự kiến lại có thực nhận ${formatKgVN(r.existingReceivedKg)} kg.`,
         });
       } else if (
         inPeriod(r.expectedDateIso) &&
         r.contractKg > 0 &&
         r.existingReceivedKg === 0 &&
-        g.isFullyClosed
+        isEffectivelyClosed
       ) {
         anomalies.push({
           kind: 'closed_early_zero_row',
@@ -148,8 +156,8 @@ function detectContractAnomalies(
           deductDateDmy: r.existingDeductDateIso ? isoToDmy(r.existingDeductDateIso) : '-',
           planKg: r.contractKg,
           receivedKg: 0,
-          status: r.status || 'HẾT HĐ',
-          message: `Dòng #${r.rowNumber} (${isoToDmy(r.expectedDateIso)}) ghi 0 kg nhưng HĐ đã HẾT HĐ (đã giao dồn ${formatKgVN(g.existingReceivedKg)} / ${formatKgVN(g.totalContractKg)} kg).`,
+          status: isDepositFullyDeducted && !g.isFullyClosed ? 'HẾT CỌC' : r.status || 'HẾT HĐ',
+          message: `Dòng #${r.rowNumber} (${isoToDmy(r.expectedDateIso)}) ghi 0 kg nhưng HĐ đã ${closedLabel} (trừ cọc ${formatKgVN(g.existingDeductedDeposit)} / ${formatKgVN(g.totalDeposit)} đ, thực nhận ${formatKgVN(g.existingReceivedKg)} kg).`,
         });
       } else if (inPeriod(r.expectedDateIso) && r.contractKg === 0 && r.existingReceivedKg > 0) {
         anomalies.push({

@@ -115,17 +115,26 @@ export function parseDailyPlanWorkbook(
         kcsRaw.includes('TỔNG CỘNG') ||
         supRaw.includes('TỔNG CỘNG')
       ) {
-        continue;
+        break;
       }
 
-      if (kcsRaw) lastKcs = kcsRaw;
+      const sttText = normalizeText(r[cStt]);
+      if (kcsRaw) {
+        lastKcs = kcsRaw;
+      } else if (sttText) {
+        // Dòng mới có STT nhưng để trống KCS -> không kế thừa KCS của STT trước
+        lastKcs = '';
+      }
+
       const quantityKg = toNumber(r[cWeight]);
       if (quantityKg <= 0) continue;
 
       const contractNo = normalizeText(r[cContractNo]).toUpperCase();
       const outside = isOutsideContract(contractNo);
       const variety = normalizeText(r[cVariety]).toUpperCase() || 'CHƯA RÕ';
-      const effectiveKcs = kcsRaw || lastKcs || 'CHƯA RÕ';
+      const location = normalizeText(r[cLocation]).toUpperCase();
+      const effectiveKcs =
+        kcsRaw || lastKcs || (location.includes('NHẬN LÚA XE') ? 'NHẬN LÚA XE' : 'CHƯA RÕ');
 
       items.push({
         id: `${dateInfo.dateIso}-${i + 1}`,
@@ -142,7 +151,7 @@ export function parseDailyPlanWorkbook(
         quantityKg,
         unitPrice: toNumber(r[cPrice]),
         amountVnd: toNumber(r[cAmount]),
-        location: normalizeText(r[cLocation]).toUpperCase(),
+        location,
         note: normalizeText(r[cNote]),
       });
     }
