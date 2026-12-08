@@ -6,7 +6,7 @@ import { DailyPlanDay } from '@/lib/rice-progress/types';
 import { compressDispatchScreenshot } from '@/lib/vehicle-board/compress-dispatch-image';
 import { getTodayVNDateString } from '@/lib/vehicle-board/future-sync';
 import { parseDispatchFromZaloText } from '@/lib/vehicle-board/dispatch-ocr';
-import { normalizeVehicleCode } from '@/lib/vehicle-board/intake-matcher';
+import { checkMissingPlanSlips, normalizeVehicleCode } from '@/lib/vehicle-board/intake-matcher';
 import {
   addDaysIso,
   checkDispatchesAgainstTomorrowPlan,
@@ -15,6 +15,7 @@ import {
   DispatchImageRecord,
   DispatchMatchResult,
   DispatchOrder,
+  IntakeSlipBrief,
   ParsedDispatchFromImage,
   VehicleColumnId,
   VehicleItem,
@@ -40,6 +41,7 @@ interface VehicleBoardDispatchTabProps {
   drySlipsCount: number;
   freshLatestDate?: string;
   dryLatestDate?: string;
+  allSlips: IntakeSlipBrief[];
   planDays: DailyPlanDay[];
   onUploadPlanFile: (file: File) => Promise<void>;
   dispatchImages: DispatchImageRecord[];
@@ -74,6 +76,7 @@ export default function VehicleBoardDispatchTab({
   drySlipsCount,
   freshLatestDate,
   dryLatestDate,
+  allSlips,
   planDays,
   onUploadPlanFile,
   dispatchImages,
@@ -125,9 +128,15 @@ export default function VehicleBoardDispatchTab({
     [orders, planDays, activeDateIso]
   );
 
+  const missingPlanSlipAlerts = useMemo(
+    () => checkMissingPlanSlips(planDays, allSlips, getTodayVNDateString(), 3),
+    [planDays, allSlips]
+  );
+
   const overdueList = matchResults.filter((m) => m.status === 'overdue');
   const matchedList = matchResults.filter((m) => m.status === 'matched');
   const pendingList = matchResults.filter((m) => m.status === 'pending');
+  const yesterdayReminderList = pendingList.filter((m) => m.daysElapsed >= 1);
 
   const applyParsedPreview = useCallback((data: ParsedDispatchFromImage) => {
     const groups = data.groups && data.groups.length > 0 ? data.groups : [];
@@ -411,6 +420,40 @@ export default function VehicleBoardDispatchTab({
                 </span>
                 <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-black text-rose-800">
                   Quá {m.daysElapsed} ngày
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Nhắc kiểm tra phiếu hôm qua (1 ngày chưa thấy phiếu) hoặc nhóm có lịch chưa thấy nhập phiếu */}
+      {(yesterdayReminderList.length > 0 || missingPlanSlipAlerts.length > 0) && (
+        <div className="rounded-3xl border border-amber-300 bg-amber-50/80 p-4 shadow-xs space-y-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-base">⚠️</span>
+            <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-amber-950">
+              Nhắc Kiểm Tra Phiếu Cân (Hôm Qua / Gần Đây Chưa Thấy Nhập File Lúa)
+            </h3>
+          </div>
+          <ul className="divide-y divide-amber-200/70 rounded-2xl border border-amber-200 bg-white px-4 py-1 text-xs text-amber-950">
+            {yesterdayReminderList.map((m) => (
+              <li key={`rem-${m.order.id}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <b className="text-amber-800">{m.order.vehicleCode}</b>: {m.warningMessage}
+                </span>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                  1 ngày chưa thấy phiếu
+                </span>
+              </li>
+            ))}
+            {missingPlanSlipAlerts.slice(0, 10).map((al, idx) => (
+              <li key={`plan-miss-${al.dateIso}-${idx}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <b className="text-amber-800">{al.supplier}</b> ({formatKgVN(al.plannedKg)} kg): {al.message}
+                </span>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                  Lịch {al.dateDmy}
                 </span>
               </li>
             ))}
@@ -737,9 +780,9 @@ export default function VehicleBoardDispatchTab({
           </button>
 
           <div className="rounded-2xl bg-slate-50 p-3.5 space-y-2 text-xs">
-            <div className="font-bold text-slate-700">Ngưỡng cảnh báo trễ phiếu cân:</div>
+            <div className="font-bold text-slate-700">Ngưỡng cảnh báo đỏ trễ phiếu cân:</div>
             <div className="flex gap-2">
-              {[2, 3].map((d) => (
+              {[1, 2, 3].map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -750,7 +793,7 @@ export default function VehicleBoardDispatchTab({
                       : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
-                  Quá &gt;= {d} ngày chưa có phiếu
+                  &gt;= {d} ngày
                 </button>
               ))}
             </div>

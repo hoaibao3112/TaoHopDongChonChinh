@@ -1050,6 +1050,7 @@ export default function VehicleBoardView() {
               ? drySlips.reduce((max, s) => (s.ngayCanIso > max.ngayCanIso ? s : max), drySlips[0]).ngayCanDmy
               : undefined
           }
+          allSlips={[...freshSlips, ...drySlips]}
           planDays={planDays}
           onUploadPlanFile={async (file) => {
             const buf = await file.arrayBuffer();

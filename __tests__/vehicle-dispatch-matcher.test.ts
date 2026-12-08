@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDispatchFromZaloText } from '../lib/vehicle-board/dispatch-ocr';
 import {
+  checkMissingPlanSlips,
   matchDispatchesWithIntake,
   normalizeVehicleCode,
 } from '../lib/vehicle-board/intake-matcher';
@@ -184,5 +185,33 @@ describe('vehicle dispatch OCR text parser & intake matcher', () => {
     expect(donKenhNhi?.matchedInTomorrow).toBe(true);
     expect(donKenhNhi?.suggestedColumn).toBe('pt_nhan_lua_tuoi');
     expect(loanKg?.matchedInTomorrow).toBe(false);
+
+    // Kiểm tra cảnh báo nhóm có lịch hôm qua (07/12) nhưng hôm nay (08/12) chưa thấy phiếu
+    const missingAlerts = checkMissingPlanSlips(
+      [
+        {
+          ...planDays[0],
+          dateIso: '2026-12-07',
+          dateDmy: '07/12/2026',
+        },
+      ],
+      [
+        {
+          source: 'fresh',
+          ngayCanIso: '2026-12-07',
+          ngayCanDmy: '07/12/2026',
+          phuongTien: 'NN99',
+          nhaCungCap: 'KHÁCH KHÁC',
+          loaiLua: 'OM18',
+          soLuongKg: 50000,
+          soHd: '00',
+        },
+      ],
+      '2026-12-08',
+      3
+    );
+    expect(missingAlerts).toHaveLength(1);
+    expect(missingAlerts[0].supplier).toBe('DỐN KÊNH NHÌ');
+    expect(missingAlerts[0].daysAgo).toBe(1);
   });
 });

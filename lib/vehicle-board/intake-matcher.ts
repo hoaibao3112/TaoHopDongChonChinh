@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { removeVietnameseTones } from '../dang-tai/unaccent';
+import { DailyPlanDay } from '../rice-progress/types';
 import {
   findCol,
   findHeaderRowIndex,
@@ -230,7 +231,86 @@ export function matchDispatchesWithIntake(
       matchedSlips: [],
       totalMatchedKg: 0,
       firstMatchDateDmy: '',
-      warningMessage: `Mới điều ${daysElapsed} ngày, đang chờ phiếu cân.`,
+      warningMessage:
+        daysElapsed === 1
+          ? `${order.vehicleCode} điều ngày ${isoToDmy(order.dispatchDateIso)} (${order.customerGroup || 'chưa rõ KH'}) — hôm nay chưa thấy phiếu cân (kiểm tra xem đã nhập phiếu chưa hoặc nhận xong chưa).`
+          : `Mới điều ${daysElapsed} ngày, đang chờ phiếu cân.`,
     };
   });
+}
+
+export interface MissingPlanSlipAlert {
+  dateIso: string;
+  dateDmy: string;
+  daysAgo: number;
+  supplier: string;
+  kcs: string;
+  contractNo: string;
+  plannedKg: number;
+  message: string;
+}
+
+function normSupplierForMatch(raw: string): string {
+  return removeVietnameseTones(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Kiểm tra các nhóm có trong lịch kế hoạch (1..lookbackDays ngày trước) nhưng chưa thấy bất kỳ
+ * phiếu cân nào của nhóm đó trong File Lúa Tươi & Lúa Khô (tránh trường hợp quên nhập phiếu).
+ */
+export function checkMissingPlanSlips(
+  planDays: DailyPlanDay[],
+  slips: IntakeSlipBrief[],
+  referenceDateIso: string,
+  lookbackDays = 3
+): MissingPlanSlipAlert[] {
+  if (planDays.length === 0 || slips.length === 0) return [];
+  const alerts: MissingPlanSlipAlert[] = [];
+
+  for (const day of planDays) {
+    const daysAgo = diffDaysIso(day.dateIso, referenceDateIso);
+    if (daysAgo < 1 || daysAgo > lookbackDays) continue;
+
+    // Gom theo nhà cung cấp trong ngày đó
+    const bySup = new Map<string, { supplier: string; kcs: string; contractNo: string; kg: number }>();
+    for (const it of day.items) {
+      const key = normSupplierForMatch(it.supplier);
+      if (!key) continue;
+      const cur = bySup.get(key) || {
+        supplier: it.supplier,
+        kcs: it.kcs,
+        contractNo: it.contractNo,
+        kg: 0,
+      };
+      cur.kg += it.quantityKg;
+      bySup.set(key, cur);
+    }
+
+    for (const [supKey, info] of bySup.entries()) {
+      const hasSlip = slips.some((s) => {
+        if (s.ngayCanIso < day.dateIso) return false;
+        const slipSup = normSupplierForMatch(s.nhaCungCap);
+        return slipSup && (slipSup.includes(supKey) || supKey.includes(slipSup));
+      });
+
+      if (!hasSlip) {
+        alerts.push({
+          dateIso: day.dateIso,
+          dateDmy: day.dateDmy,
+          daysAgo,
+          supplier: info.supplier,
+          kcs: info.kcs,
+          contractNo: info.contractNo,
+          plannedKg: info.kg,
+          message: `Nhóm ${info.supplier} (${info.contractNo || '00'}, KCS ${info.kcs || '-'}) có lịch ngày ${day.dateDmy} nhưng ${daysAgo === 1 ? 'hôm nay' : `đã ${daysAgo} ngày`} chưa thấy phiếu cân — kiểm tra xem đã nhập phiếu chưa hoặc nhận lúa xong chưa!`,
+        });
+      }
+    }
+  }
+
+  return alerts.sort((a, b) => b.daysAgo - a.daysAgo);
 }
