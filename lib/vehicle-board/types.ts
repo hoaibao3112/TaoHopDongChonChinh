@@ -116,3 +116,13 @@ export interface ParsedDispatchFromImage {
     note: string;
   }>;
 }
+
+export interface DispatchImageRecord {
+  id: string;
+  dateIso: string; // YYYY-MM-DD
+  dataUrl: string; // compressed base64 data URL
+  vehicles: string[];
+  kcs: string;
+  customerGroup: string;
+  createdAt: string;
+}

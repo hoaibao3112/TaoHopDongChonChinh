@@ -4,6 +4,8 @@ import {
   matchDispatchesWithIntake,
   normalizeVehicleCode,
 } from '../lib/vehicle-board/intake-matcher';
+import { checkDispatchesAgainstTomorrowPlan } from '../lib/vehicle-board/tomorrow-plan-checker';
+import { DailyPlanDay } from '../lib/rice-progress/types';
 import {
   DispatchOrder,
   IntakeSlipBrief,
@@ -113,5 +115,74 @@ describe('vehicle dispatch OCR text parser & intake matcher', () => {
 
     expect(results[2].status).toBe('pending');
     expect(results[2].daysElapsed).toBe(1);
+  });
+
+  it('checks today dispatches against tomorrow plan sheet and flags missing groups', () => {
+    const orders: DispatchOrder[] = [
+      {
+        id: 'o1',
+        vehicleCode: 'NN12',
+        dispatchDateIso: '2026-12-08',
+        kcs: 'ĐẠT',
+        customerGroup: 'DỐN KÊNH NHÌ',
+        riceForm: 'unknown',
+        note: '',
+        createdAt: '2026-12-08T08:00:00Z',
+      },
+      {
+        id: 'o2',
+        vehicleCode: 'NN07',
+        dispatchDateIso: '2026-12-08',
+        kcs: 'THỨC',
+        customerGroup: 'LOAN KIÊN GIANG',
+        riceForm: 'unknown',
+        note: '',
+        createdAt: '2026-12-08T08:00:00Z',
+      },
+    ];
+
+    const planDays: DailyPlanDay[] = [
+      {
+        dateIso: '2026-12-09',
+        dateDmy: '09/12/2026',
+        monthKey: '12/2026',
+        year: '2026',
+        sheetName: '09.12.2026',
+        totalKg: 140000,
+        contractKg: 140000,
+        outsideKg: 0,
+        items: [
+          {
+            id: 'p1',
+            dateIso: '2026-12-09',
+            dateDmy: '09/12/2026',
+            sheetName: '09.12.2026',
+            rowNumber: 5,
+            kcs: 'ĐẠT',
+            supplier: 'DỐN KÊNH NHÌ',
+            contractNo: '02/HT',
+            isOutsideContract: false,
+            variety: 'OM18 TƯƠI',
+            riceForm: 'TUOI',
+            quantityKg: 140000,
+            unitPrice: 6800,
+            amountVnd: 952000000,
+            location: '',
+            note: '',
+          },
+        ],
+      },
+    ];
+
+    const res = checkDispatchesAgainstTomorrowPlan(orders, planDays, '2026-12-08');
+    expect(res.hasTomorrowSheet).toBe(true);
+    expect(res.targetDateIso).toBe('2026-12-09');
+    expect(res.groups).toHaveLength(2);
+
+    const donKenhNhi = res.groups.find((g) => g.customerGroup === 'DỐN KÊNH NHÌ');
+    const loanKg = res.groups.find((g) => g.customerGroup === 'LOAN KIÊN GIANG');
+    expect(donKenhNhi?.matchedInTomorrow).toBe(true);
+    expect(donKenhNhi?.suggestedColumn).toBe('pt_nhan_lua_tuoi');
+    expect(loanKg?.matchedInTomorrow).toBe(false);
   });
 });

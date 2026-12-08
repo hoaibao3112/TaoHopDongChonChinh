@@ -1,17 +1,25 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatKgVN } from '@/lib/rice-payroll/daily-intake-report';
+import { DailyPlanDay } from '@/lib/rice-progress/types';
+import { compressDispatchScreenshot } from '@/lib/vehicle-board/compress-dispatch-image';
 import { getTodayVNDateString } from '@/lib/vehicle-board/future-sync';
 import { parseDispatchFromZaloText } from '@/lib/vehicle-board/dispatch-ocr';
 import { normalizeVehicleCode } from '@/lib/vehicle-board/intake-matcher';
 import {
+  addDaysIso,
+  checkDispatchesAgainstTomorrowPlan,
+} from '@/lib/vehicle-board/tomorrow-plan-checker';
+import {
+  DispatchImageRecord,
   DispatchMatchResult,
   DispatchOrder,
   ParsedDispatchFromImage,
   VehicleColumnId,
   VehicleItem,
 } from '@/lib/vehicle-board/types';
+import DispatchImagesModal from './DispatchImagesModal';
 
 function isoToDmy(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -32,12 +40,24 @@ interface VehicleBoardDispatchTabProps {
   drySlipsCount: number;
   freshLatestDate?: string;
   dryLatestDate?: string;
+  planDays: DailyPlanDay[];
+  onUploadPlanFile: (file: File) => Promise<void>;
+  dispatchImages: DispatchImageRecord[];
+  onAddDispatchImage: (rec: DispatchImageRecord) => void;
+  onDeleteDispatchImage: (id: string) => void;
   onApplyToBoard: (
     vehicleCodes: string[],
     targetColumn: VehicleColumnId,
     customerGroup: string,
     kcs: string
   ) => void;
+  onApplyToTargetDate: (
+    targetDateIso: string,
+    vehicleCodes: string[],
+    targetColumn: VehicleColumnId,
+    customerGroup: string,
+    kcs: string
+  ) => Promise<void>;
 }
 
 export default function VehicleBoardDispatchTab({
@@ -54,7 +74,13 @@ export default function VehicleBoardDispatchTab({
   drySlipsCount,
   freshLatestDate,
   dryLatestDate,
+  planDays,
+  onUploadPlanFile,
+  dispatchImages,
+  onAddDispatchImage,
+  onDeleteDispatchImage,
   onApplyToBoard,
+  onApplyToTargetDate,
 }: VehicleBoardDispatchTabProps) {
   const [zaloText, setZaloText] = useState('');
   const [isScanning, setIsScanning] = useState(false);
@@ -81,10 +107,23 @@ export default function VehicleBoardDispatchTab({
   >([]);
   const [updateBoardChecked, setUpdateBoardChecked] = useState(true);
   const [copiedOverdue, setCopiedOverdue] = useState(false);
+  const [showImagesModal, setShowImagesModal] = useState(false);
 
   const imageInputRef = useRef<HTMLInputElement>(null);
   const freshInputRef = useRef<HTMLInputElement>(null);
   const dryInputRef = useRef<HTMLInputElement>(null);
+  const planInputRef = useRef<HTMLInputElement>(null);
+
+  const activeDateIso = selectedDate || getTodayVNDateString();
+  const todayImagesCount = useMemo(
+    () => dispatchImages.filter((im) => im.dateIso === activeDateIso).length,
+    [dispatchImages, activeDateIso]
+  );
+
+  const tomorrowCheck = useMemo(
+    () => checkDispatchesAgainstTomorrowPlan(orders, planDays, activeDateIso),
+    [orders, planDays, activeDateIso]
+  );
 
   const overdueList = matchResults.filter((m) => m.status === 'overdue');
   const matchedList = matchResults.filter((m) => m.status === 'matched');
@@ -98,9 +137,8 @@ export default function VehicleBoardDispatchTab({
     setDraftCustomer(data.customerGroup || '');
     setDraftRiceForm(data.riceForm);
     setDraftNote(data.note || '');
-    if (data.riceForm === 'tuoi') setDraftTargetCol('pt_nhan_lua_tuoi');
-    else if (data.riceForm === 'kho') setDraftTargetCol('pt_nhan_lua_kho');
-    else setDraftTargetCol('pt_cho');
+    // Mặc định luôn chuyển tàu sang cột PT Chờ khi dán điều lệnh trong ngày
+    setDraftTargetCol('pt_cho');
     if (data.rawText) setZaloText(data.rawText);
   }, []);
 
@@ -115,12 +153,17 @@ export default function VehicleBoardDispatchTab({
       setScanError(null);
       setStatusMsg(null);
       try {
-        const fd = new FormData();
-        fd.append('image', file);
-        const res = await fetch('/api/vehicle-board/parse-dispatch-image', {
-          method: 'POST',
-          body: fd,
-        });
+        const [compressedDataUrl, res] = await Promise.all([
+          compressDispatchScreenshot(file).catch(() => ''),
+          (async () => {
+            const fd = new FormData();
+            fd.append('image', file);
+            return fetch('/api/vehicle-board/parse-dispatch-image', {
+              method: 'POST',
+              body: fd,
+            });
+          })(),
+        ]);
         const json = (await res.json()) as {
           success?: boolean;
           data?: ParsedDispatchFromImage;
@@ -130,6 +173,17 @@ export default function VehicleBoardDispatchTab({
           throw new Error(json.error || `HTTP ${res.status}`);
         }
         applyParsedPreview(json.data);
+        if (compressedDataUrl) {
+          onAddDispatchImage({
+            id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            dateIso: draftDispatchDate || activeDateIso,
+            dataUrl: compressedDataUrl,
+            vehicles: json.data.vehicles,
+            kcs: json.data.kcs,
+            customerGroup: json.data.customerGroup,
+            createdAt: new Date().toISOString(),
+          });
+        }
         setStatusMsg(
           `Đã đọc ảnh thành công: phát hiện ${json.data.vehicles.length} phương tiện (${json.data.vehicles.join(', ') || 'chưa rõ'}).`
         );
@@ -139,7 +193,7 @@ export default function VehicleBoardDispatchTab({
         setIsScanning(false);
       }
     },
-    [applyParsedPreview]
+    [applyParsedPreview, onAddDispatchImage, draftDispatchDate, activeDateIso]
   );
 
   // Lắng nghe Ctrl+V toàn trang khi đang mở tab này -> cắt màn hình xong Ctrl+V là đọc ngay
@@ -404,6 +458,13 @@ export default function VehicleBoardDispatchTab({
               >
                 📤 Chọn File Ảnh
               </button>
+              <button
+                type="button"
+                onClick={() => setShowImagesModal(true)}
+                className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+              >
+                🖼️ Xem ảnh đã dán ({todayImagesCount})
+              </button>
             </div>
           </div>
 
@@ -642,6 +703,39 @@ export default function VehicleBoardDispatchTab({
             </button>
           </div>
 
+          <input
+            ref={planInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void onUploadPlanFile(f);
+              if (planInputRef.current) planInputRef.current.value = '';
+            }}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => planInputRef.current?.click()}
+            className="w-full rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 text-left hover:bg-indigo-100 transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-indigo-950">
+                📅 Nạp File Kế Hoạch Nhận Hàng Hằng Ngày (Đối chiếu ngày mai)
+              </span>
+              <span className="rounded-lg bg-white px-2 py-0.5 text-[11px] font-bold text-indigo-700 border border-indigo-200">
+                {planDays.length > 0 ? `${planDays.length} ngày` : 'Chưa nạp'}
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-indigo-700">
+              {tomorrowCheck.hasTomorrowSheet
+                ? `Đã có lịch ngày mai ${isoToDmy(tomorrowCheck.targetDateIso)} (${formatKgVN(tomorrowCheck.tomorrowTotalKg)} kg)`
+                : planDays.length > 0
+                  ? `Chưa thấy sheet ngày mai (${isoToDmy(tomorrowCheck.targetDateIso)}) trong file`
+                  : 'Chiều tải file lên để đối chiếu các nhóm điều hôm nay với lịch ngày mai'}
+            </div>
+          </button>
+
           <div className="rounded-2xl bg-slate-50 p-3.5 space-y-2 text-xs">
             <div className="font-bold text-slate-700">Ngưỡng cảnh báo trễ phiếu cân:</div>
             <div className="flex gap-2">
@@ -678,6 +772,147 @@ export default function VehicleBoardDispatchTab({
           </div>
         </div>
       </div>
+
+      {/* Đối chiếu lệnh điều hôm nay với Lịch nhận hàng ngày mai */}
+      {planDays.length > 0 && tomorrowCheck.groups.length > 0 && (
+        <div className="rounded-3xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black uppercase tracking-wider text-indigo-950">
+                📅 Đối Chiếu Điều PT Hôm Nay ({isoToDmy(activeDateIso)}) Với Lịch Ngày Mai ({isoToDmy(tomorrowCheck.targetDateIso)})
+              </h3>
+              <p className="text-xs text-indigo-800">
+                Nếu nhóm đã điều hôm nay chưa thấy trong lịch ngày mai, bạn có thể dời sang ngày tiếp theo nữa hoặc cập nhật &amp; xếp PT luôn cho ngày mai.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {tomorrowCheck.groups.map((grp) => (
+              <div
+                key={grp.groupKey}
+                className={`rounded-2xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${
+                  grp.matchedInTomorrow
+                    ? 'border-emerald-200 bg-white'
+                    : 'border-amber-300 bg-amber-50/70'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-black text-slate-900">{grp.customerGroup}</span>
+                    <span className="rounded bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-900">
+                      Tàu: {grp.vehicleCodes.join(', ')}
+                    </span>
+                    {grp.kcs && (
+                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                        KCS: {grp.kcs}
+                      </span>
+                    )}
+                  </div>
+                  {grp.matchedInTomorrow ? (
+                    <div className="text-emerald-700 font-semibold">
+                      ✅ Có trong lịch ngày mai ({isoToDmy(tomorrowCheck.targetDateIso)}):{' '}
+                      {grp.tomorrowItems
+                        .map((it) => `${it.variety} (${formatKgVN(it.quantityKg)} kg)`)
+                        .join(' · ')}
+                    </div>
+                  ) : (
+                    <div className="text-amber-900 font-semibold">
+                      ⚠️ Nhóm này có điều PT hôm nay nhưng <b>không thấy có trong lịch nhận ngày {isoToDmy(tomorrowCheck.targetDateIso)}</b>. Bạn muốn xử lý thế nào?
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {grp.matchedInTomorrow ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onApplyToTargetDate(
+                          tomorrowCheck.targetDateIso,
+                          grp.vehicleCodes,
+                          grp.suggestedColumn,
+                          grp.customerGroup,
+                          grp.kcs
+                        );
+                        setStatusMsg(
+                          `Đã xếp ${grp.vehicleCodes.join(', ')} sang cột ${
+                            grp.suggestedColumn === 'pt_nhan_lua_tuoi'
+                              ? 'Nhận Lúa Tươi'
+                              : grp.suggestedColumn === 'pt_nhan_lua_kho'
+                                ? 'Nhận Lúa Khô'
+                                : 'PT Chờ'
+                          } ngày ${isoToDmy(tomorrowCheck.targetDateIso)}.`
+                        );
+                      }}
+                      className="rounded-xl bg-emerald-600 px-3.5 py-2 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                    >
+                      🔄 Xếp PT ngày {isoToDmy(tomorrowCheck.targetDateIso)}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextDay = addDaysIso(grp.targetDateIso, 1);
+                          const orderIds = new Set(grp.orders.map((o) => o.id));
+                          onPersistOrders(
+                            orders.map((o) =>
+                              orderIds.has(o.id) ? { ...o, targetDateIso: nextDay } : o
+                            )
+                          );
+                          setStatusMsg(
+                            `Đã chuyển nhóm ${grp.customerGroup} (${grp.vehicleCodes.join(', ')}) sang chờ ngày ${isoToDmy(nextDay)}.`
+                          );
+                        }}
+                        className="rounded-xl border border-amber-400 bg-white px-3 py-2 text-[11px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                      >
+                        📅 Chờ ngày tiếp theo ({isoToDmy(addDaysIso(grp.targetDateIso, 1))})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onApplyToTargetDate(
+                            tomorrowCheck.targetDateIso,
+                            grp.vehicleCodes,
+                            'pt_nhan_lua_tuoi',
+                            grp.customerGroup,
+                            grp.kcs
+                          );
+                          setStatusMsg(
+                            `Đã cập nhật ${grp.customerGroup} (${grp.vehicleCodes.join(', ')}) vào Nhận Lúa Tươi ngày ${isoToDmy(tomorrowCheck.targetDateIso)}.`
+                          );
+                        }}
+                        className="rounded-xl bg-emerald-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                      >
+                        ✅ Xếp Nhận Lúa Tươi ({isoToDmy(tomorrowCheck.targetDateIso)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onApplyToTargetDate(
+                            tomorrowCheck.targetDateIso,
+                            grp.vehicleCodes,
+                            'pt_nhan_lua_kho',
+                            grp.customerGroup,
+                            grp.kcs
+                          );
+                          setStatusMsg(
+                            `Đã cập nhật ${grp.customerGroup} (${grp.vehicleCodes.join(', ')}) vào Nhận Lúa Khô ngày ${isoToDmy(tomorrowCheck.targetDateIso)}.`
+                          );
+                        }}
+                        className="rounded-xl bg-orange-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-orange-700 cursor-pointer"
+                      >
+                        ✅ Xếp Nhận Lúa Khô ({isoToDmy(tomorrowCheck.targetDateIso)})
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Khối 3: Bảng theo dõi tất cả lệnh điều */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -800,6 +1035,14 @@ export default function VehicleBoardDispatchTab({
           </table>
         </div>
       </div>
+
+      <DispatchImagesModal
+        isOpen={showImagesModal}
+        onClose={() => setShowImagesModal(false)}
+        images={dispatchImages}
+        defaultDateIso={activeDateIso}
+        onDeleteImage={onDeleteDispatchImage}
+      />
     </div>
   );
 }

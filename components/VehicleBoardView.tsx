@@ -19,6 +19,7 @@ import {
   parseIntakeSlipsForDispatch,
 } from '@/lib/vehicle-board/intake-matcher';
 import {
+  DispatchImageRecord,
   DispatchOrder,
   IntakeSlipBrief,
   VehicleBoardState,
@@ -27,6 +28,8 @@ import {
   VehicleItem,
   VehicleJobInfo,
 } from '@/lib/vehicle-board/types';
+import { parseDailyPlanWorkbook } from '@/lib/rice-progress/daily-plan-parser';
+import { DailyPlanDay } from '@/lib/rice-progress/types';
 import DailyIntakePlanView from './DailyIntakePlanView';
 import CustomerCombobox from './CustomerCombobox';
 import VehicleBoardDispatchTab from './VehicleBoardDispatchTab';
@@ -37,6 +40,7 @@ type BoardSubTab = 'board' | 'daily_plan' | 'dispatch_track';
 const DISPATCH_STORAGE_KEY = 'vehicle_board_dispatches_v1';
 const DISPATCH_FRESH_SLIPS_KEY = 'vehicle_board_fresh_slips_v1';
 const DISPATCH_DRY_SLIPS_KEY = 'vehicle_board_dry_slips_v1';
+const DISPATCH_IMAGES_KEY = 'vehicle_board_dispatch_images_v1';
 
 const COLUMN_HEADER_CLASSES: Record<VehicleColumnId, string> = {
   pt_trong: 'bg-yellow-300 text-slate-950 border-yellow-500',
@@ -75,6 +79,8 @@ export default function VehicleBoardView() {
   const [dispatchOrders, setDispatchOrders] = useState<DispatchOrder[]>([]);
   const [freshSlips, setFreshSlips] = useState<IntakeSlipBrief[]>([]);
   const [drySlips, setDrySlips] = useState<IntakeSlipBrief[]>([]);
+  const [planDays, setPlanDays] = useState<DailyPlanDay[]>([]);
+  const [dispatchImages, setDispatchImages] = useState<DispatchImageRecord[]>([]);
   const [overdueThresholdDays, setOverdueThresholdDays] = useState<number>(2);
 
   // Tìm kiếm & lọc
@@ -163,6 +169,11 @@ export default function VehicleBoardView() {
             const parsedDry = JSON.parse(savedDry);
             if (Array.isArray(parsedDry)) setDrySlips(parsedDry);
           }
+          const savedImgs = localStorage.getItem(DISPATCH_IMAGES_KEY);
+          if (savedImgs) {
+            const parsedImgs = JSON.parse(savedImgs);
+            if (Array.isArray(parsedImgs)) setDispatchImages(parsedImgs);
+          }
         } catch {}
         try {
           const saved = localStorage.getItem(DISPATCH_STORAGE_KEY);
@@ -184,6 +195,11 @@ export default function VehicleBoardView() {
           if (savedDry) {
             const parsedDry = JSON.parse(savedDry);
             if (Array.isArray(parsedDry)) setDrySlips(parsedDry);
+          }
+          const savedImgs = localStorage.getItem(DISPATCH_IMAGES_KEY);
+          if (savedImgs) {
+            const parsedImgs = JSON.parse(savedImgs);
+            if (Array.isArray(parsedImgs)) setDispatchImages(parsedImgs);
           }
         } catch {}
         try {
@@ -209,6 +225,13 @@ export default function VehicleBoardView() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orders: next }),
     }).catch(() => {});
+  };
+
+  const persistDispatchImages = (next: DispatchImageRecord[]) => {
+    setDispatchImages(next);
+    try {
+      localStorage.setItem(DISPATCH_IMAGES_KEY, JSON.stringify(next.slice(0, 60)));
+    } catch {}
   };
 
   const dispatchMatchResults = useMemo(
@@ -366,6 +389,67 @@ export default function VehicleBoardView() {
       },
       true
     );
+  };
+
+  const handleApplyDispatchesToTargetDate = async (
+    targetDateIso: string,
+    vehicleCodes: string[],
+    targetColumn: VehicleColumnId,
+    customerGroup: string,
+    kcs: string
+  ) => {
+    if (!targetDateIso || targetDateIso === selectedDate) {
+      handleApplyDispatchesToBoard(vehicleCodes, targetColumn, customerGroup, kcs);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/vehicle-board?date=${targetDateIso}`, { cache: 'no-store' });
+      const json = (await res.json()) as { success?: boolean; data?: VehicleBoardState };
+      const baseBoard =
+        res.ok && json.success && json.data
+          ? sanitizeBoardState(json.data)
+          : sanitizeBoardState(board);
+      const codeSet = new Set(vehicleCodes.map((c) => normalizeVehicleCode(c)));
+      const nextVehicles = baseBoard.vehicles.map((v) => {
+        const vCode = normalizeVehicleCode(v.name);
+        const regCode = v.regNumber ? normalizeVehicleCode(v.regNumber) : '';
+        if (!codeSet.has(vCode) && (!regCode || !codeSet.has(regCode))) return v;
+        const existingKh = v.jobInfo?.khachHangs || [];
+        const nextKh =
+          customerGroup && !existingKh.includes(customerGroup)
+            ? [...existingKh, customerGroup]
+            : existingKh;
+        return {
+          ...v,
+          columnId: targetColumn,
+          jobInfo: {
+            ...v.jobInfo,
+            khachHangs: nextKh.length > 0 ? nextKh : undefined,
+            loaiLua:
+              targetColumn === 'pt_nhan_lua_tuoi'
+                ? ('tuoi' as const)
+                : targetColumn === 'pt_nhan_lua_kho'
+                  ? ('kho' as const)
+                  : v.jobInfo?.loaiLua,
+            ghiChu: kcs ? `KCS ${kcs}` : v.jobInfo?.ghiChu,
+          },
+        };
+      });
+      await fetch('/api/vehicle-board', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: targetDateIso,
+          board: {
+            date: targetDateIso,
+            vehicles: nextVehicles,
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+      });
+    } catch {
+      // fallback: ignore network error
+    }
   };
 
   const handleAddExternalVehicle = (e: React.FormEvent) => {
@@ -966,7 +1050,19 @@ export default function VehicleBoardView() {
               ? drySlips.reduce((max, s) => (s.ngayCanIso > max.ngayCanIso ? s : max), drySlips[0]).ngayCanDmy
               : undefined
           }
+          planDays={planDays}
+          onUploadPlanFile={async (file) => {
+            const buf = await file.arrayBuffer();
+            const parsed = parseDailyPlanWorkbook(buf);
+            setPlanDays(parsed.days);
+          }}
+          dispatchImages={dispatchImages}
+          onAddDispatchImage={(rec) => persistDispatchImages([rec, ...dispatchImages])}
+          onDeleteDispatchImage={(id) =>
+            persistDispatchImages(dispatchImages.filter((im) => im.id !== id))
+          }
           onApplyToBoard={handleApplyDispatchesToBoard}
+          onApplyToTargetDate={handleApplyDispatchesToTargetDate}
         />
       ) : (
         <>
