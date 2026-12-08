@@ -1012,6 +1012,7 @@ export default function VehicleBoardView() {
           onChangeDate={handleSelectDate}
           vehicles={board.vehicles}
           onSyncVehiclesToColumns={handleSyncFromDailyPlan}
+          onPlanDaysLoaded={setPlanDays}
         />
       ) : subTab === 'dispatch_track' ? (
         <VehicleBoardDispatchTab

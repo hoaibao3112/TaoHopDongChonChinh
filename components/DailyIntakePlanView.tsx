@@ -8,6 +8,8 @@ import {
 } from '@/lib/vehicle-board/defaults';
 import { buildDailyPlanExcelBuffer } from '@/lib/vehicle-board/export-plan-excel';
 import { parseDailyPlanFromExcelPaste } from '@/lib/vehicle-board/parse-plan-tsv';
+import { parseDailyPlanWorkbook } from '@/lib/rice-progress/daily-plan-parser';
+import { DailyPlanDay } from '@/lib/rice-progress/types';
 import {
   DailyIntakePlan,
   DailyPlanRow,
@@ -20,6 +22,7 @@ interface DailyIntakePlanViewProps {
   onChangeDate: (nextDate: string) => void;
   vehicles: VehicleItem[];
   onSyncVehiclesToColumns: (assignments: { vehicleId: string; columnId: VehicleColumnId }[]) => void;
+  onPlanDaysLoaded?: (days: DailyPlanDay[]) => void;
 }
 
 function formatDateVNLabel(dateStr: string): string {
@@ -41,6 +44,7 @@ export default function DailyIntakePlanView({
   onChangeDate,
   vehicles,
   onSyncVehiclesToColumns,
+  onPlanDaysLoaded,
 }: DailyIntakePlanViewProps) {
   const [plan, setPlan] = useState<DailyIntakePlan>(() => createEmptyDailyPlan(planDate));
   const [inheritedFromDate, setInheritedFromDate] = useState<string | null>(null);
@@ -59,7 +63,63 @@ export default function DailyIntakePlanView({
   const [pasteMode, setPasteMode] = useState<'replace' | 'append'>('replace');
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const planFileInputRef = useRef<HTMLInputElement>(null);
   const rowSeqRef = useRef(2);
+
+  const handleUploadPlanExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setSyncMessage(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseDailyPlanWorkbook(buf);
+      if (parsed.days.length === 0) {
+        throw new Error('Không tìm thấy sheet ngày dạng DD.MM.YYYY hợp lệ trong file Excel.');
+      }
+      onPlanDaysLoaded?.(parsed.days);
+
+      const matchedDay = parsed.days.find((d) => d.dateIso === planDate);
+      if (!matchedDay) {
+        const latestDay = parsed.days[parsed.days.length - 1];
+        setSyncMessage(
+          `Đã nạp "${file.name}" (${parsed.days.length} ngày). Không có tab cho ngày ${formatDateVNLabel(planDate)} — ngày mới nhất trong file là ${latestDay.dateDmy}.`
+        );
+        return;
+      }
+
+      const nextRows: DailyPlanRow[] = matchedDay.items.map((it, idx) => ({
+        id: `row-xlsx-${Date.now()}-${idx}`,
+        kcs: it.kcs,
+        supplier: it.supplier,
+        contractNo: it.contractNo,
+        riceType: it.variety,
+        quantityKg: it.quantityKg,
+        pricePerKg: it.unitPrice,
+        location: it.location,
+        note: it.note,
+        vehicleIds: [],
+      }));
+
+      persistPlan(
+        {
+          date: planDate,
+          rows: nextRows,
+          updatedAt: new Date().toISOString(),
+        },
+        true
+      );
+      setSyncMessage(
+        `✅ Đã nạp tab ${matchedDay.dateDmy} từ "${file.name}" (${nextRows.length} dòng, ${matchedDay.totalKg.toLocaleString('vi-VN')} kg).`
+      );
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? `Lỗi đọc file kế hoạch: ${err.message}` : 'Không thể đọc file kế hoạch.'
+      );
+    } finally {
+      if (planFileInputRef.current) planFileInputRef.current.value = '';
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -371,6 +431,23 @@ export default function DailyIntakePlanView({
                 className="bg-transparent font-black text-slate-900 focus:outline-none"
               />
             </label>
+
+            <input
+              ref={planFileInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={(e) => void handleUploadPlanExcel(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => planFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700 transition cursor-pointer"
+              title="Tải trực tiếp file KẾ HOẠCH NHẬN HÀNG HẰNG NGÀY.xlsx lên để tự đọc tab của ngày đang chọn"
+            >
+              <span>📤</span>
+              <span>Tải File Kế Hoạch (.xlsx)</span>
+            </button>
 
             <button
               type="button"
