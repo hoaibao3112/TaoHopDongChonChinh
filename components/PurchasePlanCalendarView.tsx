@@ -14,6 +14,7 @@ import {
 import { ParsedContractRow } from '@/lib/rice-stats/contract-stats-parser';
 
 const THRESHOLD_STORAGE_KEY = 'purchase_plan_thresholds_v1';
+const HIDDEN_DAYS_STORAGE_KEY = 'purchase_plan_hidden_days_v1';
 
 const WEEKDAY_HEADERS = [
   'Thứ 2',
@@ -87,6 +88,19 @@ export default function PurchasePlanCalendarView() {
   });
   const [showThresholdEditor, setShowThresholdEditor] = useState<boolean>(false);
   const [selectedDay, setSelectedDay] = useState<PurchasePlanDaySummary | null>(null);
+  const [hiddenDates, setHiddenDates] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(HIDDEN_DAYS_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const [showHiddenDays, setShowHiddenDays] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -191,6 +205,24 @@ export default function PurchasePlanCalendarView() {
     } catch {}
   };
 
+  const persistHiddenDates = (next: string[]) => {
+    setHiddenDates(next);
+    try {
+      localStorage.setItem(HIDDEN_DAYS_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+  };
+
+  const toggleHideDay = (dateIso: string) => {
+    if (hiddenDates.includes(dateIso)) {
+      persistHiddenDates(hiddenDates.filter((d) => d !== dateIso));
+    } else {
+      persistHiddenDates([...hiddenDates, dateIso]);
+      if (selectedDay?.dateIso === dateIso) setSelectedDay(null);
+    }
+  };
+
+  const hiddenSet = useMemo(() => new Set(hiddenDates), [hiddenDates]);
+
   const availableMonths = useMemo(() => getAvailableContractMonths(allRows), [allRows]);
   const activeMonth = selectedMonth || availableMonths[availableMonths.length - 1] || '12/2026';
 
@@ -198,6 +230,34 @@ export default function PurchasePlanCalendarView() {
     () => buildPurchasePlanMonth(allRows, activeMonth, onlyActiveContracts),
     [allRows, activeMonth, onlyActiveContracts]
   );
+
+  const visibleTotals = useMemo(() => {
+    let dryKg = 0;
+    let dryVnd = 0;
+    let freshKg = 0;
+    let freshVnd = 0;
+    let hiddenInMonth = 0;
+    for (const d of monthSummary.days) {
+      if (hiddenSet.has(d.dateIso)) {
+        hiddenInMonth++;
+        continue;
+      }
+      dryKg += d.dry.totalKg;
+      dryVnd += d.dry.totalAmountVnd;
+      freshKg += d.fresh.totalKg;
+      freshVnd += d.fresh.totalAmountVnd;
+    }
+    const totalKg = dryKg + freshKg;
+    return {
+      hiddenInMonth,
+      dryTons: Number((dryKg / 1000).toFixed(1)),
+      dryVnd: Math.round(dryVnd),
+      freshTons: Number((freshKg / 1000).toFixed(1)),
+      freshVnd: Math.round(freshVnd),
+      totalTons: Number((totalKg / 1000).toFixed(1)),
+      totalVnd: Math.round(dryVnd + freshVnd),
+    };
+  }, [monthSummary, hiddenSet]);
 
   const monthIndex = availableMonths.indexOf(activeMonth);
   const leadingEmpty = useMemo(() => getLeadingEmptyCells(activeMonth), [activeMonth]);
@@ -377,14 +437,37 @@ export default function PurchasePlanCalendarView() {
             </button>
           </div>
 
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={onlyActiveContracts}
-              onChange={(e) => setOnlyActiveContracts(e.target.checked)}
-            />
-            <span>Chỉ hiện HĐ đang mở (MỚI / ĐANG NHẬN)</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlyActiveContracts}
+                onChange={(e) => setOnlyActiveContracts(e.target.checked)}
+              />
+              <span>Chỉ hiện HĐ đang mở (MỚI / ĐANG NHẬN)</span>
+            </label>
+
+            {visibleTotals.hiddenInMonth > 0 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowHiddenDays((v) => !v)}
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  {showHiddenDays
+                    ? `🙈 Đang hiện ${visibleTotals.hiddenInMonth} ngày đã ẩn`
+                    : `👁️ Đã ẩn ${visibleTotals.hiddenInMonth} ngày (Xem lại)`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => persistHiddenDates([])}
+                  className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                >
+                  Hiện tất cả
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Thống kê tổng tháng + Legend 2 mức màu */}
@@ -392,19 +475,19 @@ export default function PurchasePlanCalendarView() {
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 flex items-center justify-between">
             <span className="font-bold text-slate-600">Tổng Tháng {activeMonth}:</span>
             <span className="font-black text-slate-900">
-              {formatTonsVN(monthSummary.totalTons)} tấn · {formatMoneyVN(monthSummary.totalAmountVnd)}
+              {formatTonsVN(visibleTotals.totalTons)} tấn · {formatMoneyVN(visibleTotals.totalVnd)}
             </span>
           </div>
           <div className="rounded-2xl border border-amber-200 bg-amber-50/50 px-4 py-2.5 flex items-center justify-between">
             <span className="font-bold text-amber-900">☀️ Lúa Khô:</span>
             <span className="font-black text-amber-950">
-              {formatTonsVN(monthSummary.dryTotalTons)} tấn · {formatMoneyVN(monthSummary.dryTotalAmountVnd)}
+              {formatTonsVN(visibleTotals.dryTons)} tấn · {formatMoneyVN(visibleTotals.dryVnd)}
             </span>
           </div>
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-2.5 flex items-center justify-between">
             <span className="font-bold text-emerald-900">🌾 Lúa Tươi:</span>
             <span className="font-black text-emerald-950">
-              {formatTonsVN(monthSummary.freshTotalTons)} tấn · {formatMoneyVN(monthSummary.freshTotalAmountVnd)}
+              {formatTonsVN(visibleTotals.freshTons)} tấn · {formatMoneyVN(visibleTotals.freshVnd)}
             </span>
           </div>
         </div>
@@ -445,6 +528,29 @@ export default function PurchasePlanCalendarView() {
             ))}
 
             {monthSummary.days.map((day) => {
+              const isHidden = hiddenSet.has(day.dateIso);
+              if (isHidden && !showHiddenDays) {
+                return (
+                  <div
+                    key={day.dateIso}
+                    className="min-h-[178px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/30 p-2.5 flex flex-col justify-between text-slate-400"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-slate-400">{day.dayNumber}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleHideDay(day.dateIso)}
+                        className="rounded-lg bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        👁️ Hiện lại
+                      </button>
+                    </div>
+                    <div className="text-center text-[11px] italic">Đã ẩn ngày này</div>
+                    <div />
+                  </div>
+                );
+              }
+
               const dryLevel = getThresholdColorLevel(
                 day.dry.totalTons,
                 thresholds.dryGreenMaxTons,
@@ -458,24 +564,38 @@ export default function PurchasePlanCalendarView() {
               const hasAny = day.totalKg > 0;
 
               return (
-                <button
+                <div
                   key={day.dateIso}
-                  type="button"
-                  onClick={() => hasAny && setSelectedDay(day)}
-                  className={`min-h-[178px] rounded-2xl border p-2.5 text-left flex flex-col gap-2 transition-all ${
-                    hasAny
-                      ? 'border-slate-300 bg-white hover:shadow-md hover:border-slate-400 cursor-pointer'
-                      : 'border-slate-200/70 bg-slate-50/40 cursor-default'
+                  onClick={() => setSelectedDay(day)}
+                  className={`group min-h-[178px] rounded-2xl border p-2.5 text-left flex flex-col gap-2 transition-all cursor-pointer ${
+                    isHidden
+                      ? 'border-dashed border-amber-300 bg-amber-50/30 opacity-65'
+                      : hasAny
+                        ? 'border-slate-300 bg-white hover:shadow-md hover:border-slate-400'
+                        : 'border-slate-200/70 bg-slate-50/40 hover:border-slate-300'
                   }`}
                 >
                   {/* Header ngày */}
                   <div className="flex items-center justify-between gap-1 px-0.5">
                     <span className="text-sm font-black text-slate-900">{day.dayNumber}</span>
-                    {hasAny && (
-                      <span className="text-xs font-extrabold text-slate-600">
-                        {formatTonsVN(day.totalTons)}T
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {hasAny && (
+                        <span className="text-xs font-extrabold text-slate-600">
+                          {formatTonsVN(day.totalTons)}T
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleHideDay(day.dateIso);
+                        }}
+                        title={isHidden ? 'Hiện lại ngày này' : 'Ẩn ngày này'}
+                        className="opacity-0 group-hover:opacity-100 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-200 transition cursor-pointer"
+                      >
+                        {isHidden ? '👁️' : '🙈'}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Khung 1: Lúa Khô */}
@@ -485,7 +605,9 @@ export default function PurchasePlanCalendarView() {
                     )}`}
                   >
                     <div className="flex items-center justify-between font-black">
-                      <span>☀️ KHÔ</span>
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-950 border border-amber-300/90 shadow-2xs">
+                        ☀️ LÚA KHÔ
+                      </span>
                       <span>{day.dry.contractsCount > 0 ? `${day.dry.contractsCount} HĐ` : '-'}</span>
                     </div>
                     {day.dry.totalTons > 0 ? (
@@ -505,7 +627,9 @@ export default function PurchasePlanCalendarView() {
                     )}`}
                   >
                     <div className="flex items-center justify-between font-black">
-                      <span>🌾 TƯƠI</span>
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-950 border border-emerald-300/90 shadow-2xs">
+                        🌾 LÚA TƯƠI
+                      </span>
                       <span>{day.fresh.contractsCount > 0 ? `${day.fresh.contractsCount} HĐ` : '-'}</span>
                     </div>
                     {day.fresh.totalTons > 0 ? (
@@ -517,7 +641,7 @@ export default function PurchasePlanCalendarView() {
                       <div className="text-xs opacity-70">0 tấn</div>
                     )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -534,7 +658,7 @@ export default function PurchasePlanCalendarView() {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
               <div>
                 <h3 className="text-sm sm:text-base font-black text-slate-900">
                   📋 Chi Tiết Kế Hoạch Ngày {selectedDay.dateDmy}
@@ -544,13 +668,24 @@ export default function PurchasePlanCalendarView() {
                   {formatMoneyVN(selectedDay.totalAmountVnd)}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedDay(null)}
-                className="h-8 w-8 rounded-full bg-slate-200/70 text-slate-600 hover:bg-slate-300 font-bold cursor-pointer"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleHideDay(selectedDay.dateIso)}
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                >
+                  {hiddenSet.has(selectedDay.dateIso)
+                    ? '👁️ Hiện lại ngày này'
+                    : '🙈 Ẩn ngày này khỏi lịch'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDay(null)}
+                  className="h-8 w-8 rounded-full bg-slate-200/70 text-slate-600 hover:bg-slate-300 font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
