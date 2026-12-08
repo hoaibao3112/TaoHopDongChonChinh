@@ -719,15 +719,19 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
           : `năm ${effectiveYear}`;
 
   const shortLines: string[] = [];
-  shortLines.push(`Dạ em gửi, tổng hợp tiến độ nhận hàng ${periodLabel}:`);
+  shortLines.push(`Dạ em gửi, TỔNG HỢP TIẾN ĐỘ NHẬN HÀNG ${periodLabel}:`);
+  shortLines.push(`- Kế hoạch nhận dự kiến: ${formatTonsVN(totals.planTotalKg)} tấn`);
   shortLines.push(
-    `- Kế hoạch nhận dự kiến: ${formatTonsVN(totals.planTotalKg)} tấn (Trong HĐ: ${formatTonsVN(totals.planContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.planOutsideKg)} tấn)`
+    `  + Theo HĐ: ${formatTonsVN(totals.planContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.planOutsideKg)} tấn`
   );
   shortLines.push(
-    `- Thực nhận tổng: ${formatTonsVN(totals.actualTotalKg)} tấn (Trong HĐ: ${formatTonsVN(totals.actualContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.actualOutsideKg)} tấn)`
+    `- Thực tế nhận tổng lượng: ${formatTonsVN(totals.actualTotalKg)} tấn => Đạt ${formatPct(totals.pctTotal)}`
   );
   shortLines.push(
-    `- Đạt tổng thể: ${formatPct(totals.pctTotal)} (Trong HĐ: ${formatPct(totals.pctContract)} | Ngoài HĐ: ${formatPct(totals.pctOutside)})`
+    `  + Theo HĐ: ${formatTonsVN(totals.actualContractKg)} tấn => Đạt ${formatPct(totals.pctContract)}`
+  );
+  shortLines.push(
+    `  + Ngoài HĐ: ${formatTonsVN(totals.actualOutsideKg)} tấn => Đạt ${formatPct(totals.pctOutside)}`
   );
   if (dailyRows.length > 1 && dailyRows.length <= 31) {
     const daySummaries = dailyRows

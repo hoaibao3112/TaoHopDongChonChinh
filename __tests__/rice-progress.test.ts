@@ -328,6 +328,12 @@ describe('rice-progress parser and aggregator', () => {
       mode: 'day',
       dateIso: '2026-12-01',
     });
+    expect(carryDayReport.zaloShortText).toContain('Dạ em gửi, TỔNG HỢP TIẾN ĐỘ NHẬN HÀNG ngày 01/12/2026:');
+    expect(carryDayReport.zaloShortText).toContain('- Kế hoạch nhận dự kiến: 230 tấn');
+    expect(carryDayReport.zaloShortText).toContain('  + Theo HĐ: 200 tấn | Ngoài HĐ: 30 tấn');
+    expect(carryDayReport.zaloShortText).toContain('- Thực tế nhận tổng lượng:');
+    expect(carryDayReport.zaloShortText).toContain('  + Theo HĐ:');
+    expect(carryDayReport.zaloShortText).toContain('  + Ngoài HĐ:');
     expect(carryDayReport.zaloShortText).toContain(
       `* Ghi chú: Kế hoạch nhận hàng gốc 300 tấn, còn 230 tấn do cù lại 70 tấn của ${dec1Item!.supplier} sang ngày 02/12/2026.`
     );

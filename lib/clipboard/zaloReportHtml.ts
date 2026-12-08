@@ -374,7 +374,7 @@ export function formatProgressZaloHtml(plainText: string): string {
     if (/^(?:🌾\s*)*Dạ\s+(?:sếp|em|,)/i.test(line)) {
       return span(ZALO_COLORS.redBold, line);
     }
-    if (/^Tổng thực nhận:|^-\s*Đạt tổng thể:/i.test(line)) {
+    if (/^Tổng thực nhận:|^-\s*(?:Đạt tổng thể|Thực tế nhận tổng lượng):/i.test(line)) {
       return span(ZALO_COLORS.greenBoldUnderline, line);
     }
     if (/^\*\s*Lưu ý:|^\*\s*Ghi chú:|^\*\s*Thiếu tab/i.test(line)) {
