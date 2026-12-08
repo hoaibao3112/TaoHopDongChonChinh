@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { formatKgVN } from '@/lib/rice-payroll/daily-intake-report';
 import { getTodayVNDateString } from '@/lib/vehicle-board/future-sync';
 import { parseDispatchFromZaloText } from '@/lib/vehicle-board/dispatch-ocr';
@@ -60,6 +60,7 @@ export default function VehicleBoardDispatchTab({
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [pastedPreviewUrl, setPastedPreviewUrl] = useState<string | null>(null);
 
   // Preview từ OCR / text
   const [draftVehiclesText, setDraftVehiclesText] = useState('');
@@ -69,6 +70,15 @@ export default function VehicleBoardDispatchTab({
   const [draftDispatchDate, setDraftDispatchDate] = useState(selectedDate || getTodayVNDateString());
   const [draftTargetCol, setDraftTargetCol] = useState<VehicleColumnId>('pt_cho');
   const [draftNote, setDraftNote] = useState('');
+  const [draftGroups, setDraftGroups] = useState<
+    Array<{
+      vehicles: string[];
+      kcs: string;
+      customerGroup: string;
+      riceForm: 'tuoi' | 'kho' | 'unknown';
+      note: string;
+    }>
+  >([]);
   const [updateBoardChecked, setUpdateBoardChecked] = useState(true);
   const [copiedOverdue, setCopiedOverdue] = useState(false);
 
@@ -80,7 +90,9 @@ export default function VehicleBoardDispatchTab({
   const matchedList = matchResults.filter((m) => m.status === 'matched');
   const pendingList = matchResults.filter((m) => m.status === 'pending');
 
-  const applyParsedPreview = (data: ParsedDispatchFromImage) => {
+  const applyParsedPreview = useCallback((data: ParsedDispatchFromImage) => {
+    const groups = data.groups && data.groups.length > 0 ? data.groups : [];
+    setDraftGroups(groups.length > 1 ? groups : []);
     setDraftVehiclesText(data.vehicles.join(', '));
     setDraftKcs(data.kcs || '');
     setDraftCustomer(data.customerGroup || '');
@@ -89,51 +101,90 @@ export default function VehicleBoardDispatchTab({
     if (data.riceForm === 'tuoi') setDraftTargetCol('pt_nhan_lua_tuoi');
     else if (data.riceForm === 'kho') setDraftTargetCol('pt_nhan_lua_kho');
     else setDraftTargetCol('pt_cho');
-    if (data.rawText && !zaloText) setZaloText(data.rawText);
-  };
+    if (data.rawText) setZaloText(data.rawText);
+  }, []);
 
-  const scanImageFile = async (file: File) => {
-    setIsScanning(true);
-    setScanError(null);
-    setStatusMsg(null);
-    try {
-      const fd = new FormData();
-      fd.append('image', file);
-      const res = await fetch('/api/vehicle-board/parse-dispatch-image', {
-        method: 'POST',
-        body: fd,
+  const scanImageFile = useCallback(
+    async (file: File) => {
+      const previewUrl = URL.createObjectURL(file);
+      setPastedPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return previewUrl;
       });
-      const json = (await res.json()) as {
-        success?: boolean;
-        data?: ParsedDispatchFromImage;
-        error?: string;
-      };
-      if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error || `HTTP ${res.status}`);
+      setIsScanning(true);
+      setScanError(null);
+      setStatusMsg(null);
+      try {
+        const fd = new FormData();
+        fd.append('image', file);
+        const res = await fetch('/api/vehicle-board/parse-dispatch-image', {
+          method: 'POST',
+          body: fd,
+        });
+        const json = (await res.json()) as {
+          success?: boolean;
+          data?: ParsedDispatchFromImage;
+          error?: string;
+        };
+        if (!res.ok || !json.success || !json.data) {
+          throw new Error(json.error || `HTTP ${res.status}`);
+        }
+        applyParsedPreview(json.data);
+        setStatusMsg(
+          `Đã đọc ảnh thành công: phát hiện ${json.data.vehicles.length} phương tiện (${json.data.vehicles.join(', ') || 'chưa rõ'}).`
+        );
+      } catch (err) {
+        setScanError(err instanceof Error ? err.message : 'Lỗi đọc ảnh Zalo.');
+      } finally {
+        setIsScanning(false);
       }
-      applyParsedPreview(json.data);
-      setStatusMsg(
-        `Đã đọc ảnh thành công: phát hiện ${json.data.vehicles.length} phương tiện (${json.data.vehicles.join(', ') || 'chưa rõ'}).`
-      );
-    } catch (err) {
-      setScanError(err instanceof Error ? err.message : 'Lỗi đọc ảnh Zalo.');
-    } finally {
-      setIsScanning(false);
-    }
-  };
+    },
+    [applyParsedPreview]
+  );
 
-  const handlePasteEvent = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of Array.from(items)) {
-      if (item.type.startsWith('image/')) {
-        const file = item.getAsFile();
-        if (file) {
-          e.preventDefault();
-          void scanImageFile(file);
+  // Lắng nghe Ctrl+V toàn trang khi đang mở tab này -> cắt màn hình xong Ctrl+V là đọc ngay
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            void scanImageFile(file);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [scanImageFile]);
+
+  const handlePasteFromClipboardButton = async () => {
+    setScanError(null);
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        throw new Error('Trình duyệt không hỗ trợ đọc ảnh trực tiếp — hãy nhấn Ctrl + V để dán ảnh.');
+      }
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const file = new File([blob], `zalo-paste-${Date.now()}.png`, { type: imgType });
+          await scanImageFile(file);
           return;
         }
       }
+      throw new Error('Không thấy ảnh trong bộ nhớ tạm (Clipboard). Hãy cắt ảnh màn hình (Win+Shift+S) rồi bấm lại hoặc nhấn Ctrl + V.');
+    } catch (err) {
+      setScanError(
+        err instanceof Error
+          ? err.message
+          : 'Không đọc được Clipboard. Hãy nhấn Ctrl + V trực tiếp trên trang.'
+      );
     }
   };
 
@@ -195,7 +246,57 @@ export default function VehicleBoardDispatchTab({
     setDraftKcs('');
     setDraftCustomer('');
     setDraftNote('');
+    setDraftGroups([]);
     setZaloText('');
+  };
+
+  const handleSaveAllMultiGroups = () => {
+    if (draftGroups.length === 0) return;
+    const nowIso = new Date().toISOString();
+    const created: DispatchOrder[] = [];
+    for (const g of draftGroups) {
+      g.vehicles.forEach((code, idx) => {
+        const matchedVehicle = vehicles.find(
+          (v) =>
+            normalizeVehicleCode(v.name) === code ||
+            (v.regNumber && normalizeVehicleCode(v.regNumber) === code)
+        );
+        created.push({
+          id: `disp-${Date.now()}-${created.length}-${idx}-${code}`,
+          vehicleCode: code,
+          vehicleId: matchedVehicle?.id,
+          dispatchDateIso: draftDispatchDate || getTodayVNDateString(),
+          kcs: g.kcs,
+          customerGroup: g.customerGroup,
+          riceForm: g.riceForm,
+          note: g.note,
+          sourceText: zaloText.trim() || undefined,
+          manualDone: false,
+          createdAt: nowIso,
+        });
+      });
+      if (updateBoardChecked && g.vehicles.length > 0) {
+        const col: VehicleColumnId =
+          g.riceForm === 'tuoi'
+            ? 'pt_nhan_lua_tuoi'
+            : g.riceForm === 'kho'
+              ? 'pt_nhan_lua_kho'
+              : draftTargetCol;
+        onApplyToBoard(g.vehicles, col, g.customerGroup, g.kcs);
+      }
+    }
+    if (created.length > 0) {
+      onPersistOrders([...created, ...orders]);
+      setStatusMsg(
+        `Đã lưu ${created.length} tàu thuộc ${draftGroups.length} nhóm điều lệnh ngày ${isoToDmy(draftDispatchDate)}!`
+      );
+      setDraftGroups([]);
+      setDraftVehiclesText('');
+      setDraftKcs('');
+      setDraftCustomer('');
+      setDraftNote('');
+      setZaloText('');
+    }
   };
 
   const handleCopyOverdueZalo = async () => {
@@ -265,17 +366,14 @@ export default function VehicleBoardDispatchTab({
 
       {/* Khối 1: Quét ảnh Zalo điều tàu & Nạp 2 file Lúa */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div
-          onPaste={handlePasteEvent}
-          className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-        >
+        <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-black uppercase tracking-wider text-slate-900">
-                📸 Quét Ảnh Chụp Màn Hình Zalo Điều Tàu
+                📸 Cắt Màn Hình &amp; Dán Trực Tiếp Ảnh Zalo (Ctrl + V)
               </h2>
               <p className="text-xs text-slate-500">
-                Bấm vào đây rồi nhấn <b>Ctrl + V</b> để dán ảnh Zalo, hoặc chọn ảnh / dán tin nhắn chữ.
+                Cắt ảnh màn hình xong chỉ cần nhấn <b>Ctrl + V</b> ngay trên trang này (hoặc bấm nút Dán Ảnh), không cần lưu file về máy.
               </p>
             </div>
             <input
@@ -289,14 +387,58 @@ export default function VehicleBoardDispatchTab({
               }}
               className="hidden"
             />
-            <button
-              type="button"
-              onClick={() => imageInputRef.current?.click()}
-              disabled={isScanning}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
-            >
-              {isScanning ? '⏳ AI đang đọc ảnh...' : '📤 Chọn Ảnh Zalo'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handlePasteFromClipboardButton()}
+                disabled={isScanning}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-black text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+              >
+                {isScanning ? '⏳ AI đang đọc ảnh...' : '📋 Dán Ảnh (Ctrl+V)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                disabled={isScanning}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+              >
+                📤 Chọn File Ảnh
+              </button>
+            </div>
+          </div>
+
+          {/* Vùng thả / dán ảnh trực tiếp + preview ảnh vừa dán */}
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const f = e.dataTransfer.files?.[0];
+              if (f && f.type.startsWith('image/')) void scanImageFile(f);
+            }}
+            className="rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/40 p-3 text-center transition hover:border-indigo-400"
+          >
+            {pastedPreviewUrl ? (
+              <div className="flex flex-col sm:flex-row items-center gap-3 text-left">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={pastedPreviewUrl}
+                  alt="Ảnh Zalo vừa dán"
+                  className="max-h-28 rounded-xl border border-slate-200 bg-white object-contain shadow-2xs"
+                />
+                <div className="text-xs text-slate-600">
+                  <div className="font-bold text-indigo-900">
+                    {isScanning ? '⏳ Đang dùng AI đọc ảnh vừa dán...' : '✅ Đã nhận ảnh từ Clipboard'}
+                  </div>
+                  <div className="mt-0.5 text-[11px]">
+                    Bạn có thể nhấn <b>Ctrl + V</b> tiếp để dán ảnh mới bất kỳ lúc nào.
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="py-2 text-xs text-indigo-800 font-semibold">
+                ✂️ Cắt ảnh Zalo (<b>Win + Shift + S</b>) rồi nhấn <b>Ctrl + V</b> ở bất kỳ đâu trên trang này (hoặc kéo thả ảnh vào đây)
+              </div>
+            )}
           </div>
 
           <div className="flex gap-2">
@@ -324,6 +466,31 @@ export default function VehicleBoardDispatchTab({
           {statusMsg && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
               {statusMsg}
+            </div>
+          )}
+
+          {draftGroups.length > 1 && (
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-indigo-950">
+                  🔎 Phát hiện {draftGroups.length} tin nhắn điều tàu riêng biệt trong ảnh:
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSaveAllMultiGroups}
+                  className="rounded-xl bg-indigo-700 px-3.5 py-1.5 text-[11px] font-black text-white hover:bg-indigo-800 cursor-pointer"
+                >
+                  ✅ Lưu Tất Cả {draftGroups.length} Nhóm &amp; Cập Nhật Bảng
+                </button>
+              </div>
+              <ul className="space-y-1 text-indigo-900">
+                {draftGroups.map((g, i) => (
+                  <li key={i} className="rounded-lg bg-white px-2.5 py-1.5 border border-indigo-100">
+                    <b>{g.vehicles.join(', ')}</b> → KCS: <b>{g.kcs || '-'}</b> · Nhóm:{' '}
+                    <b>{g.customerGroup || '-'}</b>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 

@@ -76,15 +76,19 @@ export async function parseDispatchImageWithGemini(
 
   const prompt = `
 Bạn là trợ lý điều phối phương tiện tại công ty lúa gạo XNK Chơn Chính.
-Hãy đọc ảnh chụp màn hình tin nhắn Zalo điều tàu và trích xuất đúng thông tin JSON:
-1. vehicles: Mảng mã phương tiện được điều (vd: ["NN25", "NN05"] — chuẩn hóa thành NN + 2 chữ số nếu là tàu Nguyên Nguyên, hoặc biển số/tên ghe ngoài nếu không phải NN).
-2. kcs: Tên nhân viên KCS phụ trách (viết HOA, chỉ lấy tên, bỏ chữ "Kcs", vd: "NHÂN").
-3. customerGroup: Tên khách hàng hoặc nhóm nhận hàng (viết HOA, bỏ chữ "Nhận" / "Nhóm" ở đầu nếu không cần, vd: "HẢI GIỒNG RIỀNG").
-4. riceForm: "tuoi" nếu có nhắc lúa tươi/sấy, "kho" nếu nhắc lúa khô, còn không rõ thì "unknown".
-5. note: Ghi chú thêm nếu có (vd: giờ điều hoặc dặn dò khác).
-6. rawText: Toàn bộ nội dung chữ đọc được trong tin nhắn điều tàu.
+Hãy đọc ảnh chụp màn hình tin nhắn Zalo điều tàu.
+CHÚ Ý QUAN TRỌNG:
+- Trong tên @tag như "@Huy Trần-NN12" hoặc "@NOAN-NN 14", mã tàu là phần "NN + số" ở phía sau (vd: "NN12", "NN14", "NN07", "NN10"). Luôn chuẩn hóa thành NN + 2 chữ số (vd "NN 14" -> "NN14").
+- Nếu trong 1 ảnh có NHIỀU khung tin nhắn điều tàu riêng (mỗi khung có KCS và khách hàng riêng), hãy tách từng khung thành từng phần tử trong mảng "groups"!
 
-Chỉ trả về JSON hợp lệ theo schema. Không tự bịa mã tàu nếu không thấy trong ảnh.
+Trả về JSON theo schema:
+- groups: mảng các khung tin nhắn điều tàu, mỗi phần tử gồm:
+  1. vehicles: Mảng mã tàu trong khung đó (vd: ["NN07", "NN10", "NN14"]).
+  2. kcs: Tên KCS phụ trách (viết HOA, bỏ chữ "Kcs", vd: "ĐẠT", "THỨC").
+  3. customerGroup: Tên khách hàng / nhóm nhận (viết HOA, bỏ chữ "Nhận" / "Nhóm" nếu là tiền tố, vd: "DỐN KÊNH NHÌ", "LOAN KIÊN GIANG").
+  4. riceForm: "tuoi" | "kho" | "unknown".
+  5. note: Ghi chú thêm nếu có.
+- rawText: Toàn bộ nội dung chữ đọc được trong ảnh.
 `;
 
   const candidateModels = Array.from(
@@ -122,33 +126,60 @@ Chỉ trả về JSON hợp lệ theo schema. Không tự bịa mã tàu nếu k
             responseSchema: {
               type: Type.OBJECT,
               properties: {
-                vehicles: { type: Type.ARRAY, items: { type: Type.STRING } },
-                kcs: { type: Type.STRING },
-                customerGroup: { type: Type.STRING },
-                riceForm: { type: Type.STRING },
-                note: { type: Type.STRING },
+                groups: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      vehicles: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      kcs: { type: Type.STRING },
+                      customerGroup: { type: Type.STRING },
+                      riceForm: { type: Type.STRING },
+                      note: { type: Type.STRING },
+                    },
+                    required: ['vehicles', 'kcs', 'customerGroup', 'riceForm', 'note'],
+                  },
+                },
                 rawText: { type: Type.STRING },
               },
-              required: ['vehicles', 'kcs', 'customerGroup', 'riceForm', 'note', 'rawText'],
+              required: ['groups', 'rawText'],
             },
           },
         });
 
         const text = res.text?.trim() || '{}';
-        const parsed = JSON.parse(text) as Partial<ParsedDispatchFromImage>;
-        const vehicles = Array.isArray(parsed.vehicles)
-          ? Array.from(new Set(parsed.vehicles.map((v) => normalizeVehicleCode(v)).filter(Boolean)))
-          : [];
-        const rf =
-          parsed.riceForm === 'tuoi' || parsed.riceForm === 'kho' ? parsed.riceForm : 'unknown';
+        const parsed = JSON.parse(text) as {
+          groups?: Array<{
+            vehicles?: string[];
+            kcs?: string;
+            customerGroup?: string;
+            riceForm?: string;
+            note?: string;
+          }>;
+          rawText?: string;
+        };
 
+        const groups = (Array.isArray(parsed.groups) ? parsed.groups : []).map((g) => ({
+          vehicles: Array.from(
+            new Set((g.vehicles || []).map((v) => normalizeVehicleCode(v)).filter(Boolean))
+          ),
+          kcs: String(g.kcs || '').trim().toUpperCase(),
+          customerGroup: String(g.customerGroup || '').trim().toUpperCase(),
+          riceForm: (g.riceForm === 'tuoi' || g.riceForm === 'kho'
+            ? g.riceForm
+            : 'unknown') as 'tuoi' | 'kho' | 'unknown',
+          note: String(g.note || '').trim(),
+        }));
+
+        const first = groups[0];
         return {
-          vehicles,
-          kcs: String(parsed.kcs || '').trim().toUpperCase(),
-          customerGroup: String(parsed.customerGroup || '').trim().toUpperCase(),
-          riceForm: rf,
-          note: String(parsed.note || '').trim(),
+          vehicles: Array.from(new Set(groups.flatMap((g) => g.vehicles))),
+          kcs: first?.kcs || '',
+          customerGroup: first?.customerGroup || '',
+          riceForm: first?.riceForm || 'unknown',
+          note: first?.note || '',
           rawText: String(parsed.rawText || '').trim(),
+          groups,
         };
       } catch (err) {
         lastErr = err;

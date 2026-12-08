@@ -107,4 +107,12 @@ export interface ParsedDispatchFromImage {
   riceForm: 'tuoi' | 'kho' | 'unknown';
   note: string;
   rawText: string;
+  /** Nếu ảnh chụp có nhiều khung tin nhắn điều tàu riêng biệt, trả về từng cụm */
+  groups?: Array<{
+    vehicles: string[];
+    kcs: string;
+    customerGroup: string;
+    riceForm: 'tuoi' | 'kho' | 'unknown';
+    note: string;
+  }>;
 }
