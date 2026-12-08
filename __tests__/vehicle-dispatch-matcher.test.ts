@@ -6,6 +6,7 @@ import {
   normalizeVehicleCode,
 } from '../lib/vehicle-board/intake-matcher';
 import { checkDispatchesAgainstTomorrowPlan } from '../lib/vehicle-board/tomorrow-plan-checker';
+import { matchPlanRowsWithBoardVehicles } from '../lib/vehicle-board/plan-board-matcher';
 import { DailyPlanDay } from '../lib/rice-progress/types';
 import {
   DispatchOrder,
@@ -213,5 +214,61 @@ describe('vehicle dispatch OCR text parser & intake matcher', () => {
     expect(missingAlerts).toHaveLength(1);
     expect(missingAlerts[0].supplier).toBe('DỐN KÊNH NHÌ');
     expect(missingAlerts[0].daysAgo).toBe(1);
+  });
+
+  it('auto-assigns PT CHO vehicles to plan rows and flags missing groups both ways', () => {
+    const vehicles: VehicleItem[] = [
+      {
+        id: 'v-nn05',
+        name: 'NGUYÊN NGUYÊN 05',
+        group: 'nguyen_nguyen',
+        columnId: 'pt_cho',
+        order: 1,
+        capacityTons: 150,
+        jobInfo: { khachHangs: ['HẢI GIỒNG RIỀNG'] },
+      },
+      {
+        id: 'v-nn07',
+        name: 'NGUYÊN NGUYÊN 07',
+        group: 'nguyen_nguyen',
+        columnId: 'pt_cho',
+        order: 2,
+        capacityTons: 150,
+        jobInfo: { khachHangs: ['NHÓM CHƯA CÓ LỊCH'] },
+      },
+    ];
+    const rows = [
+      {
+        id: 'r1',
+        kcs: 'NHÂN',
+        supplier: 'HẢI GIỒNG RIỀNG',
+        contractNo: '02/HT',
+        riceType: 'OM18 KHÔ',
+        quantityKg: 200000,
+        pricePerKg: 8630,
+        location: '',
+        note: '',
+        vehicleIds: [],
+      },
+      {
+        id: 'r2',
+        kcs: 'KHÁNH',
+        supplier: 'THÊM VĨNH ĐẠI',
+        contractNo: '01/HT',
+        riceType: 'OM18 TƯƠI',
+        quantityKg: 140000,
+        pricePerKg: 7500,
+        location: '',
+        note: '',
+        vehicleIds: [],
+      },
+    ];
+    const res = matchPlanRowsWithBoardVehicles(rows, vehicles);
+    expect(res.assignedVehiclesCount).toBe(1);
+    expect(res.updatedRows[0].vehicleIds).toEqual(['v-nn05']);
+    expect(res.boardGroupsMissingInPlan).toHaveLength(1);
+    expect(res.boardGroupsMissingInPlan[0].customerName).toBe('NHÓM CHƯA CÓ LỊCH');
+    expect(res.planRowsMissingVehicle).toHaveLength(1);
+    expect(res.planRowsMissingVehicle[0].supplier).toBe('THÊM VĨNH ĐẠI');
   });
 });

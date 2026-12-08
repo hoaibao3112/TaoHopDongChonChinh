@@ -10,6 +10,7 @@ import { buildDailyPlanExcelBuffer } from '@/lib/vehicle-board/export-plan-excel
 import { parseDailyPlanFromExcelPaste } from '@/lib/vehicle-board/parse-plan-tsv';
 import { parseDailyPlanWorkbook } from '@/lib/rice-progress/daily-plan-parser';
 import { DailyPlanDay } from '@/lib/rice-progress/types';
+import { matchPlanRowsWithBoardVehicles } from '@/lib/vehicle-board/plan-board-matcher';
 import {
   DailyIntakePlan,
   DailyPlanRow,
@@ -88,7 +89,7 @@ export default function DailyIntakePlanView({
         return;
       }
 
-      const nextRows: DailyPlanRow[] = matchedDay.items.map((it, idx) => ({
+      const nextRowsRaw: DailyPlanRow[] = matchedDay.items.map((it, idx) => ({
         id: `row-xlsx-${Date.now()}-${idx}`,
         kcs: it.kcs,
         supplier: it.supplier,
@@ -101,16 +102,18 @@ export default function DailyIntakePlanView({
         vehicleIds: [],
       }));
 
+      const matchedResult = matchPlanRowsWithBoardVehicles(nextRowsRaw, vehicles);
+
       persistPlan(
         {
           date: planDate,
-          rows: nextRows,
+          rows: matchedResult.updatedRows,
           updatedAt: new Date().toISOString(),
         },
         true
       );
       setSyncMessage(
-        `✅ Đã nạp tab ${matchedDay.dateDmy} từ "${file.name}" (${nextRows.length} dòng, ${matchedDay.totalKg.toLocaleString('vi-VN')} kg).`
+        `Đã nạp tab ${matchedDay.dateDmy} từ "${file.name}" (${matchedResult.updatedRows.length} dòng, ${matchedDay.totalKg.toLocaleString('vi-VN')} kg) và tự gán ${matchedResult.assignedVehiclesCount} lượt PT từ Bảng 6 Cột.`
       );
     } catch (err: unknown) {
       setError(
@@ -312,6 +315,28 @@ export default function DailyIntakePlanView({
     );
   };
 
+  const boardMatchSummary = useMemo(
+    () => matchPlanRowsWithBoardVehicles(plan.rows, vehicles),
+    [plan.rows, vehicles]
+  );
+
+  const handlePullVehiclesFromBoard = () => {
+    const res = matchPlanRowsWithBoardVehicles(plan.rows, vehicles);
+    persistPlan(
+      {
+        ...plan,
+        rows: res.updatedRows,
+        updatedAt: new Date().toISOString(),
+      },
+      true
+    );
+    setSyncMessage(
+      res.assignedVehiclesCount > 0
+        ? `Đã tự động lấy và gán ${res.assignedVehiclesCount} lượt PT đang chờ/điều từ Bảng 6 Cột vào lịch nhận hàng!`
+        : 'Toàn bộ PT khớp trên Bảng 6 Cột đã được gán sẵn vào lịch.'
+    );
+  };
+
   const handleExportExcel = async () => {
     const buf = await buildDailyPlanExcelBuffer(plan, vehicles);
     const blob = new Blob([buf.buffer as ArrayBuffer], {
@@ -464,6 +489,16 @@ export default function DailyIntakePlanView({
 
             <button
               type="button"
+              onClick={handlePullVehiclesFromBoard}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition cursor-pointer"
+              title="Tự động kéo các tàu đang ở PT CHỜ / đang nhận bên Bảng 6 Cột gán vào đúng dòng khách hàng"
+            >
+              <span>🧲</span>
+              <span>Lấy PT từ Bảng 6 Cột</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleSyncToBoard}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700 transition cursor-pointer"
               title="Tự động chuyển các phương tiện đã gán sang cột Nhận Lúa Khô / Tươi trên Bảng 6 Cột"
@@ -491,6 +526,25 @@ export default function DailyIntakePlanView({
         {syncMessage && (
           <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
             ✅ {syncMessage}
+          </div>
+        )}
+
+        {(boardMatchSummary.boardGroupsMissingInPlan.length > 0 ||
+          boardMatchSummary.planRowsMissingVehicle.length > 0) && (
+          <div className="mt-3 rounded-2xl border border-amber-300 bg-amber-50/70 p-3.5 text-xs space-y-1.5">
+            <div className="font-black text-amber-950">
+              ⚠️ Đối chiếu giữa PT Chờ (Bảng 6 Cột) và Lịch Nhận Hàng:
+            </div>
+            {boardMatchSummary.boardGroupsMissingInPlan.map((g, idx) => (
+              <div key={`bm-${idx}`} className="text-amber-900">
+                • Nhóm <b>{g.customerName}</b> đang có PT chờ (<b>{g.vehicleNames.join(', ')}</b>) nhưng <b>chưa thấy trong lịch nhận hàng ngày này</b>.
+              </div>
+            ))}
+            {boardMatchSummary.planRowsMissingVehicle.map((r) => (
+              <div key={`pm-${r.rowId}`} className="text-rose-800">
+                • Nhóm <b>{r.supplier}</b> ({r.quantityKg.toLocaleString('vi-VN')} kg, KCS {r.kcs || '-'}) có trong lịch nhận nhưng <b>chưa thấy PT nào được gán / chưa xong lịch PT</b>.
+              </div>
+            ))}
           </div>
         )}
       </div>
