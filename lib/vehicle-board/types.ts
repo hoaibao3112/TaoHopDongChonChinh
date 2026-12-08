@@ -63,3 +63,48 @@ export interface DailyIntakePlan {
   rows: DailyPlanRow[];
   updatedAt: string;
 }
+
+export interface DispatchOrder {
+  id: string;
+  vehicleCode: string; // vd: NN05, NN25
+  vehicleId?: string; // ID trên VehicleBoardView nếu khớp
+  dispatchDateIso: string; // Ngày điều lệnh (YYYY-MM-DD)
+  targetDateIso?: string; // Ngày dự kiến nhận (YYYY-MM-DD)
+  kcs: string;
+  customerGroup: string;
+  riceForm: 'tuoi' | 'kho' | 'unknown';
+  note: string;
+  sourceText?: string;
+  manualDone?: boolean;
+  createdAt: string;
+}
+
+export interface IntakeSlipBrief {
+  source: 'fresh' | 'dry';
+  ngayCanIso: string;
+  ngayCanDmy: string;
+  phuongTien: string;
+  nhaCungCap: string;
+  loaiLua: string;
+  soLuongKg: number;
+  soHd: string;
+}
+
+export interface DispatchMatchResult {
+  order: DispatchOrder;
+  status: 'matched' | 'overdue' | 'pending' | 'manual_done';
+  daysElapsed: number;
+  matchedSlips: IntakeSlipBrief[];
+  totalMatchedKg: number;
+  firstMatchDateDmy: string;
+  warningMessage: string;
+}
+
+export interface ParsedDispatchFromImage {
+  vehicles: string[];
+  kcs: string;
+  customerGroup: string;
+  riceForm: 'tuoi' | 'kho' | 'unknown';
+  note: string;
+  rawText: string;
+}

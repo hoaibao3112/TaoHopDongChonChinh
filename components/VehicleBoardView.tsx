@@ -14,6 +14,13 @@ import {
 import { buildVehicleBoardExcelBuffer } from '@/lib/vehicle-board/export-excel';
 import { getTodayVNDateString as getTodayVN } from '@/lib/vehicle-board/future-sync';
 import {
+  matchDispatchesWithIntake,
+  normalizeVehicleCode,
+  parseIntakeSlipsForDispatch,
+} from '@/lib/vehicle-board/intake-matcher';
+import {
+  DispatchOrder,
+  IntakeSlipBrief,
   VehicleBoardState,
   VehicleColumnId,
   VehicleGroup,
@@ -22,9 +29,14 @@ import {
 } from '@/lib/vehicle-board/types';
 import DailyIntakePlanView from './DailyIntakePlanView';
 import CustomerCombobox from './CustomerCombobox';
+import VehicleBoardDispatchTab from './VehicleBoardDispatchTab';
 
 type GroupFilter = 'all' | VehicleGroup;
-type BoardSubTab = 'board' | 'daily_plan';
+type BoardSubTab = 'board' | 'daily_plan' | 'dispatch_track';
+
+const DISPATCH_STORAGE_KEY = 'vehicle_board_dispatches_v1';
+const DISPATCH_FRESH_SLIPS_KEY = 'vehicle_board_fresh_slips_v1';
+const DISPATCH_DRY_SLIPS_KEY = 'vehicle_board_dry_slips_v1';
 
 const COLUMN_HEADER_CLASSES: Record<VehicleColumnId, string> = {
   pt_trong: 'bg-yellow-300 text-slate-950 border-yellow-500',
@@ -56,8 +68,14 @@ export default function VehicleBoardView() {
   const [syncedFutureMsg, setSyncedFutureMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Sub-tab: Bảng 6 cột | Kế hoạch nhận hàng ngày
+  // Sub-tab: Bảng 6 cột | Kế hoạch nhận hàng ngày | Quét Zalo & Theo dõi phiếu
   const [subTab, setSubTab] = useState<BoardSubTab>('board');
+
+  // Theo dõi lệnh điều & đối chiếu phiếu cân
+  const [dispatchOrders, setDispatchOrders] = useState<DispatchOrder[]>([]);
+  const [freshSlips, setFreshSlips] = useState<IntakeSlipBrief[]>([]);
+  const [drySlips, setDrySlips] = useState<IntakeSlipBrief[]>([]);
+  const [overdueThresholdDays, setOverdueThresholdDays] = useState<number>(2);
 
   // Tìm kiếm & lọc
   const [searchTerm, setSearchTerm] = useState('');
@@ -120,6 +138,107 @@ export default function VehicleBoardView() {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [selectedDate]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/vehicle-board/dispatches', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active) return;
+        if (json?.success && Array.isArray(json.orders) && json.orders.length > 0) {
+          setDispatchOrders(json.orders);
+          try {
+            localStorage.setItem(DISPATCH_STORAGE_KEY, JSON.stringify(json.orders));
+          } catch {}
+          return;
+        }
+        try {
+          const savedFresh = localStorage.getItem(DISPATCH_FRESH_SLIPS_KEY);
+          if (savedFresh) {
+            const parsedFresh = JSON.parse(savedFresh);
+            if (Array.isArray(parsedFresh)) setFreshSlips(parsedFresh);
+          }
+          const savedDry = localStorage.getItem(DISPATCH_DRY_SLIPS_KEY);
+          if (savedDry) {
+            const parsedDry = JSON.parse(savedDry);
+            if (Array.isArray(parsedDry)) setDrySlips(parsedDry);
+          }
+        } catch {}
+        try {
+          const saved = localStorage.getItem(DISPATCH_STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) setDispatchOrders(parsed);
+          }
+        } catch {}
+      })
+      .catch(() => {
+        if (!active) return;
+        try {
+          const savedFresh = localStorage.getItem(DISPATCH_FRESH_SLIPS_KEY);
+          if (savedFresh) {
+            const parsedFresh = JSON.parse(savedFresh);
+            if (Array.isArray(parsedFresh)) setFreshSlips(parsedFresh);
+          }
+          const savedDry = localStorage.getItem(DISPATCH_DRY_SLIPS_KEY);
+          if (savedDry) {
+            const parsedDry = JSON.parse(savedDry);
+            if (Array.isArray(parsedDry)) setDrySlips(parsedDry);
+          }
+        } catch {}
+        try {
+          const saved = localStorage.getItem(DISPATCH_STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) setDispatchOrders(parsed);
+          }
+        } catch {}
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const persistDispatchOrders = (next: DispatchOrder[]) => {
+    setDispatchOrders(next);
+    try {
+      localStorage.setItem(DISPATCH_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+    fetch('/api/vehicle-board/dispatches', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orders: next }),
+    }).catch(() => {});
+  };
+
+  const dispatchMatchResults = useMemo(
+    () =>
+      matchDispatchesWithIntake(
+        dispatchOrders,
+        [...freshSlips, ...drySlips],
+        board.vehicles,
+        getTodayVN(),
+        overdueThresholdDays
+      ),
+    [dispatchOrders, freshSlips, drySlips, board.vehicles, overdueThresholdDays]
+  );
+
+  const overdueByVehicleCode = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of dispatchMatchResults) {
+      if (m.status === 'overdue') {
+        const code = normalizeVehicleCode(m.order.vehicleCode);
+        const cur = map.get(code) || 0;
+        if (m.daysElapsed > cur) map.set(code, m.daysElapsed);
+      }
+    }
+    return map;
+  }, [dispatchMatchResults]);
+
+  const overdueCount = useMemo(
+    () => dispatchMatchResults.filter((m) => m.status === 'overdue').length,
+    [dispatchMatchResults]
+  );
 
   const handleSelectDate = (nextDate: string) => {
     if (!nextDate || nextDate === selectedDate) return;
@@ -382,6 +501,49 @@ export default function VehicleBoardView() {
     }, true);
   };
 
+  const handleApplyDispatchesToBoard = (
+    vehicleCodes: string[],
+    targetColumn: VehicleColumnId,
+    customerGroup: string,
+    kcs: string
+  ) => {
+    const codeSet = new Set(vehicleCodes.map((c) => normalizeVehicleCode(c)));
+    const nextVehicles = board.vehicles.map((v) => {
+      const vCode = normalizeVehicleCode(v.name);
+      const regCode = v.regNumber ? normalizeVehicleCode(v.regNumber) : '';
+      if (!codeSet.has(vCode) && (!regCode || !codeSet.has(regCode))) {
+        return v;
+      }
+      const existingKh = v.jobInfo?.khachHangs || [];
+      const nextKh =
+        customerGroup && !existingKh.includes(customerGroup)
+          ? [...existingKh, customerGroup]
+          : existingKh;
+      return {
+        ...v,
+        columnId: targetColumn,
+        jobInfo: {
+          ...v.jobInfo,
+          khachHangs: nextKh.length > 0 ? nextKh : undefined,
+          loaiLua:
+            targetColumn === 'pt_nhan_lua_tuoi'
+              ? ('tuoi' as const)
+              : targetColumn === 'pt_nhan_lua_kho'
+                ? ('kho' as const)
+                : v.jobInfo?.loaiLua,
+          ghiChu: kcs ? `KCS ${kcs}` : v.jobInfo?.ghiChu,
+        },
+      };
+    });
+    persistBoard(
+      {
+        vehicles: nextVehicles,
+        updatedAt: new Date().toISOString(),
+      },
+      true
+    );
+  };
+
   const handleDeleteExternal = (item: VehicleItem) => {
     if (item.group === 'nguyen_nguyen') return;
     if (!window.confirm(`Xóa phương tiện ngoài "${item.name}" khỏi bảng?`)) return;
@@ -473,6 +635,7 @@ export default function VehicleBoardView() {
 
   const renderVehicleCard = (item: VehicleItem, idx: number, colId: VehicleColumnId) => {
     const onLeave = isVehicleOnLeave(item);
+    const overdueDays = overdueByVehicleCode.get(normalizeVehicleCode(item.name)) || 0;
     return (
       <div
         key={item.id}
@@ -525,6 +688,14 @@ export default function VehicleBoardView() {
             >
               <span className="text-slate-500 font-bold mr-1 not-italic">{idx + 1}.</span>
               {item.name}
+              {overdueDays > 0 && (
+                <span
+                  title={`Quá ${overdueDays} ngày chưa có phiếu cân`}
+                  className="ml-1.5 inline-block rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white not-italic animate-pulse"
+                >
+                  🚨 Quá {overdueDays}d chưa phiếu
+                </span>
+              )}
             </div>
           <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
             <span
@@ -697,6 +868,24 @@ export default function VehicleBoardView() {
             <span>📋</span>
             <span>Kế Hoạch Nhận Hàng Ngày</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('dispatch_track')}
+            className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-black transition-all cursor-pointer ${
+              subTab === 'dispatch_track'
+                ? 'bg-indigo-700 text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <span>🔍</span>
+            <span>Quét Zalo &amp; Theo Dõi Phiếu</span>
+            {overdueCount > 0 && (
+              <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white animate-pulse">
+                {overdueCount}
+              </span>
+            )}
+          </button>
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xs w-full lg:w-auto">
@@ -739,6 +928,45 @@ export default function VehicleBoardView() {
           onChangeDate={handleSelectDate}
           vehicles={board.vehicles}
           onSyncVehiclesToColumns={handleSyncFromDailyPlan}
+        />
+      ) : subTab === 'dispatch_track' ? (
+        <VehicleBoardDispatchTab
+          selectedDate={selectedDate}
+          vehicles={board.vehicles}
+          orders={dispatchOrders}
+          matchResults={dispatchMatchResults}
+          overdueThresholdDays={overdueThresholdDays}
+          onChangeThresholdDays={setOverdueThresholdDays}
+          onPersistOrders={persistDispatchOrders}
+          onUploadFreshFile={async (file) => {
+            const buf = await file.arrayBuffer();
+            const slips = parseIntakeSlipsForDispatch(buf, 'fresh');
+            setFreshSlips(slips);
+            try {
+              localStorage.setItem(DISPATCH_FRESH_SLIPS_KEY, JSON.stringify(slips));
+            } catch {}
+          }}
+          onUploadDryFile={async (file) => {
+            const buf = await file.arrayBuffer();
+            const slips = parseIntakeSlipsForDispatch(buf, 'dry');
+            setDrySlips(slips);
+            try {
+              localStorage.setItem(DISPATCH_DRY_SLIPS_KEY, JSON.stringify(slips));
+            } catch {}
+          }}
+          freshSlipsCount={freshSlips.length}
+          drySlipsCount={drySlips.length}
+          freshLatestDate={
+            freshSlips.length > 0
+              ? freshSlips.reduce((max, s) => (s.ngayCanIso > max.ngayCanIso ? s : max), freshSlips[0]).ngayCanDmy
+              : undefined
+          }
+          dryLatestDate={
+            drySlips.length > 0
+              ? drySlips.reduce((max, s) => (s.ngayCanIso > max.ngayCanIso ? s : max), drySlips[0]).ngayCanDmy
+              : undefined
+          }
+          onApplyToBoard={handleApplyDispatchesToBoard}
         />
       ) : (
         <>
