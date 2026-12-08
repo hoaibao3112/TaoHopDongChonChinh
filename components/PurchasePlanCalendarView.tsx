@@ -11,6 +11,7 @@ import {
   PurchasePlanDaySummary,
   RiceThresholds,
 } from '@/lib/purchase-plan/calendar-parser';
+import { renderPurchasePlanCalendarPng } from '@/lib/purchase-plan/calendar-image-renderer';
 import { ParsedContractRow } from '@/lib/rice-stats/contract-stats-parser';
 
 const THRESHOLD_STORAGE_KEY = 'purchase_plan_thresholds_v1';
@@ -101,6 +102,7 @@ export default function PurchasePlanCalendarView() {
     return [];
   });
   const [showHiddenDays, setShowHiddenDays] = useState<boolean>(false);
+  const [isCapturing, setIsCapturing] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -262,6 +264,32 @@ export default function PurchasePlanCalendarView() {
   const monthIndex = availableMonths.indexOf(activeMonth);
   const leadingEmpty = useMemo(() => getLeadingEmptyCells(activeMonth), [activeMonth]);
 
+  const handleCaptureImage = async () => {
+    setIsCapturing(true);
+    try {
+      const blob = await renderPurchasePlanCalendarPng({
+        monthSummary,
+        thresholds,
+        hiddenDates: hiddenSet,
+        visibleTotals,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Ke_Hoach_Thu_Mua_Thang_${activeMonth.replace('/', '-')}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? `Lỗi chụp ảnh: ${err.message}` : 'Không thể xuất ảnh lịch.'
+      );
+    } finally {
+      setIsCapturing(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-slate-500">
@@ -313,6 +341,14 @@ export default function PurchasePlanCalendarView() {
               className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
             >
               🎨 Chỉnh mức màu
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCaptureImage()}
+              disabled={isCapturing}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+            >
+              {isCapturing ? '⏳ Đang tạo ảnh...' : '📸 Chụp Ảnh Lịch (HD)'}
             </button>
           </div>
         </div>
