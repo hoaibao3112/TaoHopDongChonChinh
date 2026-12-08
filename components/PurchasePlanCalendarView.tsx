@@ -507,14 +507,14 @@ export default function PurchasePlanCalendarView() {
       </div>
 
       {/* Lưới Lịch Tháng (Thứ 2 -> Chủ Nhật) */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs overflow-x-auto">
-        <div className="min-w-[1050px]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs overflow-x-auto">
+        <div className="min-w-[1260px]">
           {/* Header Thứ 2 -> Chủ Nhật */}
-          <div className="grid grid-cols-7 gap-3 mb-3">
+          <div className="grid grid-cols-7 gap-3.5 mb-3.5">
             {WEEKDAY_HEADERS.map((wd) => (
               <div
                 key={wd}
-                className="rounded-xl bg-sky-100/80 py-2.5 text-center text-xs sm:text-sm font-black text-sky-900"
+                className="rounded-xl bg-sky-100/80 py-3 text-center text-sm sm:text-base font-black text-sky-900"
               >
                 {wd}
               </div>
@@ -522,9 +522,9 @@ export default function PurchasePlanCalendarView() {
           </div>
 
           {/* Các ô ngày */}
-          <div className="grid grid-cols-7 gap-3">
+          <div className="grid grid-cols-7 gap-3.5">
             {Array.from({ length: leadingEmpty }).map((_, idx) => (
-              <div key={`empty-${idx}`} className="min-h-[178px]" />
+              <div key={`empty-${idx}`} className="min-h-[245px]" />
             ))}
 
             {monthSummary.days.map((day) => {
@@ -533,19 +533,19 @@ export default function PurchasePlanCalendarView() {
                 return (
                   <div
                     key={day.dateIso}
-                    className="min-h-[178px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/30 p-2.5 flex flex-col justify-between text-slate-400"
+                    className="min-h-[245px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/30 p-3 flex flex-col justify-between text-slate-400"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-slate-400">{day.dayNumber}</span>
+                      <span className="text-base font-bold text-slate-400">{day.dayNumber}</span>
                       <button
                         type="button"
                         onClick={() => toggleHideDay(day.dateIso)}
-                        className="rounded-lg bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
                       >
                         👁️ Hiện lại
                       </button>
                     </div>
-                    <div className="text-center text-[11px] italic">Đã ẩn ngày này</div>
+                    <div className="text-center text-xs italic">Đã ẩn ngày này</div>
                     <div />
                   </div>
                 );
@@ -567,7 +567,7 @@ export default function PurchasePlanCalendarView() {
                 <div
                   key={day.dateIso}
                   onClick={() => setSelectedDay(day)}
-                  className={`group min-h-[178px] rounded-2xl border p-2.5 text-left flex flex-col gap-2 transition-all cursor-pointer ${
+                  className={`group min-h-[245px] rounded-2xl border p-3 text-left flex flex-col gap-2.5 transition-all cursor-pointer ${
                     isHidden
                       ? 'border-dashed border-amber-300 bg-amber-50/30 opacity-65'
                       : hasAny
@@ -577,10 +577,10 @@ export default function PurchasePlanCalendarView() {
                 >
                   {/* Header ngày */}
                   <div className="flex items-center justify-between gap-1 px-0.5">
-                    <span className="text-sm font-black text-slate-900">{day.dayNumber}</span>
+                    <span className="text-base sm:text-lg font-black text-slate-900">{day.dayNumber}</span>
                     <div className="flex items-center gap-1.5">
                       {hasAny && (
-                        <span className="text-xs font-extrabold text-slate-600">
+                        <span className="text-xs sm:text-sm font-black text-slate-700">
                           {formatTonsVN(day.totalTons)}T
                         </span>
                       )}
@@ -591,7 +591,7 @@ export default function PurchasePlanCalendarView() {
                           toggleHideDay(day.dateIso);
                         }}
                         title={isHidden ? 'Hiện lại ngày này' : 'Ẩn ngày này'}
-                        className="opacity-0 group-hover:opacity-100 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-200 transition cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 rounded bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600 hover:bg-slate-200 transition cursor-pointer"
                       >
                         {isHidden ? '👁️' : '🙈'}
                       </button>
@@ -600,20 +600,20 @@ export default function PurchasePlanCalendarView() {
 
                   {/* Khung 1: Lúa Khô */}
                   <div
-                    className={`flex-1 rounded-xl border px-2.5 py-2 text-[11px] leading-snug flex flex-col justify-between ${getFrameColorClasses(
+                    className={`flex-1 rounded-xl border px-3 py-2.5 text-xs leading-snug flex flex-col justify-between ${getFrameColorClasses(
                       dryLevel
                     )}`}
                   >
                     <div className="flex items-center justify-between font-black">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-950 border border-amber-300/90 shadow-2xs">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-950 border border-amber-300/90 shadow-2xs">
                         ☀️ LÚA KHÔ
                       </span>
-                      <span>{day.dry.contractsCount > 0 ? `${day.dry.contractsCount} HĐ` : '-'}</span>
+                      <span className="text-xs">{day.dry.contractsCount > 0 ? `${day.dry.contractsCount} HĐ` : '-'}</span>
                     </div>
                     {day.dry.totalTons > 0 ? (
                       <>
-                        <div className="text-sm font-black">{formatTonsVN(day.dry.totalTons)} tấn</div>
-                        <div className="truncate font-semibold opacity-95">{formatMoneyVN(day.dry.totalAmountVnd)}</div>
+                        <div className="text-lg sm:text-xl font-black tracking-tight">{formatTonsVN(day.dry.totalTons)} tấn</div>
+                        <div className="truncate text-xs sm:text-[13px] font-bold opacity-95">{formatMoneyVN(day.dry.totalAmountVnd)}</div>
                       </>
                     ) : (
                       <div className="text-xs opacity-70">0 tấn</div>
@@ -622,20 +622,20 @@ export default function PurchasePlanCalendarView() {
 
                   {/* Khung 2: Lúa Tươi */}
                   <div
-                    className={`flex-1 rounded-xl border px-2.5 py-2 text-[11px] leading-snug flex flex-col justify-between ${getFrameColorClasses(
+                    className={`flex-1 rounded-xl border px-3 py-2.5 text-xs leading-snug flex flex-col justify-between ${getFrameColorClasses(
                       freshLevel
                     )}`}
                   >
                     <div className="flex items-center justify-between font-black">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-950 border border-emerald-300/90 shadow-2xs">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-black text-emerald-950 border border-emerald-300/90 shadow-2xs">
                         🌾 LÚA TƯƠI
                       </span>
-                      <span>{day.fresh.contractsCount > 0 ? `${day.fresh.contractsCount} HĐ` : '-'}</span>
+                      <span className="text-xs">{day.fresh.contractsCount > 0 ? `${day.fresh.contractsCount} HĐ` : '-'}</span>
                     </div>
                     {day.fresh.totalTons > 0 ? (
                       <>
-                        <div className="text-sm font-black">{formatTonsVN(day.fresh.totalTons)} tấn</div>
-                        <div className="truncate font-semibold opacity-95">{formatMoneyVN(day.fresh.totalAmountVnd)}</div>
+                        <div className="text-lg sm:text-xl font-black tracking-tight">{formatTonsVN(day.fresh.totalTons)} tấn</div>
+                        <div className="truncate text-xs sm:text-[13px] font-bold opacity-95">{formatMoneyVN(day.fresh.totalAmountVnd)}</div>
                       </>
                     ) : (
                       <div className="text-xs opacity-70">0 tấn</div>

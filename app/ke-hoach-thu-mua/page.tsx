@@ -31,7 +31,7 @@ export default async function KeHoachThuMuaPage() {
     <div className="min-h-screen bg-slate-50/70 text-slate-900 pb-20 antialiased">
       <AppHeader />
 
-      <main className="mx-auto w-full max-w-[1760px] px-3 pt-5 sm:px-6">
+      <main className="mx-auto w-full px-2 pt-4 sm:px-5">
         <PurchasePlanCalendarView />
       </main>
     </div>
