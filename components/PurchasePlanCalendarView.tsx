@@ -424,14 +424,14 @@ export default function PurchasePlanCalendarView() {
       </div>
 
       {/* Lưới Lịch Tháng (Thứ 2 -> Chủ Nhật) */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs overflow-x-auto">
-        <div className="min-w-[820px]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs overflow-x-auto">
+        <div className="min-w-[1050px]">
           {/* Header Thứ 2 -> Chủ Nhật */}
-          <div className="grid grid-cols-7 gap-2.5 mb-2.5">
+          <div className="grid grid-cols-7 gap-3 mb-3">
             {WEEKDAY_HEADERS.map((wd) => (
               <div
                 key={wd}
-                className="rounded-xl bg-sky-100/80 py-2 text-center text-xs font-black text-sky-900"
+                className="rounded-xl bg-sky-100/80 py-2.5 text-center text-xs sm:text-sm font-black text-sky-900"
               >
                 {wd}
               </div>
@@ -439,9 +439,9 @@ export default function PurchasePlanCalendarView() {
           </div>
 
           {/* Các ô ngày */}
-          <div className="grid grid-cols-7 gap-2.5">
+          <div className="grid grid-cols-7 gap-3">
             {Array.from({ length: leadingEmpty }).map((_, idx) => (
-              <div key={`empty-${idx}`} className="min-h-[146px]" />
+              <div key={`empty-${idx}`} className="min-h-[178px]" />
             ))}
 
             {monthSummary.days.map((day) => {
@@ -462,7 +462,7 @@ export default function PurchasePlanCalendarView() {
                   key={day.dateIso}
                   type="button"
                   onClick={() => hasAny && setSelectedDay(day)}
-                  className={`min-h-[146px] rounded-2xl border p-2 text-left flex flex-col gap-1.5 transition-all ${
+                  className={`min-h-[178px] rounded-2xl border p-2.5 text-left flex flex-col gap-2 transition-all ${
                     hasAny
                       ? 'border-slate-300 bg-white hover:shadow-md hover:border-slate-400 cursor-pointer'
                       : 'border-slate-200/70 bg-slate-50/40 cursor-default'
@@ -470,9 +470,9 @@ export default function PurchasePlanCalendarView() {
                 >
                   {/* Header ngày */}
                   <div className="flex items-center justify-between gap-1 px-0.5">
-                    <span className="text-xs font-black text-slate-900">{day.dayNumber}</span>
+                    <span className="text-sm font-black text-slate-900">{day.dayNumber}</span>
                     {hasAny && (
-                      <span className="text-[10px] font-bold text-slate-500">
+                      <span className="text-xs font-extrabold text-slate-600">
                         {formatTonsVN(day.totalTons)}T
                       </span>
                     )}
@@ -480,7 +480,7 @@ export default function PurchasePlanCalendarView() {
 
                   {/* Khung 1: Lúa Khô */}
                   <div
-                    className={`flex-1 rounded-xl border px-2 py-1.5 text-[10px] leading-tight flex flex-col justify-between ${getFrameColorClasses(
+                    className={`flex-1 rounded-xl border px-2.5 py-2 text-[11px] leading-snug flex flex-col justify-between ${getFrameColorClasses(
                       dryLevel
                     )}`}
                   >
@@ -490,17 +490,17 @@ export default function PurchasePlanCalendarView() {
                     </div>
                     {day.dry.totalTons > 0 ? (
                       <>
-                        <div className="text-[11px] font-black">{formatTonsVN(day.dry.totalTons)} tấn</div>
-                        <div className="truncate opacity-90">{formatMoneyVN(day.dry.totalAmountVnd)}</div>
+                        <div className="text-sm font-black">{formatTonsVN(day.dry.totalTons)} tấn</div>
+                        <div className="truncate font-semibold opacity-95">{formatMoneyVN(day.dry.totalAmountVnd)}</div>
                       </>
                     ) : (
-                      <div className="text-[10px] opacity-70">0 tấn</div>
+                      <div className="text-xs opacity-70">0 tấn</div>
                     )}
                   </div>
 
                   {/* Khung 2: Lúa Tươi */}
                   <div
-                    className={`flex-1 rounded-xl border px-2 py-1.5 text-[10px] leading-tight flex flex-col justify-between ${getFrameColorClasses(
+                    className={`flex-1 rounded-xl border px-2.5 py-2 text-[11px] leading-snug flex flex-col justify-between ${getFrameColorClasses(
                       freshLevel
                     )}`}
                   >
@@ -510,11 +510,11 @@ export default function PurchasePlanCalendarView() {
                     </div>
                     {day.fresh.totalTons > 0 ? (
                       <>
-                        <div className="text-[11px] font-black">{formatTonsVN(day.fresh.totalTons)} tấn</div>
-                        <div className="truncate opacity-90">{formatMoneyVN(day.fresh.totalAmountVnd)}</div>
+                        <div className="text-sm font-black">{formatTonsVN(day.fresh.totalTons)} tấn</div>
+                        <div className="truncate font-semibold opacity-95">{formatMoneyVN(day.fresh.totalAmountVnd)}</div>
                       </>
                     ) : (
-                      <div className="text-[10px] opacity-70">0 tấn</div>
+                      <div className="text-xs opacity-70">0 tấn</div>
                     )}
                   </div>
                 </button>
