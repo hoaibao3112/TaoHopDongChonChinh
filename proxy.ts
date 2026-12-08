@@ -88,6 +88,7 @@ export function proxy(request: NextRequest): NextResponse {
       !pathname.startsWith('/bao-cao-luc-xay') &&
       !pathname.startsWith('/bao-cao-hop-dong') &&
       !pathname.startsWith('/bao-cao-tien-do') &&
+      !pathname.startsWith('/ke-hoach-thu-mua') &&
       !pathname.startsWith('/thong-ke-lua') &&
       !pathname.startsWith('/nhap-phieu-can') &&
       !pathname.startsWith('/loc-file-lua') &&
@@ -105,6 +106,7 @@ export function proxy(request: NextRequest): NextResponse {
       !pathname.startsWith('/bao-cao-nhap-ngay') &&
       !pathname.startsWith('/bao-cao-hop-dong') &&
       !pathname.startsWith('/bao-cao-tien-do') &&
+      !pathname.startsWith('/ke-hoach-thu-mua') &&
       !pathname.startsWith('/nhap-phieu-can') &&
       !pathname.startsWith('/loc-file-lua') &&
       !pathname.startsWith('/bang-ke') &&

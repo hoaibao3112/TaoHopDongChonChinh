@@ -162,6 +162,12 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         icon: '📈',
         description: 'So sánh kế hoạch hằng ngày với thực nhận lúa trong & ngoài HĐ theo ngày, tháng, năm',
       },
+      {
+        label: 'Lịch Kế Hoạch Thu Mua',
+        href: '/ke-hoach-thu-mua',
+        icon: '🗓️',
+        description: 'Lịch tháng tách 2 khung Lúa Khô & Lúa Tươi theo file Hợp Đồng (Xanh / Vàng / Đỏ)',
+      },
     ],
   },
   {
