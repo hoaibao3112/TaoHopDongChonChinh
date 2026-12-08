@@ -740,8 +740,60 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
     }
   }
 
+  const isInSelectedPeriod = (iso: string) =>
+    matchesFilter(
+      iso,
+      mode,
+      effectiveDateIso,
+      effectiveFromIso,
+      effectiveToIso,
+      effectiveMonthKey,
+      effectiveYear
+    );
+
+  const carryoverParts: string[] = [];
+  let outgoingMovedKg = 0;
+  let incomingMovedKg = 0;
+  for (const c of carryovers) {
+    if (c.movedKg <= 0) continue;
+    const fromInPeriod = isInSelectedPeriod(c.fromDateIso);
+    const toInPeriod = !c.deductOnly && Boolean(c.toDateIso) && isInSelectedPeriod(c.toDateIso);
+    if (!fromInPeriod && !toInPeriod) continue;
+
+    const supplierLabel = c.supplier.trim() || (c.isOutsideContract ? 'Ngoài HĐ' : 'Không rõ nhóm');
+    if (fromInPeriod) {
+      outgoingMovedKg += c.movedKg;
+      const targetPart =
+        !c.deductOnly && c.toDateIso ? ` sang ngày ${isoToDmy(c.toDateIso)}` : ' (trừ kế hoạch)';
+      carryoverParts.push(`cù lại ${formatTonsVN(c.movedKg)} tấn của ${supplierLabel}${targetPart}`);
+    }
+    if (toInPeriod) {
+      incomingMovedKg += c.movedKg;
+      if (!fromInPeriod) {
+        carryoverParts.push(
+          `nhận cù lại ${formatTonsVN(c.movedKg)} tấn của ${supplierLabel} từ ngày ${isoToDmy(c.fromDateIso)}`
+        );
+      }
+    }
+  }
+
+  let carryoverNote = '';
+  if (carryoverParts.length > 0) {
+    const originalPeriodPlanKg = Math.max(0, totals.planTotalKg + outgoingMovedKg - incomingMovedKg);
+    if (outgoingMovedKg > 0 && incomingMovedKg === 0) {
+      carryoverNote = `* Ghi chú: Kế hoạch nhận hàng gốc ${formatTonsVN(originalPeriodPlanKg)} tấn, còn ${formatTonsVN(totals.planTotalKg)} tấn do ${carryoverParts.join('; ')}.`;
+    } else if (incomingMovedKg > 0 && outgoingMovedKg === 0) {
+      carryoverNote = `* Ghi chú: Kế hoạch nhận hàng gốc ${formatTonsVN(originalPeriodPlanKg)} tấn, tăng lên ${formatTonsVN(totals.planTotalKg)} tấn do ${carryoverParts.join('; ')}.`;
+    } else {
+      carryoverNote = `* Ghi chú: Điều chỉnh cù lại trong kỳ (${formatTonsVN(originalPeriodPlanKg)} tấn → ${formatTonsVN(totals.planTotalKg)} tấn): ${carryoverParts.join('; ')}.`;
+    }
+  }
+
   if (missingPlanDatesDmy.length > 0) {
     shortLines.push(`* Lưu ý: chưa có tab kế hoạch ngày ${missingPlanDatesDmy.join(', ')}.`);
+  }
+  if (carryoverNote) {
+    shortLines.push(carryoverNote);
   }
 
   const detailLines: string[] = [];
@@ -755,6 +807,9 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
     detailLines.push(
       `* Đối chiếu File HĐ dài hạn: Thực nhận ${formatKgVN(totals.contractFileReceivedKg)} kg / KH ${formatKgVN(totals.contractFilePlanKg)} kg (${formatPct(totals.contractFilePct)})`
     );
+  }
+  if (carryoverNote) {
+    detailLines.push(carryoverNote);
   }
   if (pendingVehiclesCount > 0) {
     detailLines.push(`* Ghi chú: hiện còn ${String(pendingVehiclesCount).padStart(2, '0')} phương tiện lúa khô chưa về, chờ thanh toán.`);

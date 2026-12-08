@@ -314,6 +314,26 @@ describe('rice-progress parser and aggregator', () => {
     expect(d1?.planOutsideKg).toBe(30000);
     expect(d2?.planOutsideKg).toBe(70000);
     expect(carryReport.totals.planTotalKg).toBe(450000);
+    expect(carryReport.zaloShortText).toContain('* Ghi chú:');
+    expect(carryReport.zaloShortText).toContain('cù lại 70 tấn');
+    expect(carryReport.zaloShortText).toContain('02/12/2026');
+    expect(carryReport.zaloDetailText).toContain('* Ghi chú:');
+    expect(carryReport.zaloDetailText).toContain('cù lại 70 tấn');
+
+    const carryDayReport = buildProgressReport({
+      planDays: parsed.days,
+      tuoiRows,
+      khoRows,
+      carryovers,
+      mode: 'day',
+      dateIso: '2026-12-01',
+    });
+    expect(carryDayReport.zaloShortText).toContain(
+      `* Ghi chú: Kế hoạch nhận hàng gốc 300 tấn, còn 230 tấn do cù lại 70 tấn của ${dec1Item!.supplier} sang ngày 02/12/2026.`
+    );
+    expect(carryDayReport.zaloDetailText).toContain(
+      `* Ghi chú: Kế hoạch nhận hàng gốc 300 tấn, còn 230 tấn do cù lại 70 tấn của ${dec1Item!.supplier} sang ngày 02/12/2026.`
+    );
 
     const yearReport = buildProgressReport({
       planDays: parsed.days,
