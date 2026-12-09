@@ -31,7 +31,7 @@ export default function BaoCaoHopDongView() {
   const yesterdayIso = useMemo(() => addDaysIso(todayIso, -1), [todayIso]);
   const twoDaysAgoIso = useMemo(() => addDaysIso(todayIso, -2), [todayIso]);
 
-  const [rawText, setRawText] = useState<string>(SAMPLE_CONTRACT_REPORT_TEXT);
+  const [rawText, setRawText] = useState<string>('');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'text' | 'image'>('idle');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -54,28 +54,15 @@ export default function BaoCaoHopDongView() {
     useState<GeneratedContractExcelReport | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved !== null) {
-          setRawText((prev) =>
-            prev === SAMPLE_CONTRACT_REPORT_TEXT ? saved : prev
-          );
-        }
-      } catch {
-        // ignore localStorage errors
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore localStorage errors
+    }
   }, []);
 
   const handleChangeText = (val: string) => {
     setRawText(val);
-    try {
-      localStorage.setItem(STORAGE_KEY, val);
-    } catch {
-      // ignore localStorage errors
-    }
   };
 
   const parsed = useMemo(() => parseContractReportText(rawText), [rawText]);
@@ -587,7 +574,7 @@ export default function BaoCaoHopDongView() {
                 1. Dán Nội Dung Báo Cáo Vào Đây
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Tự động lưu nháp trên máy, hỗ trợ dán trực tiếp từ ghi chú hoặc Excel
+                Không lưu nháp cũ — mỗi lần mở trang nạp file Excel mới hoặc dán nội dung trực tiếp
               </p>
             </div>
 
