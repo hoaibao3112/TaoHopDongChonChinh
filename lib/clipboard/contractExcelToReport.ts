@@ -47,6 +47,15 @@ export interface ContractExcelReportOptions {
   maxSignDate?: string;
 }
 
+export interface ProjectedRowDetail {
+  rowIndex: number;
+  expectedDateDisplay: string;
+  supplier: string;
+  riceLabel: string;
+  planKg: number;
+  sourceCells: string[];
+}
+
 export interface GeneratedContractExcelReport {
   sheetName: string;
   reportText: string;
@@ -55,6 +64,7 @@ export interface GeneratedContractExcelReport {
   totalRows: number;
   affectedChangeDates: string[];
   latestSignDate: string;
+  projectedDetails: ProjectedRowDetail[];
   warnings: string[];
 }
 
@@ -198,22 +208,32 @@ function findColumnIndices(headers: string[]) {
   };
 }
 
-function collectRowNoteText(
+function collectRowNoteInfo(
   row: unknown[],
   cols: ReturnType<typeof findColumnIndices>
-): string {
+): { rawNote: string; projectedSourceCells: string[] } {
   const parts: string[] = [];
+  const projectedSourceCells: string[] = [];
+
+  const pushCell = (colIdx: number) => {
+    const val = String(row[colIdx] ?? '').trim();
+    if (!val) return;
+    parts.push(val);
+    if (isProjectedNoteText(val)) {
+      const colLetter = XLSX.utils.encode_col(colIdx);
+      projectedSourceCells.push(`Cột ${colLetter}: "${val}"`);
+    }
+  };
+
   if (cols.note >= 0) {
-    const val = String(row[cols.note] ?? '').trim();
-    if (val) parts.push(val);
+    pushCell(cols.note);
   }
   const trailingStart = cols.contractStatus >= 0 ? cols.contractStatus + 1 : 23;
   for (let c = trailingStart; c < row.length; c++) {
     if (c === cols.note) continue;
-    const val = String(row[c] ?? '').trim();
-    if (val) parts.push(val);
+    pushCell(c);
   }
-  return parts.join(' | ');
+  return { rawNote: parts.join(' | '), projectedSourceCells };
 }
 
 function diffDaysIso(aIso: string, bIso: string): number {
@@ -354,6 +374,7 @@ export function generateContractReportFromExcelBuffer(
       totalRows: 0,
       affectedChangeDates: [],
       latestSignDate: '',
+      projectedDetails: [],
       warnings: ['Không tìm thấy sheet dữ liệu trong file Excel.'],
     };
   }
@@ -379,6 +400,7 @@ export function generateContractReportFromExcelBuffer(
       totalRows: 0,
       affectedChangeDates: [],
       latestSignDate: '',
+      projectedDetails: [],
       warnings: [`Không tìm thấy dòng tiêu đề chứa "NHÀ CUNG CẤP" trong sheet "${preferredSheet}".`],
     };
   }
@@ -386,6 +408,7 @@ export function generateContractReportFromExcelBuffer(
   const headers = (rows[headerRowIdx] || []).map(normalizeHeader);
   const cols = findColumnIndices(headers);
   const parsedRows: ExcelContractRow[] = [];
+  const projectedDetails: ProjectedRowDetail[] = [];
   let latestSignDate = '';
 
   for (let i = headerRowIdx + 1; i < rows.length; i++) {
@@ -441,7 +464,19 @@ export function generateContractReportFromExcelBuffer(
       cols.paddyCategory >= 0 ? String(row[cols.paddyCategory] ?? '').trim() : '';
     const riceType = cols.riceType >= 0 ? String(row[cols.riceType] ?? '').trim() : '';
     const contractNo = cols.contractNo >= 0 ? String(row[cols.contractNo] ?? '').trim() : '';
-    const rawNote = collectRowNoteText(row, cols);
+    const { rawNote, projectedSourceCells } = collectRowNoteInfo(row, cols);
+    const isProjected = isProjectedNoteText(rawNote);
+
+    if (isProjected) {
+      projectedDetails.push({
+        rowIndex: i + 1,
+        expectedDateDisplay: formatIsoToDmy(expectedDate),
+        supplier,
+        riceLabel: buildRiceLabel(paddyCategory, riceType),
+        planKg,
+        sourceCells: projectedSourceCells,
+      });
+    }
 
     parsedRows.push({
       rowIndex: i + 1,
@@ -457,7 +492,7 @@ export function generateContractReportFromExcelBuffer(
       planKg,
       contractStatus: contractStatus || 'MỚI',
       rawNote,
-      isProjected: isProjectedNoteText(rawNote),
+      isProjected,
       isHomePaddy: isHomePaddyRow(supplier, rawNote),
     });
   }
@@ -532,6 +567,7 @@ export function generateContractReportFromExcelBuffer(
       totalRows: 0,
       affectedChangeDates: [],
       latestSignDate,
+      projectedDetails: [],
       warnings,
     };
   }
@@ -580,6 +616,7 @@ export function generateContractReportFromExcelBuffer(
     totalRows: parsedRows.length,
     affectedChangeDates,
     latestSignDate,
+    projectedDetails,
     warnings,
   };
 }

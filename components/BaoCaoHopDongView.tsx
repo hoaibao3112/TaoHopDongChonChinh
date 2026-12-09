@@ -545,6 +545,36 @@ export default function BaoCaoHopDongView() {
             </span>
           )}
         </div>
+
+        {excelSummary && excelSummary.projectedDetails.length > 0 && (
+          <details className="rounded-2xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-[11px] text-rose-900">
+            <summary className="cursor-pointer font-bold select-none">
+              🔍 Có {excelSummary.projectedDetails.length} dòng Excel đang bị gắn (dự kiến) — bấm để xem chính xác dòng &amp; cột nào
+            </summary>
+            <div className="mt-2 max-h-48 overflow-y-auto space-y-1 border-t border-rose-200/80 pt-2">
+              {excelSummary.projectedDetails.map((d) => (
+                <div
+                  key={`${d.rowIndex}-${d.expectedDateDisplay}`}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]"
+                >
+                  <span className="font-mono font-bold text-rose-800">Dòng {d.rowIndex}</span>
+                  <span className="text-slate-500">·</span>
+                  <span className="font-semibold">{d.expectedDateDisplay}</span>
+                  <span className="text-slate-500">·</span>
+                  <span className="font-bold">{d.supplier}</span>
+                  <span className="text-slate-500">·</span>
+                  <span>
+                    {d.riceLabel} ({formatNumberVi(d.planKg)} kg)
+                  </span>
+                  <span className="text-slate-500">→</span>
+                  <span className="rounded bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-700 border border-rose-200">
+                    {d.sourceCells.join(' | ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </section>
 
       {/* 2 Cột: Nhập liệu & Xem trước có màu */}
