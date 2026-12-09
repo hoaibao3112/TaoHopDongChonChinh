@@ -326,6 +326,8 @@ function tokenizeNoteText(text: string, baseItalic = false): StyledSegment[] {
       segments.push({ text: token, color: 'red', italic: true });
     } else if (/^đã chốt$/i.test(token)) {
       segments.push({ text: token, color: 'green', bold: true, italic: baseItalic });
+    } else if (/(?:^|\s)tấn$/i.test(token)) {
+      segments.push({ text: token, color: 'red', bold: true, italic: baseItalic });
     } else {
       segments.push({ text: token, color: 'dark', bold: true, italic: baseItalic });
     }

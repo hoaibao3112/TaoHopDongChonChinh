@@ -157,6 +157,7 @@ describe('contractExcelToReport', () => {
     expect(res.reportText).toContain('- Lúa khô OM18: 140.000 kg (dự kiến)');
     expect(res.reportText).toContain('2. Kế hoạch nhận lúa CHỦ NHẬT ngày 06/12/2026 là 50.000 kg (dự kiến)');
     expect(res.reportText).toContain('- Nếp tươi: 50.000 kg');
+    expect(res.reportText).toContain('chỉ lúa khô om18 (140 tấn) là lượng dự kiến');
     expect(res.reportText).not.toContain('4625');
     expect(res.reportText).not.toContain('999.000');
     expect(res.reportText).not.toContain('888.000');

@@ -286,6 +286,14 @@ function formatScheduledRunPhrase(
   return `Từ ngày ${startStr} đến ${last.dateDisplay}`;
 }
 
+function formatTonsLabel(kg: number): string {
+  const tons = kg / 1000;
+  return `${new Intl.NumberFormat('vi-VN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(tons)} tấn`;
+}
+
 function buildNotesSection(days: ContractReportDay[]): string[] {
   if (days.length === 0) return [];
 
@@ -300,7 +308,7 @@ function buildNotesSection(days: ContractReportDay[]): string[] {
       const itemSummary =
         projectedItems.length > 0
           ? projectedItems
-              .map((it) => `${it.label.toLowerCase()} (${formatNumberVi(it.kg)} kg)`)
+              .map((it) => `${it.label.toLowerCase()} (${formatTonsLabel(it.kg)})`)
               .join(', ')
           : 'một phần lượng nhận';
       noteLines.push(

@@ -107,4 +107,14 @@ GHI CHÚ:
     expect(parsed.stats.totalKg).toBe(870000);
     expect(parsed.html).toContain('<font color="#db342e"><i>(trong đó 170 tấn lượng đã chốt)</i></font>');
   });
+
+  it('tô đỏ đậm đơn vị tấn trong mục GHI CHÚ (vd: 50 tấn)', () => {
+    const noteWithTons = `GHI CHÚ:
+- Ngày 17/12/2026: chỉ nếp tươi (100 tấn), lúa tươi om18 (70 tấn) là lượng dự kiến (các loại còn lại đã chốt).
+- Ngày 18/12/2026: chỉ nếp tươi (50 tấn) là lượng dự kiến.`;
+    const parsed = parseContractReportText(noteWithTons);
+    expect(parsed.html).toContain('<font color="#db342e"><b><i>100 tấn</i></b></font>');
+    expect(parsed.html).toContain('<font color="#db342e"><b><i>70 tấn</i></b></font>');
+    expect(parsed.html).toContain('<font color="#db342e"><b><i>50 tấn</i></b></font>');
+  });
 });
