@@ -55,6 +55,23 @@ function findPlanCol(headers: string[], patterns: string[], fallback: number): n
 }
 
 /**
+ * Kiểm tra ghi chú có đánh dấu hủy / không nhận hàng hay không
+ * (ví dụ: "KHÔNG NHẬN", "K NHẬN", "KO NHẬN", không phân biệt hoa thường/dấu).
+ */
+function isNotReceivingNote(raw: unknown): boolean {
+  const text = normalizeText(raw);
+  if (!text) return false;
+  const asciiUpper = text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'D')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  return /(?:^|[\s,;:|/-])(KHONG\s*NHAN|K\.?\s*NHAN|KO\.?\s*NHAN)(?:$|[\s,;:|/-])/.test(asciiUpper);
+}
+
+/**
  * Đọc file `KẾ HOẠCH NHẬN HÀNG HẰNG NGÀY.xlsx` theo từng sheet tab ngày `DD.MM.YYYY`.
  * Tự động bỏ qua các sheet nháp/rác (Sheet1, Sheet2, 1...) và tách rõ Trong HĐ vs Ngoài HĐ (`00`).
  */
@@ -99,6 +116,7 @@ export function parseDailyPlanWorkbook(
     const cAmount = findPlanCol(headers, ['THÀNH TIỀN'], 7);
     const cLocation = findPlanCol(headers, ['ĐỊA ĐIỂM'], 8);
     const cNote = findPlanCol(headers, ['GHI CHÚ'], 9);
+    const cVehicleNote = findPlanCol(headers, ['GHI CHÚ PT NHẬN', 'GHI CHÚ PT'], -1);
 
     const items: DailyPlanItem[] = [];
     let lastKcs = '';
@@ -129,6 +147,12 @@ export function parseDailyPlanWorkbook(
       const quantityKg = toNumber(r[cWeight]);
       if (quantityKg <= 0) continue;
 
+      const noteText = normalizeText(r[cNote]);
+      const vehicleNoteText = cVehicleNote !== -1 ? normalizeText(r[cVehicleNote]) : '';
+      if (isNotReceivingNote(noteText) || isNotReceivingNote(vehicleNoteText)) {
+        continue;
+      }
+
       const contractNo = normalizeText(r[cContractNo]).toUpperCase();
       const outside = isOutsideContract(contractNo);
       const variety = normalizeText(r[cVariety]).toUpperCase() || 'CHƯA RÕ';
@@ -152,7 +176,7 @@ export function parseDailyPlanWorkbook(
         unitPrice: toNumber(r[cPrice]),
         amountVnd: toNumber(r[cAmount]),
         location,
-        note: normalizeText(r[cNote]),
+        note: noteText,
       });
     }
 

@@ -369,4 +369,44 @@ describe('rice-progress parser and aggregator', () => {
     expect(dec1?.outsideKg).toBe(320000);
     expect(dec1?.totalKg).toBe(900000);
   });
+
+  it('excludes rows marked KHÔNG NHẬN / K NHẬN in GHI CHÚ or GHI CHÚ PT NHẬN', () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['', 'KẾ HOẠCH NHẬN HÀNG THỨ 3 NGÀY 08 THÁNG 12 NĂM 2026'],
+      [
+        'STT',
+        'KCS',
+        'NHÀ CUNG CẤP',
+        'SỐ HĐ',
+        'LOẠI LÚA',
+        'SỐ LƯỢNG (KG)',
+        'GIÁ HẾT PHÍ',
+        'THÀNH TIỀN',
+        'ĐỊA ĐIỂM',
+        'GHI CHÚ',
+        'PHƯƠNG TIỆN NHẬN HÀNG',
+        'GHI CHÚ PT NHẬN',
+      ],
+      [1, 'THỨC', 'LOAN KIÊN GIANG', '01', 'OM18 KHÔ', 180000, 8700, 1566000000, 'AN GIANG', '', '1. NGUYỄN NGUYÊN 15', ''],
+      [3, 'ĐẠT', 'THÈM VĨNH ĐẠI', '01', 'OM18 TƯƠI', 140000, 7500, 1050000000, 'TÂY NINH', '', '1. NGUYỄN NGUYÊN 18', 'KHÔNG NHẬN'],
+      [4, 'NHƠN', 'LIÊN CAI LẬY', '01', 'OM18 KHÔ', 200000, 8620, 1724000000, 'ĐỒNG THÁP', '', '1. CÙ NGUYÊN NGUYÊN 08', ''],
+      [5, 'MINH', 'VŨ TẤN HỒNG', '00', 'ĐT8 TƯƠI', 35000, 7600, 266000000, 'CÔNG TY', 'NHẬN LÚA XE', '', ''],
+      [6, 'MINH', 'LÁI BỊ HỦY', '00', 'ĐT8 TƯƠI', 50000, 7600, 380000000, 'CÔNG TY', 'k nhận', '', ''],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, '08.12.2026');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    const parsed = parseDailyPlanWorkbook(buf);
+    const dec8 = parsed.days.find((d) => d.dateIso === '2026-12-08');
+    expect(dec8).toBeDefined();
+    expect(dec8?.items.map((it) => it.supplier)).toEqual([
+      'LOAN KIÊN GIANG',
+      'LIÊN CAI LẬY',
+      'VŨ TẤN HỒNG',
+    ]);
+    expect(dec8?.contractKg).toBe(380000);
+    expect(dec8?.outsideKg).toBe(35000);
+    expect(dec8?.totalKg).toBe(415000);
+  });
 });
