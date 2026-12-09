@@ -459,6 +459,11 @@ export function generateContractReportFromExcelBuffer(
     const remainingKg =
       cols.remainingKg >= 0 ? remainingKgRaw : Math.max(0, quantityKg - actualReceivedKg);
 
+    // Bỏ phần lẻ còn lại (< 50% HĐ) của các dòng đã nhận thực tế (vd nhận 140T/150T thì bỏ 10T lẻ)
+    if (actualReceivedKg > 0 && quantityKg > 0 && remainingKg < quantityKg * 0.5) {
+      continue;
+    }
+
     const planKg =
       actualReceivedKg > 0 && cols.remainingKg >= 0
         ? remainingKg

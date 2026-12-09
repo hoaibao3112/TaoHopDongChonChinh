@@ -5,6 +5,8 @@ import {
   buildPurchasePlanMonth,
   DEFAULT_RICE_THRESHOLDS,
   getAvailableContractMonths,
+  getEffectivePlanAmountVnd,
+  getEffectivePlanKg,
   getThresholdColorLevel,
   parseContractRowsForCalendar,
   PlanColorLevel,
@@ -67,7 +69,7 @@ export default function PurchasePlanCalendarView() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [selectedMonth, setSelectedMonth] = useState<string>('');
-  const [onlyActiveContracts, setOnlyActiveContracts] = useState<boolean>(false);
+  const [onlyActiveContracts, setOnlyActiveContracts] = useState<boolean>(true);
   const [thresholds, setThresholds] = useState<RiceThresholds>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -762,15 +764,13 @@ export default function PurchasePlanCalendarView() {
                               <td className="px-3 py-2 font-mono">{r.contractNo}</td>
                               <td className="px-3 py-2">{r.variety}</td>
                               <td className="px-3 py-2 text-right font-mono font-bold">
-                                {formatTonsVN(r.contractKg / 1000)} T
+                                {formatTonsVN(getEffectivePlanKg(r) / 1000)} T
                               </td>
                               <td className="px-3 py-2 text-right font-mono">
                                 {r.unitPrice.toLocaleString('vi-VN')}
                               </td>
                               <td className="px-3 py-2 text-right font-mono font-semibold">
-                                {formatMoneyVN(
-                                  r.contractAmount > 0 ? r.contractAmount : r.contractKg * r.unitPrice
-                                )}
+                                {formatMoneyVN(getEffectivePlanAmountVnd(r))}
                               </td>
                               <td className="px-3 py-2">
                                 <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">

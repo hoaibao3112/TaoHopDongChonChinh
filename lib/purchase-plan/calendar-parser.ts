@@ -78,10 +78,29 @@ export function parseContractRowsForCalendar(buffer: ArrayBuffer | Uint8Array | 
   return parseContractWorkbook(arr);
 }
 
+export function getEffectivePlanKg(r: ParsedContractRow): number {
+  if (r.receivedKg > 0) {
+    // Bỏ phần lẻ còn lại (< 50% HĐ) của các dòng đã nhận thực tế (vd nhận 140T/150T thì bỏ 10T lẻ)
+    if (r.contractKg > 0 && r.remainingKg < r.contractKg * 0.5) {
+      return 0;
+    }
+    return Math.max(0, r.remainingKg);
+  }
+  return r.contractKg > 0 ? r.contractKg : Math.max(0, r.remainingKg);
+}
+
+export function getEffectivePlanAmountVnd(r: ParsedContractRow): number {
+  const kg = getEffectivePlanKg(r);
+  if (r.receivedKg > 0) {
+    return r.unitPrice > 0 ? kg * r.unitPrice : r.contractAmount;
+  }
+  return r.contractAmount > 0 ? r.contractAmount : kg * r.unitPrice;
+}
+
 export function buildPurchasePlanMonth(
   allRows: ParsedContractRow[],
   monthKey: string,
-  onlyActiveContracts = false
+  onlyActiveContracts = true
 ): PurchasePlanMonthSummary {
   const [mmStr, yyyyStr] = monthKey.split('/');
   const mm = Number(mmStr);
@@ -90,7 +109,7 @@ export function buildPurchasePlanMonth(
 
   const filtered = allRows.filter((r) => {
     if (r.expectedMonthKey !== monthKey) return false;
-    if (r.contractKg <= 0) return false;
+    if (getEffectivePlanKg(r) <= 0) return false;
     if (onlyActiveContracts) {
       const st = r.status.trim().toUpperCase();
       return st === 'MỚI' || st === 'ĐANG NHẬN' || st === '';
@@ -111,11 +130,8 @@ export function buildPurchasePlanMonth(
     const uniqueContracts = new Set(
       rows.map((r) => `${r.supplier.toUpperCase()}|${r.contractNo.toUpperCase()}`)
     );
-    const totalKg = rows.reduce((s, r) => s + r.contractKg, 0);
-    const totalAmountVnd = rows.reduce(
-      (s, r) => s + (r.contractAmount > 0 ? r.contractAmount : r.contractKg * r.unitPrice),
-      0
-    );
+    const totalKg = rows.reduce((s, r) => s + getEffectivePlanKg(r), 0);
+    const totalAmountVnd = rows.reduce((s, r) => s + getEffectivePlanAmountVnd(r), 0);
     return {
       contractsCount: uniqueContracts.size,
       totalKg,
