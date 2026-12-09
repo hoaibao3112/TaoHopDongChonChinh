@@ -2,13 +2,17 @@ import * as XLSX from 'xlsx';
 
 export interface ExcelContractRow {
   rowIndex: number;
+  kcs: string;
   signDate: string; // YYYY-MM-DD
   contractNo: string;
+  priceType: string; // e.g. CỐ ĐỊNH, CHIA ĐÔI+/-300
   supplier: string;
   paddyCategory: string; // e.g. LÚA TƯƠI, LÚA KHÔ, NẾP TƯƠI
   riceType: string; // e.g. OM18, 4625, ST24
   expectedDate: string; // YYYY-MM-DD
   quantityKg: number;
+  unitPrice: number;
+  amountVnd: number;
   actualReceivedKg: number;
   remainingKg: number;
   planKg: number;
@@ -60,6 +64,7 @@ export interface GeneratedContractExcelReport {
   sheetName: string;
   reportText: string;
   days: ContractReportDay[];
+  filteredRows: ExcelContractRow[];
   totalKg: number;
   totalRows: number;
   affectedChangeDates: string[];
@@ -194,13 +199,17 @@ function findColumnIndices(headers: string[]) {
     headers.findIndex((h) => patterns.some((p) => p.test(h)));
 
   return {
+    kcs: findIdx([/^KCS/]),
     signDate: findIdx([/^NGÀY KÝ/]),
     contractNo: findIdx([/^SỐ HĐ/]),
+    priceType: findIdx([/LOẠI HỢP ĐỒNG \(GIÁ\)/, /LOẠI HỢP ĐỒNG$/]),
     supplier: findIdx([/^NHÀ CUNG CẤP/, /^KHÁCH HÀNG/]),
     paddyCategory: findIdx([/LOẠI HỢP ĐỒNG \(LÚA\)/]),
     riceType: findIdx([/^LOẠI LÚA/]),
     expectedDate: findIdx([/NGÀY NHẬN HÀNG DỰ KIẾN/, /NGÀY NHẬN/, /NGÀY THU HOẠCH/]),
     quantityKg: findIdx([/SỐ LƯỢNG HĐ/, /^SỐ LƯỢNG \(KG\)/, /^SỐ LƯỢNG/]),
+    unitPrice: findIdx([/^ĐƠN GIÁ/, /^GIÁ/]),
+    amountVnd: findIdx([/^THÀNH TIỀN/]),
     actualReceivedKg: findIdx([/SỐ LƯỢNG THỰC TẾ NHẬN/]),
     remainingKg: findIdx([/SỐ LƯỢNG CÒN LẠI/]),
     contractStatus: findIdx([/TRẠNG THÁI HĐ/, /TRẠNG THÁI/]),
@@ -378,6 +387,7 @@ export function generateContractReportFromExcelBuffer(
       sheetName: '',
       reportText: '',
       days: [],
+      filteredRows: [],
       totalKg: 0,
       totalRows: 0,
       affectedChangeDates: [],
@@ -404,6 +414,7 @@ export function generateContractReportFromExcelBuffer(
       sheetName: preferredSheet,
       reportText: '',
       days: [],
+      filteredRows: [],
       totalKg: 0,
       totalRows: 0,
       affectedChangeDates: [],
@@ -473,6 +484,14 @@ export function generateContractReportFromExcelBuffer(
 
     if (planKg <= 0) continue;
 
+    const kcs = cols.kcs >= 0 ? String(row[cols.kcs] ?? '').trim() : '';
+    const priceType = cols.priceType >= 0 ? String(row[cols.priceType] ?? '').trim() : '';
+    const unitPrice = cols.unitPrice >= 0 ? parseNumber(row[cols.unitPrice]) : 0;
+    const rawAmountVnd = cols.amountVnd >= 0 ? parseNumber(row[cols.amountVnd]) : 0;
+    const amountVnd =
+      actualReceivedKg > 0
+        ? (unitPrice > 0 ? Math.round(planKg * unitPrice) : rawAmountVnd)
+        : (rawAmountVnd > 0 ? rawAmountVnd : Math.round(planKg * unitPrice));
     const paddyCategory =
       cols.paddyCategory >= 0 ? String(row[cols.paddyCategory] ?? '').trim() : '';
     const riceType = cols.riceType >= 0 ? String(row[cols.riceType] ?? '').trim() : '';
@@ -493,13 +512,17 @@ export function generateContractReportFromExcelBuffer(
 
     parsedRows.push({
       rowIndex: i + 1,
+      kcs,
       signDate,
       contractNo,
+      priceType,
       supplier,
       paddyCategory,
       riceType,
       expectedDate,
       quantityKg,
+      unitPrice,
+      amountVnd,
       actualReceivedKg,
       remainingKg,
       planKg,
@@ -576,6 +599,7 @@ export function generateContractReportFromExcelBuffer(
       sheetName: preferredSheet,
       reportText: '',
       days: [],
+      filteredRows: [],
       totalKg: 0,
       totalRows: 0,
       affectedChangeDates: [],
@@ -621,10 +645,20 @@ export function generateContractReportFromExcelBuffer(
 
   const totalKg = days.reduce((sum, d) => sum + d.totalKg, 0);
 
+  const filteredRows = [...parsedRows].sort((a, b) => {
+    if (a.expectedDate !== b.expectedDate) {
+      return a.expectedDate.localeCompare(b.expectedDate);
+    }
+    const supCmp = a.supplier.localeCompare(b.supplier, 'vi');
+    if (supCmp !== 0) return supCmp;
+    return a.rowIndex - b.rowIndex;
+  });
+
   return {
     sheetName: preferredSheet,
     reportText: outputLines.join('\n').trim(),
     days,
+    filteredRows,
     totalKg,
     totalRows: parsedRows.length,
     affectedChangeDates,
