@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import {
   findColumn,
   findHeaderRowIndex,
@@ -8,7 +7,13 @@ import {
   toTrimmedString,
   formatDmy,
 } from './vn-text';
-import { RecoveryReportInputBuffers, RecoveryReportResult, RecoveryRow, RecoverySummary } from './types';
+import {
+  RecoveryReportInputSheets,
+  RecoveryReportResult,
+  RecoveryRow,
+  RecoverySummary,
+  SheetAoaMap,
+} from './types';
 
 type AOA = unknown[][];
 
@@ -30,30 +35,25 @@ interface XaySheetRawRow {
   chenhLech: number | null;
   canDauVao: number | null;
   tongLuaKho: number | null;
-  ngayXayKey: string | null;
 }
 
-function sheetToAoa(wb: XLSX.WorkBook, sheetName: string): AOA {
-  const ws = wb.Sheets[sheetName];
-  if (!ws) return [];
-  return XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: null }) as AOA;
-}
-
-function readWorkbook(buf: Buffer): XLSX.WorkBook {
-  return XLSX.read(buf, { type: 'buffer', cellDates: true });
+function findSheetName(sheets: SheetAoaMap, wantName: string): string | undefined {
+  const want = normalizeHeader(wantName);
+  return Object.keys(sheets).find((n) => normalizeHeader(n) === want);
 }
 
 /**
- * Tìm sheet "nguồn gốc" (Lúa Khô / Lúa Tươi) phù hợp nhất trong workbook:
- * ưu tiên theo tên sheet khớp nameTokens, nếu không thì quét toàn bộ sheet
+ * Tìm sheet "nguồn gốc" (Lúa Khô / Lúa Tươi) phù hợp nhất:
+ * ưu tiên sheet có tên khớp nameTokens, nếu không thì quét toàn bộ sheet
  * để tìm dòng có đủ cột "MÃ LÔ" + "NGÀY".
  */
-function findBestMasterSheetRows(buf: Buffer, nameTokens: string[]): AOA | null {
-  const wb = readWorkbook(buf);
-  const byName = wb.SheetNames.find((n) => nameTokens.every((t) => normalizeHeader(n).includes(t)));
-  const ordered = byName ? [byName, ...wb.SheetNames.filter((n) => n !== byName)] : wb.SheetNames;
+function findBestMasterSheetRows(sheets: SheetAoaMap | null | undefined, nameTokens: string[]): AOA | null {
+  if (!sheets) return null;
+  const names = Object.keys(sheets);
+  const byName = names.find((n) => nameTokens.every((t) => normalizeHeader(n).includes(t)));
+  const ordered = byName ? [byName, ...names.filter((n) => n !== byName)] : names;
   for (const name of ordered) {
-    const rows = sheetToAoa(wb, name);
+    const rows = sheets[name] ?? [];
     const headerIdx = findHeaderRowIndex(rows, [['MA', 'LO'], ['NGAY']], 10);
     if (headerIdx !== -1 && rows.length - headerIdx > 1) {
       return rows.slice(headerIdx);
@@ -61,11 +61,10 @@ function findBestMasterSheetRows(buf: Buffer, nameTokens: string[]): AOA | null 
   }
   return null;
 }
-
 /**
- * Dựng bảng tra cứu Mã Lô -> { KSC (nhân viên thu mua), Địa điểm cân }
- * từ file Lúa Khô (ưu tiên) và file Lúa Tươi (chỉ bổ sung các mã lô chưa có,
- * vì một số lô "ĐT8 Lần" / "Cơ Sở I" chỉ được ghi nhận bên file Lúa Tươi).
+ * Dựng bảng tra cứu Mã Lô -> { KSC, Nhà cung cấp, Địa điểm cân }
+ * từ file Lúa Khô (ưu tiên) và file Lúa Tươi (chỉ bổ sung các mã chưa có).
+ * Nhà cung cấp: file khô dùng cột "NHÀ CUNG CẤP"; file tươi dùng cột "KHÁCH HÀNG".
  */
 function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, LotInfo> {
   const map = new Map<string, LotInfo>();
@@ -88,10 +87,11 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, 
       if (typeof lotRaw !== 'string' || !lotRaw.trim()) continue;
       const lot = lotRaw.trim().toUpperCase();
       if (map.has(lot)) continue; // giữ nguồn xuất hiện trước (ưu tiên Lúa Khô)
+      const ncc =
+        colNcc !== -1 ? row[colNcc] : colKhachHang !== -1 ? row[colKhachHang] : '';
       map.set(lot, {
         ksc: colKsc !== -1 ? toTrimmedString(row[colKsc]) : '',
-        nhaCungCap:
-          colNcc !== -1 ? toTrimmedString(row[colNcc]) : colKhachHang !== -1 ? toTrimmedString(row[colKhachHang]) : '',
+        nhaCungCap: toTrimmedString(ncc),
         diaDiemCan: colDiaDiem !== -1 ? toTrimmedString(row[colDiaDiem]) : '',
       });
     }
@@ -121,7 +121,6 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
     chenhLech: findColumn(header, ['CHENH', 'LECH']),
     canDauVao: findColumn(header, ['CAN', 'DAU', 'VAO']),
     tongLuaKho: findColumn(header, ['TONG', 'LUA', 'KHO']),
-    ngayXay: findColumn(header, ['NGAY', 'XAY']),
   };
 
   const out: XaySheetRawRow[] = [];
@@ -129,7 +128,7 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
     const row = rows[r];
     if (!row) continue;
     const maLoRaw = col.maLo !== -1 ? row[col.maLo] : null;
-    if (typeof maLoRaw !== 'string' || !maLoRaw.trim()) continue; // bỏ dòng tổng/dòng trống
+    if (typeof maLoRaw !== 'string' || !maLoRaw.trim()) continue; // bỏ dòng tổng / dòng trống
 
     out.push({
       ngayThang: col.ngayThang !== -1 ? toDateKey(row[col.ngayThang]) : null,
@@ -143,58 +142,51 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
       chenhLech: col.chenhLech !== -1 ? toNumberOrNull(row[col.chenhLech]) : null,
       canDauVao: col.canDauVao !== -1 ? toNumberOrNull(row[col.canDauVao]) : null,
       tongLuaKho: col.tongLuaKho !== -1 ? toNumberOrNull(row[col.tongLuaKho]) : null,
-      ngayXayKey: col.ngayXay !== -1 ? toDateKey(row[col.ngayXay]) : null,
     });
   }
   return out;
 }
-
 /**
- * Lọc & ghép dữ liệu "Thu Hồi Lúa Khô" theo ngày xay (mặc định là ngày hôm qua,
- * do màn hình truyền `targetDateKey` sang).
+ * Lọc & ghép dữ liệu "Thu Hồi Lúa Khô" theo ngày xay (targetDateKey, mặc định là ngày hôm qua).
  *
  * Nguồn dữ liệu:
- *  - File "Xay Lúa 1,2": sheet 'LỨC 1' + 'LỨC 2' -> dữ liệu xay tại nhà máy Công ty.
- *  - File "Xay Nông Sản Xanh": sheet 'LỨC NSX' -> dữ liệu xay tại NSX TM.
- *  - File Lúa Khô / Lúa Tươi: chỉ dùng để tra KSC (Nhân viên thu mua) và Địa điểm cân theo Mã Lô,
- *    vì 2 cột này không có sẵn trong file xay.
+ *  - File "Xay Lúa 1,2": sheet 'LỨC 1' + 'LỨC 2' -> xay tại nhà máy Công ty.
+ *  - File "Xay Nông Sản Xanh": sheet 'LỨC NSX' -> xay tại NSX TM.
+ *  - File Lúa Khô / Lúa Tươi: chỉ dùng để tra KSC, Nhà cung cấp và Địa điểm cân theo Mã Lô.
  *
- * Thứ tự dòng kết quả giữ đúng thứ tự xuất hiện trong sheet gốc (LỨC 1 -> LỨC 2 -> LỨC NSX)
- * để khớp với cách sắp xếp trong bảng báo cáo thủ công hiện có.
+ * Lọc theo cột "Ngày Tháng" của file xay (không có cột "Ngày Xay" riêng).
+ * Thứ tự dòng giữ đúng thứ tự xuất hiện trong sheet gốc (LỨC 1 -> LỨC 2 -> LỨC NSX).
  */
-export function buildRecoveryReport(input: RecoveryReportInputBuffers): RecoveryReportResult {
+export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryReportResult {
   const missingFiles: string[] = [];
-  if (!input.xayLucBuf && !input.xayNsxBuf) {
+  if (!input.xayLucSheets && !input.xayNsxSheets) {
     missingFiles.push('Thiếu cả 2 file Xay (Lức 1,2 và NSX Xanh) nên không có dữ liệu để lọc.');
   }
-  if (!input.khoBuf) missingFiles.push('Thiếu file Lúa Khô (dùng để tra KSC / địa điểm cân).');
-  if (!input.tuoiBuf) missingFiles.push('Thiếu file Lúa Tươi (dùng để tra KSC / địa điểm cân cho các lô ĐT8 Lần / Cơ Sở I...).');
+  if (!input.khoSheets) missingFiles.push('Thiếu file Lúa Khô (dùng để tra KSC / địa điểm cân).');
+  if (!input.tuoiSheets) {
+    missingFiles.push('Thiếu file Lúa Tươi (dùng để tra KSC / địa điểm cân cho các lô ĐT8 Lần / Cơ Sở I...).');
+  }
 
-  const khoRows = input.khoBuf ? findBestMasterSheetRows(input.khoBuf, ['LUA', 'KHO']) : null;
-  const tuoiRows = input.tuoiBuf ? findBestMasterSheetRows(input.tuoiBuf, ['LUA', 'TUOI']) : null;
+  const khoRows = findBestMasterSheetRows(input.khoSheets, ['LUA', 'KHO']);
+  const tuoiRows = findBestMasterSheetRows(input.tuoiSheets, ['LUA', 'TUOI']);
   const lotLookup = buildLotLookup(khoRows, tuoiRows);
 
-  const xayLucWb = input.xayLucBuf ? readWorkbook(input.xayLucBuf) : null;
-  const xayNsxWb = input.xayNsxBuf ? readWorkbook(input.xayNsxBuf) : null;
-
-  const sheetPlan: { wb: XLSX.WorkBook | null; wantName: string; label: RecoveryRow['sheetSource'] }[] = [
-    { wb: xayLucWb, wantName: 'LỨC 1', label: 'LỨC 1' },
-    { wb: xayLucWb, wantName: 'LỨC 2', label: 'LỨC 2' },
-    { wb: xayNsxWb, wantName: 'LỨC NSX', label: 'LỨC NSX' },
+  const sheetPlan: { sheets: SheetAoaMap | null | undefined; wantName: string; label: RecoveryRow['sheetSource'] }[] = [
+    { sheets: input.xayLucSheets, wantName: 'LỨC 1', label: 'LỨC 1' },
+    { sheets: input.xayLucSheets, wantName: 'LỨC 2', label: 'LỨC 2' },
+    { sheets: input.xayNsxSheets, wantName: 'LỨC NSX', label: 'LỨC NSX' },
   ];
 
   const rows: RecoveryRow[] = [];
   const notFoundLots = new Set<string>();
 
   for (const plan of sheetPlan) {
-    if (!plan.wb) continue;
-    const actualName = plan.wb.SheetNames.find((n) => normalizeHeader(n) === normalizeHeader(plan.wantName));
+    if (!plan.sheets) continue;
+    const actualName = findSheetName(plan.sheets, plan.wantName);
     if (!actualName) continue;
-    const raw = sheetToAoa(plan.wb, actualName);
-    const extracted = extractXaySheetRows(raw);
+    const extracted = extractXaySheetRows(plan.sheets[actualName] ?? []);
 
     for (const e of extracted) {
-      // Cột 'Ngày Tháng' trong file Xay chính là ngày xay (không có cột 'Ngày Xay' riêng).
       if (!e.ngayThang || e.ngayThang !== input.targetDateKey) continue;
 
       const firstLot = e.maLo.split(/\r?\n/)[0]?.trim().toUpperCase() ?? '';
@@ -221,8 +213,8 @@ export function buildRecoveryReport(input: RecoveryReportInputBuffers): Recovery
   }
 
   // Dòng tổng hợp đầu trang: trung bình CÓ TRỌNG SỐ theo đúng cách nhà máy đang tính
-  // (Tỷ Lệ Thu Hồi Lúa Khô trọng số theo Tổng Lúa Khô; TL Thu Hồi Đầu Vào trọng số theo Cân Đầu Vào),
-  // và Chênh Lệch tổng là tổng cộng số học (có thể âm).
+  // (Tỷ lệ thu hồi lúa khô trọng số theo Tổng Lúa Khô; TL thu hồi đầu vào trọng số theo Cân Đầu Vào),
+  // còn Chênh lệch tổng là tổng cộng số học (có thể âm).
   let sumTongLuaKho = 0;
   let sumTyle1Weighted = 0;
   let sumCanDauVao = 0;

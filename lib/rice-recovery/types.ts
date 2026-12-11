@@ -1,3 +1,5 @@
+// Kiểu dữ liệu cho báo cáo thu hồi lúa tươi/khô.
+
 export interface RecoveryRow {
   ksc: string;
   ngayThang: string | null; // 'yyyy-mm-dd'
@@ -11,7 +13,7 @@ export interface RecoveryRow {
   chenhLech: number | null;
   diaDiemCan: string;
   sheetSource: 'LỨC 1' | 'LỨC 2' | 'LỨC NSX';
-  // Chỉ dùng nội bộ để tính trung bình trọng số ở dòng tổng hợp đầu trang, không xuất ra bảng.
+  // Chỉ dùng nội bộ để tính trung bình trọng số ở dòng tổng hợp, không xuất ra bảng.
   tongLuaKhoForWeight: number | null;
   canDauVaoForWeight: number | null;
 }
@@ -32,10 +34,13 @@ export interface RecoveryReportResult {
   summary: RecoverySummary;
 }
 
-export interface RecoveryReportInputBuffers {
-  khoBuf?: Buffer | null;
-  tuoiBuf?: Buffer | null;
-  xayLucBuf?: Buffer | null;
-  xayNsxBuf?: Buffer | null;
+/** Tên sheet -> mảng 2 chiều (AOA) các ô giá trị. Ngày đã được chuyển thành 'yyyy-mm-dd'. */
+export type SheetAoaMap = Record<string, unknown[][]>;
+
+export interface RecoveryReportInputSheets {
+  khoSheets?: SheetAoaMap | null;
+  tuoiSheets?: SheetAoaMap | null;
+  xayLucSheets?: SheetAoaMap | null;
+  xayNsxSheets?: SheetAoaMap | null;
   targetDateKey: string;
 }

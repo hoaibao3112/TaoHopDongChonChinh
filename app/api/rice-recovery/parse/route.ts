@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthRoles, UserRole } from '@/lib/auth';
 import { buildRecoveryReport } from '@/lib/rice-recovery/engine';
 import { buildRecoveryReportWorkbookBuffer } from '@/lib/rice-recovery/export-excel';
+import type { SheetAoaMap } from '@/lib/rice-recovery/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,36 +19,28 @@ const ALLOWED_ROLES: readonly UserRole[] = [
 ];
 
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25MB / file
-const FILE_FIELDS = ['khoFile', 'tuoiFile', 'xayLucFile', 'xayNsxFile'] as const;
-
-async function fileFieldToBuffer(value: FormDataEntryValue | null): Promise<Buffer | null> {
-  if (!value || typeof value === 'string') return null;
-  const arrayBuffer = await value.arrayBuffer();
-  return Buffer.from(arrayBuffer);
-}
 
 /**
- * Nhận 4 file Excel (Lúa Khô, Lúa Tươi, Xay Lúa 1&2, Xay Nông Sản Xanh) dạng multipart/form-data
- * cùng ngày cần lọc (mặc định client truyền ngày hôm qua), trả về:
- *   - format=json (mặc định): bảng dữ liệu đã lọc + dòng tổng hợp, để hiển thị xem trước.
+ * Nhận dữ liệu JSON đã rút gọn từ trình duyệt (các sheet cần thiết, ngày đã ở dạng yyyy-mm-dd):
+ *   { targetDate, format, khoSheets?, tuoiSheets?, xayLucSheets?, xayNsxSheets? }
+ * Trả về:
+ *   - format=json (mặc định): bảng đã lọc + dòng tổng hợp, để hiển thị xem trước.
  *   - format=xlsx: file Excel đã định dạng màu sắc sẵn sàng tải về.
  */
 export async function POST(req: NextRequest) {
   const auth = requireAuthRoles(req, ALLOWED_ROLES, { checkCsrf: true });
   if (!auth.ok) return auth.response;
 
-  let form: FormData;
+  let body: Record<string, unknown>;
   try {
-    form = await req.formData();
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not object');
+    body = parsed as Record<string, unknown>;
   } catch {
-    return NextResponse.json(
-      { error: 'Không đọc được dữ liệu tải lên (form-data không hợp lệ)' },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: 'Dữ liệu gửi lên không hợp lệ (cần JSON).' }, { status: 400 });
   }
 
-  const targetDateKey = String(form.get('targetDate') || '').trim();
+  const targetDateKey = typeof body.targetDate === 'string' ? body.targetDate.trim() : '';
   if (!DATE_KEY_RE.test(targetDateKey)) {
     return NextResponse.json(
       { error: 'Ngày cần lọc (targetDate) không hợp lệ, yêu cầu định dạng yyyy-mm-dd' },
@@ -55,37 +48,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const format = String(form.get('format') || 'json').trim();
-  if (format !== 'json' && format !== 'xlsx') {
+  const format = body.format === 'xlsx' ? 'xlsx' : body.format === 'json' || body.format === undefined ? 'json' : null;
+  if (format === null) {
     return NextResponse.json({ error: 'Tham số format phải là "json" hoặc "xlsx"' }, { status: 400 });
   }
 
-  for (const field of FILE_FIELDS) {
-    const f = form.get(field);
-    if (f && typeof f !== 'string' && f.size > MAX_FILE_SIZE) {
-      return NextResponse.json({ error: `File "${field}" vượt quá dung lượng cho phép (25MB)` }, { status: 413 });
-    }
+  const khoSheets = asSheetMap(body.khoSheets);
+  const tuoiSheets = asSheetMap(body.tuoiSheets);
+  const xayLucSheets = asSheetMap(body.xayLucSheets);
+  const xayNsxSheets = asSheetMap(body.xayNsxSheets);
+
+  if (!xayLucSheets && !xayNsxSheets) {
+    return NextResponse.json(
+      {
+        error:
+          'Cần tải lên ít nhất 1 trong 2 file Xay ("1_FILE_XAY_LUC_1_2" hoặc "1_XAY_NONG_SAN_XANH") để có dữ liệu lọc.',
+      },
+      { status: 400 }
+    );
   }
 
   try {
-    const [khoBuf, tuoiBuf, xayLucBuf, xayNsxBuf] = await Promise.all([
-      fileFieldToBuffer(form.get('khoFile')),
-      fileFieldToBuffer(form.get('tuoiFile')),
-      fileFieldToBuffer(form.get('xayLucFile')),
-      fileFieldToBuffer(form.get('xayNsxFile')),
-    ]);
-
-    if (!xayLucBuf && !xayNsxBuf) {
-      return NextResponse.json(
-        {
-          error:
-            'Cần tải lên ít nhất 1 trong 2 file Xay ("1_FILE_XAY_LUC_1_2" hoặc "1_XAY_NONG_SAN_XANH") để có dữ liệu lọc.',
-        },
-        { status: 400 }
-      );
-    }
-
-    const result = buildRecoveryReport({ khoBuf, tuoiBuf, xayLucBuf, xayNsxBuf, targetDateKey });
+    const result = buildRecoveryReport({ khoSheets, tuoiSheets, xayLucSheets, xayNsxSheets, targetDateKey });
 
     if (format === 'xlsx') {
       const buf = buildRecoveryReportWorkbookBuffer(result);
@@ -107,4 +91,15 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+/** Kiểm tra payload có đúng dạng { tênSheet: mảng 2 chiều } không; nếu không thì coi như không có file. */
+function asSheetMap(value: unknown): SheetAoaMap | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) return null;
+  for (const [, rows] of entries) {
+    if (!Array.isArray(rows)) return null;
+  }
+  return value as SheetAoaMap;
 }

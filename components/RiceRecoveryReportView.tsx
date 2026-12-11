@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
+import { extractNeededSheets } from '../lib/rice-recovery/slim-upload';
 
 interface RecoveryRow {
   ksc: string;
@@ -83,15 +84,19 @@ export default function RiceRecoveryReportView() {
     [files]
   );
 
-  function buildFormData(format: 'json' | 'xlsx'): FormData {
-    const fd = new FormData();
-    fd.set('targetDate', targetDate);
-    fd.set('format', format);
-    for (const { key } of FILE_FIELDS) {
-      const f = files[key];
-      if (f) fd.set(key, f);
+  async function buildPayload(format: 'json' | 'xlsx') {
+    const payload: Record<string, unknown> = { targetDate, format };
+    const fieldMap: [FileKey, string][] = [
+      ['khoFile', 'khoSheets'],
+      ['tuoiFile', 'tuoiSheets'],
+      ['xayLucFile', 'xayLucSheets'],
+      ['xayNsxFile', 'xayNsxSheets'],
+    ];
+    for (const [fileKey, field] of fieldMap) {
+      const f = files[fileKey];
+      if (f) payload[field] = await extractNeededSheets(f);
     }
-    return fd;
+    return payload;
   }
 
   async function handleFilter() {
@@ -105,7 +110,8 @@ export default function RiceRecoveryReportView() {
     try {
       const res = await fetch('/api/rice-recovery/parse', {
         method: 'POST',
-        body: buildFormData('json'),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(await buildPayload('json')),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -130,7 +136,8 @@ export default function RiceRecoveryReportView() {
     try {
       const res = await fetch('/api/rice-recovery/parse', {
         method: 'POST',
-        body: buildFormData('xlsx'),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(await buildPayload('xlsx')),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
