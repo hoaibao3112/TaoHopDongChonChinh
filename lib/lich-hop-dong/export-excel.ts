@@ -120,7 +120,7 @@ export async function buildLichHopDongExcelBuffer(params: {
         name: FONT_NAME,
         size: 11,
         bold: c === 1 || c === 2 || c === 3 || isQty || isNote,
-        color: { argb: isQty || isNote ? COLOR_RED : 'FF000000' },
+        color: { argb: isNote ? COLOR_GREEN : isQty ? COLOR_RED : 'FF000000' },
       };
       const isNumeric = c === 6 || c === 7 || c === 8;
       cell.alignment = {
