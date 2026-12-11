@@ -495,14 +495,21 @@ export default function LichHopDongView() {
                     />
                   </td>
                   <td className="px-2 py-2">
-                    <input
-                      type="number"
-                      min={0}
-                      className={`${INPUT_CLS} text-right font-black text-rose-700`}
-                      disabled={!editable}
-                      value={r.quantityKg}
-                      onChange={(e) => updateRow(r.id, { quantityKg: Math.max(0, Number(e.target.value) || 0) })}
-                    />
+                    <>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className={`${INPUT_CLS} text-right font-black text-rose-700`}
+                        disabled={!editable}
+                        value={formatNumberVi(r.quantityKg)}
+                        onChange={(e) =>
+                          updateRow(r.id, { quantityKg: Number(e.target.value.replace(/\D/g, '')) || 0 })
+                        }
+                      />
+                      <div className="mt-1 text-right text-xs font-bold text-slate-500">
+                        {(r.quantityKg / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} tấn
+                      </div>
+                    </>
                   </td>
                   <td className="px-2 py-2">
                     <input
