@@ -1,6 +1,7 @@
 export interface LichHopDongRow {
   id: string;
-  kcs: string;
+  kcs: string; // KCS chốt hợp đồng
+  receivingKcs?: string; // KCS nhận hàng
   supplier: string;
   contractNo: string;
   season: string; // Vụ Hè Thu, Vụ Đông Xuân...

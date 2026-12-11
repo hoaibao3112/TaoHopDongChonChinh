@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDaysIso,
   formatDmyVi,
@@ -8,6 +8,7 @@ import {
   getTodayVietnamIso,
   isEditableDate,
 } from '@/lib/lich-hop-dong/date-utils';
+import { sortByPaddyType } from '@/lib/lich-hop-dong/row-order';
 import { LichHopDongRow } from '@/lib/lich-hop-dong/types';
 
 type Banner = { type: 'success' | 'error'; text: string } | null;
@@ -19,6 +20,7 @@ function createEmptyRow(): LichHopDongRow {
   return {
     id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     kcs: '',
+    receivingKcs: '',
     supplier: '',
     contractNo: '',
     season: 'Vụ Hè Thu',
@@ -38,14 +40,16 @@ export default function LichHopDongView() {
   // Hôm nay nhập lịch cho ngày mai, nên mặc định mở ngày mai
   const [date, setDate] = useState<string>(tomorrowIso);
   const [rows, setRows] = useState<LichHopDongRow[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [banner, setBanner] = useState<Banner>(null);
-
   const [supplierOptions, setSupplierOptions] = useState<string[]>([]);
   const [kcsOptions, setKcsOptions] = useState<string[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch('/api/lich-hop-dong/options', { cache: 'no-store' })
@@ -86,7 +90,7 @@ export default function LichHopDongView() {
     return () => {
       cancelled = true;
     };
-  }, [date]);
+  }, [date, reloadKey]);
 
   const changeDate = (next: string) => {
     if (!next || next === date) return;
@@ -105,7 +109,26 @@ export default function LichHopDongView() {
   };
 
   const removeRow = (id: string) => {
+    if (!window.confirm('Xóa dòng này?')) return;
     setRows((prev) => prev.filter((r) => r.id !== id));
+    setDirty(true);
+  };
+
+  const moveRow = (index: number, direction: -1 | 1) => {
+    setRows((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const current = next[index];
+      next[index] = next[target];
+      next[target] = current;
+      return next;
+    });
+    setDirty(true);
+  };
+
+  const sortRows = () => {
+    setRows((prev) => sortByPaddyType(prev));
     setDirty(true);
   };
 
@@ -142,6 +165,51 @@ export default function LichHopDongView() {
     }
   };
 
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (dirty && !window.confirm('Có thay đổi chưa lưu. Đọc file sẽ ghi đè các ngày trong file. Tiếp tục?')) {
+      return;
+    }
+    setIsImporting(true);
+    setBanner(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/lich-hop-dong/import', { method: 'POST', body: form });
+      const data = (await res.json()) as {
+        success?: boolean;
+        error?: string;
+        data?: {
+          saved: Array<{ date: string; count: number }>;
+          skippedPast: string[];
+          warnings: string[];
+        };
+      };
+      if (!res.ok || !data.success || !data.data) {
+        throw new Error(data.error || 'Đọc file lịch thất bại');
+      }
+      const { saved, skippedPast, warnings } = data.data;
+      const parts: string[] = [];
+      parts.push(
+        saved.length > 0
+          ? `Đã lưu: ${saved.map((s) => `${formatDmyVi(s.date)} (${s.count} dòng)`).join(', ')}.`
+          : 'Không có ngày nào được lưu.'
+      );
+      if (skippedPast.length > 0) {
+        parts.push(`Bỏ qua ngày đã qua: ${skippedPast.map(formatDmyVi).join(', ')}.`);
+      }
+      if (warnings.length > 0) parts.push(`Cảnh báo: ${warnings.join('; ')}.`);
+      setBanner({ type: warnings.length > 0 ? 'error' : 'success', text: parts.join(' ') });
+      if (saved.some((s) => s.date === date)) setReloadKey((k) => k + 1);
+    } catch (err) {
+      setBanner({ type: 'error', text: err instanceof Error ? err.message : 'Lỗi đọc file lịch' });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   const handleExport = async () => {
     setIsExporting(true);
     setBanner(null);
@@ -173,7 +241,7 @@ export default function LichHopDongView() {
     <div className="space-y-4">
       {banner && (
         <div
-          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-bold ${
+          className={`flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-bold ${
             banner.type === 'success'
               ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
               : 'border-rose-300 bg-rose-50 text-rose-900'
@@ -251,6 +319,30 @@ export default function LichHopDongView() {
           </button>
           <button
             type="button"
+            disabled={!editable || rows.length < 2}
+            onClick={sortRows}
+            title="Đưa lúa khô lên trên, lúa tươi xuống dưới"
+            className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-black text-amber-900 hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
+          >
+            ↕️ Sắp xếp Khô → Tươi
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx"
+            onChange={handleImportFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isImporting}
+            onClick={() => fileInputRef.current?.click()}
+            className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 cursor-pointer"
+          >
+            {isImporting ? 'Đang đọc file...' : '📂 Đọc lịch 8 ngày (.xlsx)'}
+          </button>
+          <button
+            type="button"
             disabled={!editable || isSaving || !dirty}
             onClick={handleSave}
             className="rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-black text-white hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
@@ -281,12 +373,14 @@ export default function LichHopDongView() {
           <option key={s} value={s} />
         ))}
       </datalist>
+
       <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-2xs">
-        <table className="min-w-[1280px] w-full text-left text-xs">
+        <table className="min-w-[1400px] w-full text-left text-xs">
           <thead className="bg-emerald-800 text-[11px] font-black uppercase text-white">
             <tr>
-              <th className="px-2 py-2.5 text-center w-12">STT</th>
-              <th className="px-2 py-2.5 w-24">KCS</th>
+              <th className="px-2 py-2.5 text-center w-28">STT / Thao tác</th>
+              <th className="px-2 py-2.5 w-24">KCS chốt</th>
+              <th className="px-2 py-2.5 w-24">KCS nhận</th>
               <th className="px-2 py-2.5 w-52">Nhà cung cấp</th>
               <th className="px-2 py-2.5 w-36">Số HĐ / Vụ</th>
               <th className="px-2 py-2.5 w-44">Loại lúa</th>
@@ -296,7 +390,6 @@ export default function LichHopDongView() {
               <th className="px-2 py-2.5 w-56">Địa điểm</th>
               <th className="px-2 py-2.5 w-52">Ghi chú</th>
               <th className="px-2 py-2.5 w-44">Phương tiện nhận hàng</th>
-              <th className="px-2 py-2.5 w-14"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -310,27 +403,70 @@ export default function LichHopDongView() {
               <tr>
                 <td colSpan={12} className="px-4 py-10 text-center text-slate-500">
                   {editable
-                    ? 'Chưa có dòng nào. Bấm “Thêm dòng” để bắt đầu lên lịch.'
+                    ? 'Chưa có dòng nào. Bấm “Thêm dòng” hoặc “Đọc lịch 8 ngày” để bắt đầu.'
                     : 'Ngày này không có lịch nào được lưu.'}
                 </td>
               </tr>
             ) : (
               rows.map((r, idx) => (
                 <tr key={r.id} className="align-top hover:bg-slate-50/80">
-                  <td className="px-2 py-2 text-center font-black text-slate-700">{idx + 1}</td>
+                  <td className="px-2 py-2 text-center">
+                    <div className="font-black text-slate-700">{idx + 1}</div>
+                    {editable && (
+                      <div className="mt-1 flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveRow(idx, -1)}
+                          disabled={idx === 0}
+                          title="Lên trên"
+                          className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                        >
+                          ▲
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveRow(idx, 1)}
+                          disabled={idx === rows.length - 1}
+                          title="Xuống dưới"
+                          className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                        >
+                          ▼
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeRow(r.id)}
+                          title="Xóa dòng"
+                          className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          🗑️
+                        </button>
+                      </div>
+                    )}
+                  </td>
                   <td className="px-2 py-2">
                     <input
+                      list="kcs-options"
                       className={`${INPUT_CLS} uppercase font-bold`}
                       disabled={!editable}
-                      list="kcs-options" value={r.kcs}
+                      value={r.kcs}
                       onChange={(e) => updateRow(r.id, { kcs: e.target.value.toUpperCase() })}
                     />
                   </td>
                   <td className="px-2 py-2">
                     <input
+                      list="kcs-options"
                       className={`${INPUT_CLS} uppercase font-bold`}
                       disabled={!editable}
-                      list="supplier-options" value={r.supplier}
+                      value={r.receivingKcs ?? ''}
+                      onChange={(e) => updateRow(r.id, { receivingKcs: e.target.value.toUpperCase() })}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      list="supplier-options"
+                      className={`${INPUT_CLS} uppercase font-bold`}
+                      disabled={!editable}
+                      value={r.supplier}
                       onChange={(e) => updateRow(r.id, { supplier: e.target.value.toUpperCase() })}
                     />
                   </td>
@@ -406,18 +542,6 @@ export default function LichHopDongView() {
                       onChange={(e) => updateRow(r.id, { receiveVehicle: e.target.value })}
                     />
                   </td>
-                  <td className="px-2 py-2 text-center">
-                    {editable && (
-                      <button
-                        type="button"
-                        onClick={() => removeRow(r.id)}
-                        title="Xóa dòng"
-                        className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                      >
-                        🗑️
-                      </button>
-                    )}
-                  </td>
                 </tr>
               ))
             )}
@@ -425,7 +549,7 @@ export default function LichHopDongView() {
           {rows.length > 0 && (
             <tfoot className="bg-amber-50 text-xs font-black text-rose-700">
               <tr>
-                <td colSpan={5} className="px-2 py-2.5 text-center">
+                <td colSpan={6} className="px-2 py-2.5 text-center">
                   TỔNG CỘNG
                 </td>
                 <td className="px-2 py-2.5 text-right">{formatNumberVi(totals.kg)}</td>

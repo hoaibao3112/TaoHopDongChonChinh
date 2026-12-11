@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { formatLongDateVi, weekdayLabelVi } from './date-utils';
+import { sortByPaddyType } from './row-order';
 import { LichHopDongRow } from './types';
 
 const FONT_NAME = 'Times New Roman';
@@ -20,7 +21,7 @@ const HEADERS = [
   'GHI CHÚ',
   'PHƯƠNG TIỆN NHẬN HÀNG',
 ];
-const COLUMN_WIDTHS = [6, 10, 26, 14, 20, 16, 13, 18, 40, 30, 24];
+const COLUMN_WIDTHS = [6, 10, 26, 14, 20, 16, 13, 18, 40, 36, 24];
 const LAST_COL = String.fromCharCode(64 + HEADERS.length); // K
 const TITLE_ROW = 1;
 const SUBTITLE_ROW = 2;
@@ -42,7 +43,8 @@ export async function buildLichHopDongExcelBuffer(params: {
   date: string;
   rows: LichHopDongRow[];
 }): Promise<Buffer> {
-  const { date, rows } = params;
+  const { date } = params;
+  const rows = sortByPaddyType(params.rows);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Công ty TNHH XNK Chơn Chính';
@@ -117,12 +119,12 @@ export async function buildLichHopDongExcelBuffer(params: {
       cell.font = {
         name: FONT_NAME,
         size: 11,
-        bold: c === 1 || c === 2 || c === 3 || isQty,
+        bold: c === 1 || c === 2 || c === 3 || isQty || isNote,
         color: { argb: isQty || isNote ? COLOR_RED : 'FF000000' },
       };
       const isNumeric = c === 6 || c === 7 || c === 8;
       cell.alignment = {
-        horizontal: isNumeric ? 'right' : c === 1 || c === 2 || c === 4 ? 'center' : 'left',
+        horizontal: isNumeric ? 'right' : c === 1 || c === 2 || c === 4 || c === 10 || c === 11 ? 'center' : 'left',
         vertical: 'middle',
         wrapText: true,
       };

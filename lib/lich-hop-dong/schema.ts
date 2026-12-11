@@ -4,6 +4,7 @@ import { LICH_DATE_REGEX } from './date-utils';
 export const lichHopDongRowSchema = z.object({
   id: z.string().min(1).max(64),
   kcs: z.string().max(50),
+  receivingKcs: z.string().max(50).optional(),
   supplier: z.string().max(200),
   contractNo: z.string().max(50),
   season: z.string().max(50),
