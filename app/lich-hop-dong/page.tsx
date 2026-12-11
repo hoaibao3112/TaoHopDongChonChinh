@@ -19,7 +19,7 @@ export default async function LichHopDongPage() {
     <div className="min-h-screen bg-slate-50/70 text-slate-900 pb-20 antialiased">
       <AppHeader />
 
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+      <main className="mx-auto w-full px-4 pt-6 sm:px-6">
         <LichHopDongView />
       </main>
     </div>

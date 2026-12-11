@@ -375,21 +375,21 @@ export default function LichHopDongView() {
       </datalist>
 
       <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-2xs">
-        <table className="w-full table-auto text-left text-sm">
+        <table className="w-full table-fixed text-left text-sm">
           <thead className="bg-emerald-800 text-[11px] font-black uppercase text-white">
             <tr>
-              <th className="px-2 py-2.5 text-center w-28">STT / Thao tác</th>
-              <th className="px-2 py-2.5 w-32">KCS chốt</th>
-              <th className="px-2 py-2.5 w-32">KCS nhận</th>
-              <th className="px-2 py-2.5 w-64">Nhà cung cấp</th>
-              <th className="px-2 py-2.5 w-44">Số HĐ / Vụ</th>
-              <th className="px-2 py-2.5 w-52">Loại lúa</th>
-              <th className="px-2 py-2.5 w-44 text-right">Số lượng (kg)</th>
-              <th className="px-2 py-2.5 w-32 text-right">Giá hết phí</th>
-              <th className="px-2 py-2.5 w-44 text-right">Thành tiền</th>
-              <th className="px-2 py-2.5 w-80">Địa điểm</th>
-              <th className="px-2 py-2.5 w-96">Ghi chú</th>
-              <th className="px-2 py-2.5 w-60">Phương tiện nhận hàng</th>
+              <th className="px-2 py-2.5 text-center w-[6%]">STT / Thao tác</th>
+              <th className="px-2 py-2.5 w-[5%]">KCS chốt</th>
+              <th className="px-2 py-2.5 w-[5%]">KCS nhận</th>
+              <th className="px-2 py-2.5 w-[12%]">Nhà cung cấp</th>
+              <th className="px-2 py-2.5 w-[8%]">Số HĐ / Vụ</th>
+              <th className="px-2 py-2.5 w-[9%]">Loại lúa</th>
+              <th className="px-2 py-2.5 w-[8%] text-right">Số lượng (kg)</th>
+              <th className="px-2 py-2.5 w-[6%] text-right">Giá hết phí</th>
+              <th className="px-2 py-2.5 w-[8%] text-right">Thành tiền</th>
+              <th className="px-2 py-2.5 w-[11%]">Địa điểm</th>
+              <th className="px-2 py-2.5 w-[12%]">Ghi chú</th>
+              <th className="px-2 py-2.5 w-[10%]">Phương tiện nhận hàng</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
