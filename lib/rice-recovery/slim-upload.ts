@@ -20,12 +20,16 @@ export function shouldKeepSheet(name: string): boolean {
   return KEEP_EXACT.has(norm) || norm.startsWith('LUA');
 }
 
-/** Ngày từ SheetJS là UTC-based (serial Excel), nên lấy theo UTC để ra đúng ngày gốc trong file. */
+/**
+ * Ô ngày trong Excel là ngày thuần nhưng SheetJS hay đọc ra 23:59:30 của ngày hôm trước (sai số làm tròn),
+ * nên cộng thêm 12 tiếng rồi mới lấy ngày theo giờ local để ra đúng ngày gốc.
+ */
 function toCellValue(v: unknown): unknown {
   if (v instanceof Date && !Number.isNaN(v.getTime())) {
-    const y = v.getUTCFullYear();
-    const m = String(v.getUTCMonth() + 1).padStart(2, '0');
-    const d = String(v.getUTCDate()).padStart(2, '0');
+    const day = new Date(v.getTime() + 12 * 60 * 60 * 1000);
+    const y = day.getFullYear();
+    const m = String(day.getMonth() + 1).padStart(2, '0');
+    const d = String(day.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   }
   return v;
