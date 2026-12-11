@@ -79,10 +79,13 @@ export default function RiceRecoveryReportView() {
   const [result, setResult] = useState<ApiResult | null>(null);
   const fileInputRefs = useRef<Partial<Record<FileKey, HTMLInputElement | null>>>({});
 
+  // Cần ít nhất 1 file Xay (số liệu thu hồi) và 1 file Lúa Khô/Lúa Tươi (cột "Ngày xay" quyết định lô nào xay trong ngày).
   const readyToFilter = useMemo(
-    () => Boolean(files.xayLucFile || files.xayNsxFile),
+    () => Boolean((files.xayLucFile || files.xayNsxFile) && (files.khoFile || files.tuoiFile)),
     [files]
   );
+  const NOT_READY_MESSAGE =
+    'Cần tải lên ít nhất 1 file Xay (Xay Lúa 1,2 hoặc Xay Nông Sản Xanh) và ít nhất 1 file Lúa Khô/Lúa Tươi (để biết ngày xay).';
 
   async function buildPayload(format: 'json' | 'xlsx') {
     const payload: Record<string, unknown> = { targetDate, format };
@@ -103,7 +106,7 @@ export default function RiceRecoveryReportView() {
     setError(null);
     setResult(null);
     if (!readyToFilter) {
-      setError('Cần tải lên ít nhất 1 trong 2 file Xay (Xay Lúa 1,2 hoặc Xay Nông Sản Xanh).');
+      setError(NOT_READY_MESSAGE);
       return;
     }
     setLoading(true);
@@ -128,7 +131,7 @@ export default function RiceRecoveryReportView() {
 
   async function handleExportExcel() {
     if (!readyToFilter) {
-      setError('Cần tải lên ít nhất 1 trong 2 file Xay (Xay Lúa 1,2 hoặc Xay Nông Sản Xanh).');
+      setError(NOT_READY_MESSAGE);
       return;
     }
     setError(null);
@@ -174,8 +177,9 @@ export default function RiceRecoveryReportView() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Báo Cáo Thu Hồi Lúa Tươi/Khô Theo Ngày</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Tải lên 4 file Excel bên dưới, chọn ngày xay cần lọc (mặc định là ngày hôm qua), hệ thống sẽ tự ghép và lọc
-          đúng dữ liệu theo đúng mẫu bảng kê đang dùng thủ công.
+          Tải lên 4 file Excel bên dưới, chọn ngày xay cần lọc (mặc định là ngày hôm qua). Hệ thống dựa vào cột
+          &quot;Ngày xay&quot; của file Lúa Khô / Lúa Tươi để chọn các lô đã xay, rồi ghép số liệu thu hồi từ file Xay
+          theo đúng mẫu bảng kê đang dùng thủ công.
         </p>
       </div>
 
@@ -228,7 +232,9 @@ export default function RiceRecoveryReportView() {
             onChange={(e) => setTargetDate(e.target.value)}
             className="mt-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
           />
-          <p className="mt-1 text-xs text-slate-400">Mặc định là ngày hôm qua (lọc theo cột &quot;Ngày Tháng&quot; của file Xay).</p>
+          <p className="mt-1 text-xs text-slate-400">
+            Mặc định là ngày hôm qua. Lọc theo cột &quot;Ngày xay&quot; của file Lúa Khô / Lúa Tươi.
+          </p>
         </div>
 
         <button
@@ -334,7 +340,7 @@ export default function RiceRecoveryReportView() {
                 {result.rows.length === 0 && (
                   <tr>
                     <td colSpan={12} className="px-4 py-6 text-center text-sm text-slate-400">
-                      Không có dòng nào có &quot;Ngày Tháng&quot; = {result.summary.targetDateDmy}.
+                      Không có lô nào có &quot;Ngày xay&quot; = {result.summary.targetDateDmy}.
                     </td>
                   </tr>
                 )}

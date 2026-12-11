@@ -68,6 +68,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (!khoSheets && !tuoiSheets) {
+    return NextResponse.json(
+      {
+        error:
+          'Cần tải lên ít nhất 1 trong 2 file Lúa Khô / Lúa Tươi vì ngày xay của từng lô nằm trong 2 file này.',
+      },
+      { status: 400 }
+    );
+  }
+
   try {
     const result = buildRecoveryReport({ khoSheets, tuoiSheets, xayLucSheets, xayNsxSheets, targetDateKey });
 

@@ -21,6 +21,8 @@ interface LotInfo {
   ksc: string;
   nhaCungCap: string;
   diaDiemCan: string;
+  /** Các ngày xay của lô (cột "Ngày xay" bên Lúa Khô, "Ngày xay máy 1/2/NSX" bên Lúa Tươi), dạng yyyy-mm-dd. */
+  xayDates: Set<string>;
 }
 
 interface XaySheetRawRow {
@@ -61,9 +63,20 @@ function findBestMasterSheetRows(sheets: SheetAoaMap | null | undefined, nameTok
   }
   return null;
 }
+/** Các cột "ngày xay" trong một sheet nguồn (Lúa Khô: 1 cột; Lúa Tươi: máy 1, máy 2, NSX). */
+function findXayDateColumns(header: unknown[]): number[] {
+  const out: number[] = [];
+  header.forEach((cell, i) => {
+    const n = normalizeHeader(cell);
+    if (n.includes('NGAY') && n.includes('XAY')) out.push(i);
+  });
+  return out;
+}
+
 /**
- * Dựng bảng tra cứu Mã Lô -> { KSC, Nhà cung cấp, Địa điểm cân }
- * từ file Lúa Khô (ưu tiên) và file Lúa Tươi (chỉ bổ sung các mã chưa có).
+ * Dựng bảng tra cứu Mã Lô -> { KSC, Nhà cung cấp, Địa điểm cân, các ngày xay }
+ * từ file Lúa Khô (ưu tiên) và file Lúa Tươi. Một lô có thể xuất hiện nhiều dòng:
+ * gộp tất cả ngày xay của lô, còn thông tin KSC/NCC/địa điểm lấy dòng đầu tiên.
  * Nhà cung cấp: file khô dùng cột "NHÀ CUNG CẤP"; file tươi dùng cột "KHÁCH HÀNG".
  */
 function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, LotInfo> {
@@ -79,6 +92,7 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, 
     const colDiaDiem = findColumn(header, ['DIA', 'DIEM', 'CAN']);
     const colNcc = findColumn(header, ['NHA', 'CUNG', 'CAP']);
     const colKhachHang = colNcc === -1 ? findColumn(header, ['KHACH', 'HANG']) : -1;
+    const xayCols = findXayDateColumns(header);
 
     for (let r = 1; r < rows.length; r++) {
       const row = rows[r];
@@ -86,17 +100,26 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, 
       const lotRaw = row[colLot];
       if (typeof lotRaw !== 'string' || !lotRaw.trim()) continue;
       const lot = lotRaw.trim().toUpperCase();
-      if (map.has(lot)) continue; // giữ nguồn xuất hiện trước (ưu tiên Lúa Khô)
-      const ncc =
-        colNcc !== -1 ? row[colNcc] : colKhachHang !== -1 ? row[colKhachHang] : '';
+      const xayHere = xayCols
+        .map((i) => toDateKey(row[i]))
+        .filter((d): d is string => d !== null);
+
+      const existing = map.get(lot);
+      if (existing) {
+        xayHere.forEach((d) => existing.xayDates.add(d));
+        continue;
+      }
+      const ncc = colNcc !== -1 ? row[colNcc] : colKhachHang !== -1 ? row[colKhachHang] : '';
       map.set(lot, {
         ksc: colKsc !== -1 ? toTrimmedString(row[colKsc]) : '',
         nhaCungCap: toTrimmedString(ncc),
         diaDiemCan: colDiaDiem !== -1 ? toTrimmedString(row[colDiaDiem]) : '',
+        xayDates: new Set(xayHere),
       });
     }
   }
 
+  // Lúa Khô được ưu tiên: ingest trước để thông tin KSC/NCC/địa điểm lấy từ đây.
   ingest(khoRows);
   ingest(tuoiRows);
   return map;
@@ -146,25 +169,38 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
   }
   return out;
 }
+
+/** Tách ô Mã Lô (có thể nhiều lô, mỗi lô 1 dòng) thành danh sách mã lô chuẩn hoá. */
+function splitLots(maLo: string): string[] {
+  return maLo
+    .split(/\r?\n/)
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean);
+}
+
 /**
- * Lọc & ghép dữ liệu "Thu Hồi Lúa Khô" theo ngày xay (targetDateKey, mặc định là ngày hôm qua).
+ * Lọc & ghép dữ liệu "Thu Hồi Lúa Khô" theo NGÀY XAY (targetDateKey, mặc định là ngày hôm qua).
  *
  * Nguồn dữ liệu:
- *  - File "Xay Lúa 1,2": sheet 'LỨC 1' + 'LỨC 2' -> xay tại nhà máy Công ty.
- *  - File "Xay Nông Sản Xanh": sheet 'LỨC NSX' -> xay tại NSX TM.
- *  - File Lúa Khô / Lúa Tươi: chỉ dùng để tra KSC, Nhà cung cấp và Địa điểm cân theo Mã Lô.
+ *  - File Lúa Khô: cột "Ngày xay" của từng Mã Lô  -> quyết định lô nào được xay trong ngày.
+ *  - File Lúa Tươi: các cột "Ngày xay máy 1 / máy 2 / ở NSX" của từng Mã Lô -> như trên.
+ *  - File "Xay Lúa 1,2" (sheet 'LỨC 1' + 'LỨC 2') và "Xay Nông Sản Xanh" (sheet 'LỨC NSX')
+ *    -> cung cấp số liệu thu hồi của từng xe/ghe.
  *
- * Lọc theo cột "Ngày Tháng" của file xay (không có cột "Ngày Xay" riêng).
- * Thứ tự dòng giữ đúng thứ tự xuất hiện trong sheet gốc (LỨC 1 -> LỨC 2 -> LỨC NSX).
+ * Một dòng xay được giữ lại khi BẤT KỲ Mã Lô nào trong dòng đó có ngày xay = targetDateKey.
+ * Cột "Ngày Tháng" của file xay chỉ để hiển thị (có thể là ngày trước đó, vd 8/12, 9/12 trong báo cáo 10/12).
+ * Thứ tự dòng giữ đúng thứ tự trong sheet gốc (LỨC 1 -> LỨC 2 -> LỨC NSX).
  */
 export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryReportResult {
   const missingFiles: string[] = [];
   if (!input.xayLucSheets && !input.xayNsxSheets) {
     missingFiles.push('Thiếu cả 2 file Xay (Lức 1,2 và NSX Xanh) nên không có dữ liệu để lọc.');
   }
-  if (!input.khoSheets) missingFiles.push('Thiếu file Lúa Khô (dùng để tra KSC / địa điểm cân).');
+  if (!input.khoSheets) {
+    missingFiles.push('Thiếu file Lúa Khô: không biết lô nào xay trong ngày nên các lô Lúa Khô sẽ không được lọc ra.');
+  }
   if (!input.tuoiSheets) {
-    missingFiles.push('Thiếu file Lúa Tươi (dùng để tra KSC / địa điểm cân cho các lô ĐT8 Lần / Cơ Sở I...).');
+    missingFiles.push('Thiếu file Lúa Tươi: không biết lô nào xay trong ngày nên các lô Lúa Tươi (ĐT8 Lần / Cơ Sở I...) sẽ không được lọc ra.');
   }
 
   const khoRows = findBestMasterSheetRows(input.khoSheets, ['LUA', 'KHO']);
@@ -187,11 +223,15 @@ export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryR
     const extracted = extractXaySheetRows(plan.sheets[actualName] ?? []);
 
     for (const e of extracted) {
-      if (!e.ngayThang || e.ngayThang !== input.targetDateKey) continue;
+      const lots = splitLots(e.maLo);
+      if (lots.length === 0) continue;
 
-      const firstLot = e.maLo.split(/\r?\n/)[0]?.trim().toUpperCase() ?? '';
-      const lotInfo = firstLot ? lotLookup.get(firstLot) : undefined;
-      if (!lotInfo) notFoundLots.add(firstLot || e.maLo);
+      const matchedLots = lots.filter((l) => lotLookup.get(l)?.xayDates.has(input.targetDateKey));
+      if (matchedLots.length === 0) continue; // không có lô nào xay vào ngày cần lọc
+
+      // Thông tin KSC / NCC / địa điểm cân lấy từ lô đầu tiên tra được (ưu tiên lô khớp ngày xay).
+      const lotInfo = lotLookup.get(matchedLots[0]) ?? lots.map((l) => lotLookup.get(l)).find(Boolean);
+      lots.filter((l) => !lotLookup.has(l)).forEach((l) => notFoundLots.add(l));
 
       rows.push({
         ksc: lotInfo?.ksc ?? '',

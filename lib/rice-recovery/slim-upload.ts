@@ -5,7 +5,8 @@ import type { SheetAoaMap } from './types';
 // Chỉ giữ các sheet mà engine thực sự đọc: Lức 1 / Lức 2 / Lức NSX và các sheet Lúa khô / Lúa tươi.
 const KEEP_EXACT = new Set(['LUC 1', 'LUC 2', 'LUC NSX']);
 
-// Với sheet nguồn (Lúa khô / Lúa tươi) chỉ cần các cột tra cứu: Mã Lô, KSC, Nhà cung cấp/Khách hàng, Địa điểm cân, Ngày cân.
+// Với sheet nguồn (Lúa khô / Lúa tươi) chỉ cần các cột tra cứu: Mã Lô, KSC, Nhà cung cấp/Khách hàng, Địa điểm cân, Ngày cân
+// và các cột "Ngày xay" (Lúa khô: "Ngày xay"; Lúa tươi: "Ngày xay máy 1", "Ngày xay máy 2", "Ngày xay ở NSX") dùng để lọc theo ngày xay.
 const MASTER_KEEP_TOKENS: string[][] = [
   ['MA', 'LO'],
   ['NHAN', 'VIEN'],
@@ -13,6 +14,7 @@ const MASTER_KEEP_TOKENS: string[][] = [
   ['NHA', 'CUNG', 'CAP'],
   ['DIA', 'DIEM', 'CAN'],
   ['NGAY', 'CAN'],
+  ['NGAY', 'XAY'],
 ];
 
 export function shouldKeepSheet(name: string): boolean {
