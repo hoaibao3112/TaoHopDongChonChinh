@@ -140,7 +140,7 @@ export async function parseLichNhanHangFile(buffer: Buffer): Promise<ImportedLic
         quantityKg: Math.round(qtyTons * 1000),
         pricePerKg: Number.isFinite(price) ? Math.round(price) : 0,
         location: cellText(get(cols.location ?? 0)),
-        note: cellText(get(cols.note ?? 0)),
+        note: '', // Ghi chú nhập tay trên hệ thống, không lấy từ file
         receiveVehicle: cellText(get(cols.vehicle ?? 0)),
       };
 
