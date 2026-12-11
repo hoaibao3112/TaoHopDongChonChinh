@@ -14,7 +14,7 @@ import { LichHopDongRow } from '@/lib/lich-hop-dong/types';
 type Banner = { type: 'success' | 'error'; text: string } | null;
 
 const INPUT_CLS =
-  'w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-indigo-400 focus:outline-none disabled:border-transparent disabled:bg-transparent disabled:text-slate-700';
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-400 focus:outline-none disabled:border-transparent disabled:bg-transparent disabled:text-slate-800';
 
 function createEmptyRow(): LichHopDongRow {
   return {
@@ -375,21 +375,21 @@ export default function LichHopDongView() {
       </datalist>
 
       <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-2xs">
-        <table className="min-w-[1400px] w-full text-left text-xs">
+        <table className="w-full table-auto text-left text-sm">
           <thead className="bg-emerald-800 text-[11px] font-black uppercase text-white">
             <tr>
               <th className="px-2 py-2.5 text-center w-28">STT / Thao tác</th>
-              <th className="px-2 py-2.5 w-24">KCS chốt</th>
-              <th className="px-2 py-2.5 w-24">KCS nhận</th>
-              <th className="px-2 py-2.5 w-52">Nhà cung cấp</th>
-              <th className="px-2 py-2.5 w-36">Số HĐ / Vụ</th>
-              <th className="px-2 py-2.5 w-44">Loại lúa</th>
-              <th className="px-2 py-2.5 w-36 text-right">Số lượng (kg)</th>
-              <th className="px-2 py-2.5 w-28 text-right">Giá hết phí</th>
-              <th className="px-2 py-2.5 w-36 text-right">Thành tiền</th>
-              <th className="px-2 py-2.5 w-56">Địa điểm</th>
-              <th className="px-2 py-2.5 w-52">Ghi chú</th>
-              <th className="px-2 py-2.5 w-44">Phương tiện nhận hàng</th>
+              <th className="px-2 py-2.5 w-32">KCS chốt</th>
+              <th className="px-2 py-2.5 w-32">KCS nhận</th>
+              <th className="px-2 py-2.5 w-64">Nhà cung cấp</th>
+              <th className="px-2 py-2.5 w-44">Số HĐ / Vụ</th>
+              <th className="px-2 py-2.5 w-52">Loại lúa</th>
+              <th className="px-2 py-2.5 w-44 text-right">Số lượng (kg)</th>
+              <th className="px-2 py-2.5 w-32 text-right">Giá hết phí</th>
+              <th className="px-2 py-2.5 w-44 text-right">Thành tiền</th>
+              <th className="px-2 py-2.5 w-80">Địa điểm</th>
+              <th className="px-2 py-2.5 w-96">Ghi chú</th>
+              <th className="px-2 py-2.5 w-60">Phương tiện nhận hàng</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -519,7 +519,7 @@ export default function LichHopDongView() {
                   </td>
                   <td className="px-2 py-2">
                     <textarea
-                      rows={2}
+                      rows={3}
                       className={INPUT_CLS}
                       disabled={!editable}
                       value={r.location}
