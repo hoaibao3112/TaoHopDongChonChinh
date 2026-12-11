@@ -44,6 +44,21 @@ export default function LichHopDongView() {
   const [dirty, setDirty] = useState(false);
   const [banner, setBanner] = useState<Banner>(null);
 
+  const [supplierOptions, setSupplierOptions] = useState<string[]>([]);
+  const [kcsOptions, setKcsOptions] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch('/api/lich-hop-dong/options', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((res: { success?: boolean; data?: { suppliers: string[]; kcs: string[] } }) => {
+        if (res.success && res.data) {
+          setSupplierOptions(res.data.suppliers);
+          setKcsOptions(res.data.kcs);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
   const editable = isEditableDate(date, todayIso);
 
   useEffect(() => {
@@ -256,6 +271,16 @@ export default function LichHopDongView() {
         </div>
       </div>
 
+      <datalist id="kcs-options">
+        {kcsOptions.map((k) => (
+          <option key={k} value={k} />
+        ))}
+      </datalist>
+      <datalist id="supplier-options">
+        {supplierOptions.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
       <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-2xs">
         <table className="min-w-[1280px] w-full text-left text-xs">
           <thead className="bg-emerald-800 text-[11px] font-black uppercase text-white">
@@ -297,7 +322,7 @@ export default function LichHopDongView() {
                     <input
                       className={`${INPUT_CLS} uppercase font-bold`}
                       disabled={!editable}
-                      value={r.kcs}
+                      list="kcs-options" value={r.kcs}
                       onChange={(e) => updateRow(r.id, { kcs: e.target.value.toUpperCase() })}
                     />
                   </td>
@@ -305,7 +330,7 @@ export default function LichHopDongView() {
                     <input
                       className={`${INPUT_CLS} uppercase font-bold`}
                       disabled={!editable}
-                      value={r.supplier}
+                      list="supplier-options" value={r.supplier}
                       onChange={(e) => updateRow(r.id, { supplier: e.target.value.toUpperCase() })}
                     />
                   </td>
