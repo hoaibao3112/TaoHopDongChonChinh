@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
     if (format === 'xlsx') {
       const buf = buildRecoveryReportWorkbookBuffer(result);
       const fileName = `BaoCaoThuHoiLuaKho_${targetDateKey}.xlsx`;
-      return new NextResponse(buf, {
+      return new NextResponse(Buffer.from(buf), {
         status: 200,
         headers: {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
