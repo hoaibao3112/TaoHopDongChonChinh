@@ -42,6 +42,7 @@ export default function AppHeader() {
   const isBaoCao = pathname.startsWith('/bao-cao-chua-xay');
   const isBaoCaoNhapNgay = pathname.startsWith('/bao-cao-nhap-ngay');
   const isBaoCaoHopDong = pathname.startsWith('/bao-cao-hop-dong');
+  const isLichHopDong = pathname.startsWith('/lich-hop-dong');
   const isBaoCaoTienDo = pathname.startsWith('/bao-cao-tien-do');
   const isKeHoachThuMua = pathname.startsWith('/ke-hoach-thu-mua');
   const isBaoCaoLucXay = pathname.startsWith('/bao-cao-luc-xay');
@@ -601,6 +602,19 @@ export default function AppHeader() {
             </Link>
           )}
 
+          {canAccessBaoCaoHopDong && (
+            <Link
+              href="/lich-hop-dong"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isLichHopDong
+                  ? 'bg-white text-indigo-800 shadow-sm ring-1 ring-indigo-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">🗓️</span>
+              <span>Lên Lịch Hợp Đồng</span>
+            </Link>
+          )}
           {canAccessBaoCaoHopDong && (
             <Link
               href="/bao-cao-tien-do"
