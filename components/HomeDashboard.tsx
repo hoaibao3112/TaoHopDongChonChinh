@@ -70,6 +70,12 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         icon: '🚛',
         description: 'Đăng tài xe, đối chiếu phiếu cân & lên lịch nhận hợp đồng',
       },
+      {
+        label: 'Lịch Nhận Hàng',
+        href: '/lich-hop-dong',
+        icon: '🗓️',
+        description: 'Lên lịch nhận hàng theo hợp đồng cho ngày mai & xuất Excel',
+      },
     ],
   },
   {

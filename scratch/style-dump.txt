@@ -1,0 +1,18 @@
+A1 | v="KẾ HOẠCH NHẬN HÀNG THỨ 7" | font=Times New Roman,18,b=true,i=undefined,color=FF00703C | fill=undefined | fmt=undefined | border=yes
+A2 | v="NGÀY 12 THÁNG 12 NĂM 2026" | font=Times New Roman,16,b=true,i=undefined,color=FFC00000 | fill=undefined | fmt=undefined | border=yes
+A3 | v="STT" | font=Times New Roman,11,b=true,i=undefined,color=FFFFFFFF | fill=FF00703C | fmt=undefined | border=yes
+C3 | v="NHÀ CUNG CẤP" | font=Times New Roman,11,b=true,i=undefined,color=FFFFFFFF | fill=FF00703C | fmt=undefined | border=yes
+A4 | v=1 | font=Times New Roman,11,b=true,i=undefined,color=FF000000 | fill=undefined | fmt=undefined | border=yes
+B4 | v="THUẬN" | font=Times New Roman,11,b=true,i=undefined,color=FF000000 | fill=undefined | fmt=undefined | border=yes
+C4 | v="TẤN VINH" | font=Times New Roman,11,b=true,i=undefined,color=FF000000 | fill=undefined | fmt=undefined | border=yes
+D4 | v="02\nVụ Hè Thu" | font=Times New Roman,11,b=undefined,i=undefined,color=FF000000 | fill=undefined | fmt=undefined | border=yes
+F4 | v=150000 | font=Times New Roman,11,b=true,i=undefined,color=FFC00000 | fill=undefined | fmt=#,##0 | border=yes
+G4 | v=8600 | font=Times New Roman,11,b=undefined,i=undefined,color=FF000000 | fill=undefined | fmt=#,##0 | border=yes
+H4 | v={"formula":"F4*G4","result":1290000000} | font=Times New Roman,11,b=undefined,i=undefined,color=FF000000 | fill=undefined | fmt=#,##0 | border=yes
+J4 | v="LÚA ĐANG BỊ VÀNG CẦN DUYỆT" | font=Times New Roman,11,b=undefined,i=undefined,color=FFC00000 | fill=undefined | fmt=undefined | border=yes
+K4 | v="" | font=Times New Roman,11,b=undefined,i=undefined,color=FF000000 | fill=undefined | fmt=undefined | border=yes
+A6 | v="TỔNG CỘNG" | font=Times New Roman,12,b=true,i=undefined,color=FFC00000 | fill=FFFFF2CC | fmt=undefined | border=yes
+F6 | v={"formula":"SUM(F4:F5)","result":250000} | font=Times New Roman,12,b=true,i=undefined,color=FFC00000 | fill=FFFFF2CC | fmt=#,##0 | border=yes
+H6 | v={"formula":"SUM(H4:H5)","result":2147000000} | font=Times New Roman,12,b=true,i=undefined,color=FFC00000 | fill=FFFFF2CC | fmt=#,##0 | border=yes
+A8 | v="* LƯU Ý: Tất cả các KCS tổng hợp công nợ cần THANH TOÁN GẤP vào NHÓM NHẬN HÀNG trước 9h sáng hằng ngày" | font=Times New Roman,10,b=true,i=true,color=FFC00000 | fill=undefined | fmt=undefined | border=yes
+merges: A1, A2, A6, A8
