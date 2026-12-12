@@ -1,0 +1,123 @@
+import { describe, it, expect } from 'vitest';
+import { buildRecoveryReport } from '../lib/rice-recovery/engine';
+
+const blank = (n: number) => new Array(n).fill(null);
+
+// Dạng dữ liệu sau khi slim-upload: ngày đã là chuỗi yyyy-mm-dd.
+function khoSheet(): unknown[][] {
+  const header = blank(25);
+  header[1] = 'NGÀY \nCÂN'; header[2] = 'NHÂN VIÊN \nTHU MUA'; header[3] = 'NHÀ \nCUNG CẤP';
+  header[6] = 'MÃ LÔ'; header[19] = 'Ngày xay'; header[23] = 'Địa điểm \nCân';
+  const mk = (maLo: string, ksc: string, ncc: string, xay: string, dd: string) => {
+    const r = blank(25);
+    r[1] = '2026-12-08'; r[2] = ksc; r[3] = ncc; r[6] = maLo; r[19] = xay; r[23] = dd;
+    return r;
+  };
+  return [
+    blank(25), blank(25), blank(25), blank(25), blank(25), header,
+    mk('LKG08122601', 'THỨC', 'LOAN KIÊN GIANG', '2026-12-10', 'HÒA HƯNG, AN GIANG'),
+    mk('HGR08122601', 'NHÂN', 'HẢI GIỒNG RIỀNG', '2026-12-09', 'GIỒNG RIỀNG, AN GIANG'),
+  ];
+}
+
+function tuoiSheet(): unknown[][] {
+  const header = blank(41);
+  header[1] = 'NGÀY \nCÂN'; header[2] = 'NHÂN VIÊN \nTHU MUA'; header[3] = 'KHÁCH HÀNG';
+  header[6] = 'MÃ LÔ'; header[33] = 'NGÀY XAY MÁY 1'; header[34] = 'NGÀY XAY MÁY 2'; header[35] = 'NGÀY XAY Ở NSX';
+  header[40] = 'ĐỊA ĐIỂM CÂN';
+  const row = blank(41);
+  row[1] = '2026-12-08'; row[2] = 'MINH'; row[3] = 'VŨ TÂN HỒNG';
+  row[6] = 'VUTH08122601'; row[35] = '2026-12-10'; row[40] = 'GÒ CÔNG, ĐỒNG THÁP';
+  return [blank(41), blank(41), header, row];
+}
+
+function xayHeader(): unknown[] {
+  return ['STT', 'Ngày Tháng', 'Mã Xay', 'Đội Nhập', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng',
+    'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô', 'Cân Đầu Vào (kg)', 'Tổng Lúa Khô (kg)', 'Tỷ Lệ Thu Hồi Lúa Khô',
+    'TL Thu Hồi Đầu Vào', 'Chênh Lệch (LK- ĐV)'];
+}
+
+function xayRow(ngay: string, maLo: string, ten: string, diemSay = 'CS 2'): unknown[] {
+  const r = blank(15);
+  r[1] = ngay; r[4] = ten; r[5] = diemSay; r[7] = 'THÁI EASUP'; r[8] = 'OM18';
+  r[9] = maLo; r[10] = 64760; r[11] = 55182; r[12] = 15.5; r[13] = 12.6; r[14] = -9578;
+  return r;
+}
+
+const header3 = () => [blank(15), blank(15), blank(15), xayHeader()];
+
+describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươi) và ghép KSC / NCC / địa điểm cân', () => {
+  it('chỉ lấy lô có Ngày xay = ngày lọc, kể cả khi Ngày Tháng của file xay là ngày trước đó', () => {
+    const result = buildRecoveryReport({
+      khoSheets: { 'LUA KHÔ 2026': khoSheet() },
+      tuoiSheets: { 'LUA TUOI (2)': tuoiSheet() },
+      xayLucSheets: {
+        'LỨC 1': [
+          ...header3(),
+          xayRow('2026-12-09', 'LKG08122601', 'NGUYÊN NGUYÊN 15'), // xay 10/12 -> lấy (Ngày Tháng 9/12)
+          xayRow('2026-12-09', 'HGR08122601', 'NGUYÊN NGUYÊN 24'), // xay 9/12  -> bỏ
+        ],
+      },
+      targetDateKey: '2026-12-10',
+    });
+
+    expect(result.summary.rowCount).toBe(1);
+    expect(result.summary.targetDateDmy).toBe('10/12/2026');
+    const r = result.rows[0];
+    expect(r.maLo).toBe('LKG08122601');
+    expect(r.ngayThang).toBe('2026-12-09');
+    expect(r.sheetSource).toBe('LỨC 1');
+    expect(r.ksc).toBe('THỨC');
+    expect(r.nhaCungCap).toBe('LOAN KIÊN GIANG');
+    expect(r.diaDiemCan).toBe('HÒA HƯNG, AN GIANG');
+    expect(r.chenhLech).toBe(-9578);
+  });
+
+  it('lô Lúa Tươi dùng cột "Ngày xay ở NSX"; dòng NSX nhiều lô chỉ cần 1 lô khớp ngày xay', () => {
+    const nsxRow = xayRow('2026-12-08', 'ABC00000000\nVUTH08122601', 'Vô bồn: 63H 01777', 'NSX TM');
+    const result = buildRecoveryReport({
+      khoSheets: { 'LUA KHÔ 2026': khoSheet() },
+      tuoiSheets: { 'LUA TUOI (2)': tuoiSheet() },
+      xayNsxSheets: { 'LỨC NSX': [...header3(), nsxRow] },
+      targetDateKey: '2026-12-10',
+    });
+
+    expect(result.summary.rowCount).toBe(1);
+    const r = result.rows[0];
+    expect(r.sheetSource).toBe('LỨC NSX');
+    expect(r.ksc).toBe('MINH');
+    expect(r.nhaCungCap).toBe('VŨ TÂN HỒNG');
+    expect(r.diaDiemCan).toBe('GÒ CÔNG, ĐỒNG THÁP');
+    // lô ABC00000000 không có trong Lúa Khô/Lúa Tươi -> được báo cáo là không tra được
+    expect(result.summary.notFoundLotCodes).toContain('ABC00000000');
+  });
+
+  it('giữ đúng thứ tự LỨC 1 -> LỨC 2 -> LỨC NSX và tính dòng tổng hợp có trọng số', () => {
+    const result = buildRecoveryReport({
+      khoSheets: { 'LUA KHÔ 2026': khoSheet() },
+      tuoiSheets: { 'LUA TUOI (2)': tuoiSheet() },
+      xayLucSheets: { 'LỨC 1': [...header3(), xayRow('2026-12-10', 'LKG08122601', 'A')] },
+      xayNsxSheets: { 'LỨC NSX': [...header3(), xayRow('2026-12-08', 'VUTH08122601', 'B', 'NSX TM')] },
+      targetDateKey: '2026-12-10',
+    });
+
+    expect(result.rows.map((r) => r.sheetSource)).toEqual(['LỨC 1', 'LỨC NSX']);
+    expect(result.summary.totalChenhLech).toBe(-19156);
+    expect(result.summary.avgTyLeThuHoiLuaKho).toBeCloseTo(15.5, 5);
+    expect(result.summary.avgTlThuHoiDauVao).toBeCloseTo(12.6, 5);
+  });
+
+  it('báo thiếu file khi không có file xay / Lúa Khô / Lúa Tươi', () => {
+    const result = buildRecoveryReport({ targetDateKey: '2026-12-10' });
+    expect(result.summary.rowCount).toBe(0);
+    expect(result.summary.missingFiles.length).toBe(3);
+  });
+
+  it('không có file Lúa Khô/Lúa Tươi thì không lọc được dòng nào (không có ngày xay)', () => {
+    const result = buildRecoveryReport({
+      xayLucSheets: { 'LỨC 1': [...header3(), xayRow('2026-12-10', 'LKG08122601', 'A')] },
+      targetDateKey: '2026-12-10',
+    });
+    expect(result.summary.rowCount).toBe(0);
+  });
+});

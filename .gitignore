@@ -48,3 +48,6 @@ next-env.d.ts
 
 # local persistent data
 data/auth/
+
+# ảnh rác ở thư mục gốc (không push)
+/*.jpg

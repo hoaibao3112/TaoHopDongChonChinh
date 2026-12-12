@@ -139,6 +139,12 @@ const DASHBOARD_MODULES: DashboardModule[] = [
     borderColor: 'border-slate-200/80 hover:border-purple-300',
     subTabs: [
       {
+        label: 'Báo cáo cho anh Triệu',
+        href: '/bao-cao-thu-hoi',
+        icon: '📋',
+        description: 'Bảng kê thu hồi lúa tươi/khô theo ngày xay từ 4 file Excel',
+      },
+      {
         label: 'Báo Cáo Chưa Xay',
         href: '/bao-cao-chua-xay',
         icon: '🌾',
