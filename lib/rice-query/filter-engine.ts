@@ -71,6 +71,10 @@ export const RiceFilterPlanSchema = z.object({
 });
 
 export const DEFAULT_RICE_FILTER_PLAN: RiceFilterPlan = {
+  millAsOfDmy: null,
+  showBuyerSummary: false,
+  millOnDmy: null,
+  showSupplierSummary: false,
   dataset: 'both',
   dateMode: 'all',
   dateValue: null,
@@ -149,6 +153,39 @@ function matchesFuzzyField(fieldValue: string, query: string): boolean {
 /**
  * Bộ phân tích câu hỏi tiếng Việt dự phòng (chạy tức thì không cần API hoặc khi Gemini fallback).
  */
+/** Đổi ngày dạng dd/mm/yyyy (hoặc yyyy-mm-dd) thành số yyyymmdd để so sánh; 0 nếu không đọc được. */
+function dmyToKey(value: string | null | undefined): number {
+  if (!value) return 0;
+  const s = String(value).trim();
+  const m1 = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (m1) return Number(m1[3]) * 10000 + Number(m1[2]) * 100 + Number(m1[1]);
+  const m2 = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m2) return Number(m2[1]) * 10000 + Number(m2[2]) * 100 + Number(m2[3]);
+  return 0;
+}
+
+/** Cộng/trừ số ngày vào một ngày dd/mm/yyyy. */
+function shiftDmy(dmy: string, days: number): string {
+  const k = dmyToKey(dmy);
+  if (!k) return dmy;
+  const y = Math.floor(k / 10000);
+  const mo = Math.floor(k / 100) % 100;
+  const d = k % 100;
+  const dt = new Date(Date.UTC(y, mo - 1, d + days));
+  return `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}/${dt.getUTCFullYear()}`;
+}
+
+/** Đọc ngày được nhắc trong câu: hôm nay / hôm qua / dd/mm (/yyyy). Trả về dd/mm/yyyy hoặc null. */
+function resolveQueryDmy(q: string, todayDmy: string, currentYear: string): string | null {
+  if (q.includes('HOM NAY') || q.includes('NGAY NAY')) return todayDmy;
+  if (q.includes('HOM QUA')) return shiftDmy(todayDmy, -1);
+  const m = q.match(/(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/);
+  if (!m) return null;
+  let yyyy = m[3] || currentYear;
+  if (yyyy.length === 2) yyyy = `20${yyyy}`;
+  return `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}/${yyyy}`;
+}
+
 export function parseRiceQueryRuleBased(
   rawQuery: string,
   options: {
@@ -349,6 +386,53 @@ export function parseRiceQueryRuleBased(
     plan.contractNoQuery = contractMatch[1].padStart(2, '0');
   }
 
+  // "chưa xay hôm nay" / "chưa xay 11/12" / "chưa xay hôm qua":
+  // lọc theo NGÀY XAY (không phải ngày cân). Lô được giữ khi ngày xay trống hoặc sau ngày đó.
+  if (q.includes('CHUA XAY')) {
+    let asOf: string | null = null;
+    if (q.includes('HOM NAY') || q.includes('NGAY NAY')) {
+      asOf = todayDmy;
+    } else if (q.includes('HOM QUA')) {
+      asOf = shiftDmy(todayDmy, -1);
+    } else {
+      const m = q.match(/(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/);
+      if (m) {
+        let yyyy = m[3] || currentYear;
+        if (yyyy.length === 2) yyyy = `20${yyyy}`;
+        asOf = `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}/${yyyy}`;
+      }
+    }
+    if (asOf) {
+      plan.millAsOfDmy = asOf;
+      plan.dateMode = 'all';
+      plan.dateValue = null;
+      plan.dryingStatus = 'all';
+      plan.dryStatus = 'all';
+    }
+  }
+
+  // "KCS nào nhận hàng", "ai nhận hàng", "nhân viên nào nhận": hiện bảng tổng hợp theo KCS
+  if (q.includes('KCS NAO') || q.includes('AI NHAN') || q.includes('NHAN VIEN NAO') || q.includes('NHAN HANG')) {
+    plan.showBuyerSummary = true;
+  }
+
+  // "xay hôm nay" / "đã xay ngày 11/12" / "hôm qua xay bao nhiêu": lô xay ĐÚNG ngày đó
+  if (!q.includes('CHUA XAY') && q.includes('XAY')) {
+    const onDay = resolveQueryDmy(q, todayDmy, currentYear);
+    if (onDay) {
+      plan.millOnDmy = onDay;
+      plan.dateMode = 'all';
+      plan.dateValue = null;
+      plan.dryingStatus = 'all';
+      plan.dryStatus = 'all';
+    }
+  }
+
+  // "NCC nào giao hôm nay", "nhà cung cấp nào giao hàng": tổng hợp theo nhà cung cấp
+  if (q.includes('NCC NAO') || q.includes('NHA CUNG CAP NAO') || q.includes('GIAO HANG')) {
+    plan.showSupplierSummary = true;
+  }
+
   return plan;
 }
 
@@ -530,6 +614,12 @@ function passesNonDateFilters(row: RiceQueryRow, plan: RiceFilterPlan): boolean 
     if (plan.dryingStatus === 'waiting_intake' && !row.isWaitingIntakeDrying) return false;
     if (plan.dryingStatus === 'weighed_drying' && row.canThucTeKg <= 0) return false;
     if (plan.dryingStatus === 'no_dry_output' && row.luaKhoSauSayKg > 0) return false;
+    if (plan.millAsOfDmy) {
+      const asOfKey = dmyToKey(plan.millAsOfDmy);
+      const xayKey = dmyToKey(row.ngayXay);
+      if (xayKey !== 0 && xayKey <= asOfKey) return false; // đã xay trong/trước ngày này
+    }
+    if (plan.millOnDmy && dmyToKey(row.ngayXay) !== dmyToKey(plan.millOnDmy)) return false;
     if (plan.dryingStatus === 'unmilled' && row.isMilled) return false;
     if (plan.dryingStatus === 'milled' && !row.isMilled) return false;
   } else {
@@ -687,6 +777,34 @@ export function executeRiceFilterPlan(
     }
   });
 
+  let buyerSummary: { buyer: string; count: number; kg: number; tons: number }[] | undefined;
+  if (plan.showBuyerSummary) {
+    const byBuyer = new Map<string, { buyer: string; count: number; kg: number; tons: number }>();
+    for (const r of filtered) {
+      const name = (r.nhanVienThuMua || '').trim() || '(không rõ)';
+      const cur = byBuyer.get(name) || { buyer: name, count: 0, kg: 0, tons: 0 };
+      cur.count += 1;
+      cur.kg += r.soLuongKg || 0;
+      cur.tons = cur.kg / 1000;
+      byBuyer.set(name, cur);
+    }
+    buyerSummary = Array.from(byBuyer.values()).sort((a, b) => b.kg - a.kg);
+  }
+
+  let supplierSummary: { buyer: string; count: number; kg: number; tons: number }[] | undefined;
+  if (plan.showSupplierSummary) {
+    const bySupplier = new Map<string, { buyer: string; count: number; kg: number; tons: number }>();
+    for (const r of filtered) {
+      const name = (r.nhaCungCap || '').trim() || '(không rõ)';
+      const cur = bySupplier.get(name) || { buyer: name, count: 0, kg: 0, tons: 0 };
+      cur.count += 1;
+      cur.kg += r.soLuongKg || 0;
+      cur.tons = cur.kg / 1000;
+      bySupplier.set(name, cur);
+    }
+    supplierSummary = Array.from(bySupplier.values()).sort((a, b) => b.kg - a.kg);
+  }
+
   const appliedChips: AppliedFilterChip[] = [];
   if (plan.dataset !== 'both') {
     appliedChips.push({
@@ -696,6 +814,12 @@ export function executeRiceFilterPlan(
   }
   if (dateBounds.resolvedLabel) {
     appliedChips.push({ key: 'date', label: dateBounds.resolvedLabel });
+  }
+  if (plan.millOnDmy) {
+    appliedChips.push({ key: 'dryingStatus', label: `Xay ngày ${plan.millOnDmy}` });
+  }
+  if (plan.millAsOfDmy) {
+    appliedChips.push({ key: 'dryingStatus', label: `Chưa xay tính đến ${plan.millAsOfDmy}` });
   }
   if (plan.dryingStatus !== 'all') {
     const labelMap: Record<string, string> = {
@@ -752,6 +876,8 @@ export function executeRiceFilterPlan(
 
   return {
     rows: sorted,
+    buyerSummary,
+    supplierSummary,
     totals: buildTotals(sorted),
     appliedChips,
     fallbackLatestDateHint,

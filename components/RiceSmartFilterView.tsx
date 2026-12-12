@@ -44,6 +44,16 @@ interface QuickPromptPreset {
 
 const QUICK_PRESETS: readonly QuickPromptPreset[] = [
   {
+    label: 'Chưa xay hôm nay',
+    query: 'các lô chưa xay hôm nay',
+    preferredDataset: 'both',
+  },
+  {
+    label: 'KCS nào nhận hàng hôm nay',
+    query: 'KCS nào nhận hàng hôm nay',
+    preferredDataset: 'both',
+  },
+  {
     label: 'OM18 hôm nay có về không, mấy tấn?',
     query: 'OM18 hôm nay có về không bao nhiêu tấn',
     preferredDataset: 'both',
@@ -245,6 +255,19 @@ export default function RiceSmartFilterView() {
       setIsCompiling(true);
       setDisplayLimit(200);
       setActiveQueryLabel(cleanQuery);
+
+      // Câu hỏi có điều kiện ngày xay / tổng hợp KCS: dùng parser theo luật để không mất điều kiện
+      const localPlan = parseRiceQueryRuleBased(cleanQuery, {
+        defaultDataset: overrideDataset || defaultScope,
+        todayDmy,
+        knownSuppliers,
+        knownBuyers,
+      });
+      if (localPlan.millAsOfDmy || localPlan.millOnDmy || localPlan.showBuyerSummary || localPlan.showSupplierSummary) {
+        setFilterPlan(localPlan);
+        setIsCompiling(false);
+        return;
+      }
 
       try {
         const res = await fetch('/api/rice-query/parse', {
@@ -729,7 +752,67 @@ export default function RiceSmartFilterView() {
               </div>
             )}
 
-            {execution.availabilitySummary.isAvailabilityCheck && (
+            {execution.supplierSummary && execution.supplierSummary.length > 0 && (
+            <div className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
+              <h3 className="text-sm font-black text-sky-900">
+                🏭 Nhà cung cấp giao hàng ({execution.rows.length} phiếu)
+              </h3>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-sky-50 text-sky-900">
+                      <th className="px-2 py-1 text-left">Nhà cung cấp</th>
+                      <th className="px-2 py-1 text-right">Số phiếu</th>
+                      <th className="px-2 py-1 text-right">Tấn</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {execution.supplierSummary.map((s) => (
+                      <tr key={s.buyer} className="border-t border-slate-100">
+                        <td className="px-2 py-1 font-semibold">{s.buyer}</td>
+                        <td className="px-2 py-1 text-right">{s.count}</td>
+                        <td className="px-2 py-1 text-right">
+                          {s.tons.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {execution.buyerSummary && execution.buyerSummary.length > 0 && (
+            <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+              <h3 className="text-sm font-black text-emerald-900">
+                👤 KCS / người thu mua nhận hàng ({execution.rows.length} phiếu)
+              </h3>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-emerald-50 text-emerald-900">
+                      <th className="px-2 py-1 text-left">KCS</th>
+                      <th className="px-2 py-1 text-right">Số phiếu</th>
+                      <th className="px-2 py-1 text-right">Tấn</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {execution.buyerSummary.map((b) => (
+                      <tr key={b.buyer} className="border-t border-slate-100">
+                        <td className="px-2 py-1 font-semibold">{b.buyer}</td>
+                        <td className="px-2 py-1 text-right">{b.count}</td>
+                        <td className="px-2 py-1 text-right">
+                          {b.tons.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {execution.availabilitySummary.isAvailabilityCheck && (
               <div
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm font-bold ${
                   execution.availabilitySummary.hasStock

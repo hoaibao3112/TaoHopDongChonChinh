@@ -123,6 +123,14 @@ export interface RiceFilterPlan {
   minWeightKg?: number | null;
   sortBy: QuerySortMode;
   intentType?: RiceQueryIntentType;
+  /** Chưa xay TÍNH ĐẾN ngày này (dd/mm/yyyy): ngày xay trống hoặc sau ngày này */
+  millAsOfDmy?: string | null;
+  /** Hiển thị bảng tổng hợp theo KCS / người thu mua nhận hàng */
+  showBuyerSummary?: boolean;
+  /** Lô xay ĐÚNG ngày này (dd/mm/yyyy) */
+  millOnDmy?: string | null;
+  /** Hiển thị bảng tổng hợp theo nhà cung cấp giao hàng */
+  showSupplierSummary?: boolean;
 }
 
 export interface RiceFilterTotals {
@@ -169,10 +177,19 @@ export interface RiceAvailabilitySummary {
   } | null;
 }
 
+export interface RiceBuyerSummaryItem {
+  buyer: string;
+  count: number;
+  kg: number;
+  tons: number;
+}
+
 export interface RiceFilterExecutionResult {
   rows: RiceQueryRow[];
   totals: RiceFilterTotals;
   appliedChips: AppliedFilterChip[];
   fallbackLatestDateHint?: string | null;
   availabilitySummary: RiceAvailabilitySummary;
+  buyerSummary?: RiceBuyerSummaryItem[];
+  supplierSummary?: RiceBuyerSummaryItem[];
 }
