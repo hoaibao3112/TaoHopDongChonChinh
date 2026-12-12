@@ -49,6 +49,8 @@ export interface ContractExcelReportOptions {
   newlySignedDate?: string;
   /** Nếu bật, chỉ lấy các HĐ có ngày ký <= maxSignDate. */
   maxSignDate?: string;
+  /** Chỉ lấy các dòng của KCS này (so khớp không phân biệt hoa thường). Bỏ trống = tất cả. */
+  kcsFilter?: string;
 }
 
 export interface ProjectedRowDetail {
@@ -485,6 +487,7 @@ export function generateContractReportFromExcelBuffer(
     if (planKg <= 0) continue;
 
     const kcs = cols.kcs >= 0 ? String(row[cols.kcs] ?? '').trim() : '';
+    if (options.kcsFilter && kcs.toUpperCase() !== options.kcsFilter.toUpperCase()) continue;
     const priceType = cols.priceType >= 0 ? String(row[cols.priceType] ?? '').trim() : '';
     const unitPrice = cols.unitPrice >= 0 ? parseNumber(row[cols.unitPrice]) : 0;
     const rawAmountVnd = cols.amountVnd >= 0 ? parseNumber(row[cols.amountVnd]) : 0;
@@ -656,7 +659,7 @@ export function generateContractReportFromExcelBuffer(
 
   return {
     sheetName: preferredSheet,
-    reportText: outputLines.join('\n').trim(),
+    reportText: (options.kcsFilter ? `KCS: ${options.kcsFilter.toUpperCase()}\n` : '') + outputLines.join('\n').trim(),
     days,
     filteredRows,
     totalKg,

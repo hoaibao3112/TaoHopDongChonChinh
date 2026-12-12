@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { LICH_KCS_OPTIONS } from '@/lib/lich-hop-dong/kcs-options';
 import {
   copyRichZaloToClipboard,
   copyStyledLinesAsImage,
@@ -25,7 +26,7 @@ function formatNumberVi(n: number): string {
     .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-export default function BaoCaoHopDongView() {
+export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boolean } = {}) {
   const todayIso = useMemo(() => getTodayVietnamIso(), []);
   const tomorrowIso = useMemo(() => addDaysIso(todayIso, 1), [todayIso]);
   const yesterdayIso = useMemo(() => addDaysIso(todayIso, -1), [todayIso]);
@@ -50,6 +51,7 @@ export default function BaoCaoHopDongView() {
   const [newlySignedDate, setNewlySignedDate] = useState<string>(yesterdayIso);
   const [limitBySignDate, setLimitBySignDate] = useState<boolean>(false);
   const [maxSignDate, setMaxSignDate] = useState<string>(yesterdayIso);
+  const [kcsFilter, setKcsFilter] = useState<string>('ALL');
   const [excelSummary, setExcelSummary] =
     useState<GeneratedContractExcelReport | null>(null);
 
@@ -84,6 +86,7 @@ export default function BaoCaoHopDongView() {
       newlySignedDate?: string;
       limitBySignDate?: boolean;
       maxSignDate?: string;
+      kcsFilter?: string;
     }
   ) => {
     const rDate = opts?.reportDate ?? reportDate;
@@ -91,6 +94,7 @@ export default function BaoCaoHopDongView() {
     const nDate = opts?.newlySignedDate ?? newlySignedDate;
     const lBySign = opts?.limitBySignDate ?? limitBySignDate;
     const mSign = opts?.maxSignDate ?? maxSignDate;
+    const kFil = opts?.kcsFilter ?? kcsFilter;
 
     try {
       const result = generateContractReportFromExcelBuffer(buffer, {
@@ -98,6 +102,7 @@ export default function BaoCaoHopDongView() {
         fromDate: fDate,
         newlySignedDate: nDate.trim() || undefined,
         maxSignDate: lBySign && mSign.trim() ? mSign.trim() : undefined,
+        kcsFilter: kFil && kFil !== 'ALL' ? kFil : undefined,
       });
 
       setExcelSummary(result);
@@ -246,12 +251,14 @@ export default function BaoCaoHopDongView() {
     newlySignedDate?: string;
     limitBySignDate?: boolean;
     maxSignDate?: string;
+    kcsFilter?: string;
   }) => {
     if (patch.reportDate !== undefined) setReportDate(patch.reportDate);
     if (patch.fromDate !== undefined) setFromDate(patch.fromDate);
     if (patch.newlySignedDate !== undefined) setNewlySignedDate(patch.newlySignedDate);
     if (patch.limitBySignDate !== undefined) setLimitBySignDate(patch.limitBySignDate);
     if (patch.maxSignDate !== undefined) setMaxSignDate(patch.maxSignDate);
+    if (patch.kcsFilter !== undefined) setKcsFilter(patch.kcsFilter);
     if (excelBuffer) {
       applyExcelBuffer(excelBuffer, excelFileName, patch);
     }
@@ -420,6 +427,26 @@ export default function BaoCaoHopDongView() {
             </button>
           </div>
         </div>
+
+        {kcsMode && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-3">
+            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              Xuất báo cáo cho KCS
+            </label>
+            <select
+              value={kcsFilter}
+              onChange={(e) => updateExcelOption({ kcsFilter: e.target.value })}
+              className="w-full sm:w-72 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900"
+            >
+              <option value="ALL">Tất cả KCS</option>
+              {LICH_KCS_OPTIONS.map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Bộ lọc ngày báo cáo & ngày phát sinh HĐ mới */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">

@@ -42,6 +42,7 @@ export default function AppHeader() {
   const isBaoCao = pathname.startsWith('/bao-cao-chua-xay');
   const isBaoCaoNhapNgay = pathname.startsWith('/bao-cao-nhap-ngay');
   const isBaoCaoHopDong = pathname.startsWith('/bao-cao-hop-dong');
+  const isBaoCaoKcs = pathname.startsWith('/bao-cao-kcs');
   const isLichHopDong = pathname.startsWith('/lich-hop-dong');
   const isBaoCaoTienDo = pathname.startsWith('/bao-cao-tien-do');
   const isKeHoachThuMua = pathname.startsWith('/ke-hoach-thu-mua');
@@ -619,7 +620,23 @@ export default function AppHeader() {
             </Link>
           )}
 
-          {canAccessBaoCaoHopDong && (
+                    {canAccessBaoCaoHopDong && (
+            <Link
+              href="/bao-cao-kcs"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isBaoCaoKcs
+                  ? 'bg-white text-rose-800 shadow-sm ring-1 ring-rose-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">📨</span>
+              <span>Báo Cáo Theo KCS</span>
+              <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+{canAccessBaoCaoHopDong && (
             <Link
               href="/lich-hop-dong"
               className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${

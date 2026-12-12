@@ -546,9 +546,9 @@ export default function PurchasePlanCalendarView() {
 
       {/* Lưới Lịch Tháng (Thứ 2 -> Chủ Nhật) */}
       <div className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs overflow-x-auto">
-        <div className="min-w-[1260px]">
+        <div className="md:min-w-[1260px]">
           {/* Header Thứ 2 -> Chủ Nhật */}
-          <div className="grid grid-cols-7 gap-3.5 mb-3.5">
+          <div className="hidden md:grid grid-cols-7 gap-3.5 mb-3.5">
             {WEEKDAY_HEADERS.map((wd) => (
               <div
                 key={wd}
@@ -560,9 +560,9 @@ export default function PurchasePlanCalendarView() {
           </div>
 
           {/* Các ô ngày */}
-          <div className="grid grid-cols-7 gap-3.5">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-7 md:gap-3.5">
             {Array.from({ length: leadingEmpty }).map((_, idx) => (
-              <div key={`empty-${idx}`} className="min-h-[245px]" />
+              <div key={`empty-${idx}`} className="hidden md:block min-h-[245px]" />
             ))}
 
             {monthSummary.days.map((day) => {
@@ -571,7 +571,7 @@ export default function PurchasePlanCalendarView() {
                 return (
                   <div
                     key={day.dateIso}
-                    className="min-h-[245px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/30 p-3 flex flex-col justify-between text-slate-400"
+                    className="min-h-0 md:min-h-[245px] rounded-2xl border border-dashed border-slate-200 bg-slate-50/30 p-3 flex flex-col justify-between text-slate-400"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-base font-bold text-slate-400">{day.dayNumber}</span>
@@ -605,7 +605,7 @@ export default function PurchasePlanCalendarView() {
                 <div
                   key={day.dateIso}
                   onClick={() => setSelectedDay(day)}
-                  className={`group min-h-[245px] rounded-2xl border p-3 text-left flex flex-col gap-2.5 transition-all cursor-pointer ${
+                  className={`group min-h-0 md:min-h-[245px] rounded-2xl border p-3 text-left flex flex-col gap-2.5 transition-all cursor-pointer ${
                     isHidden
                       ? 'border-dashed border-amber-300 bg-amber-50/30 opacity-65'
                       : hasAny
