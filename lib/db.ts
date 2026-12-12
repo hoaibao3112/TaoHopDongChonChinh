@@ -148,6 +148,15 @@ export async function ensureTables(): Promise<void> {
       );
       CREATE INDEX IF NOT EXISTS idx_contract_workbook_backups_created
         ON contract_workbook_backups (created_at DESC);
+      CREATE TABLE IF NOT EXISTS active_contract_workbook (
+        id VARCHAR(20) PRIMARY KEY,
+        file_name VARCHAR(255) NOT NULL,
+        file_size_bytes INT NOT NULL,
+        sha256 VARCHAR(64) NOT NULL,
+        uploaded_by VARCHAR(64) NOT NULL DEFAULT '',
+        file_data BYTEA NOT NULL,
+        uploaded_at TIMESTAMPTZ DEFAULT NOW()
+      );
       CREATE TABLE IF NOT EXISTS progress_daily_reports (
         date_iso VARCHAR(20) PRIMARY KEY,
         plan_day JSONB,
@@ -1281,6 +1290,73 @@ export async function deleteContractBackupFromDb(id: string): Promise<boolean> {
     return true;
   } catch (err) {
     console.warn('[DB deleteContractBackup Warning]:', err);
+    return false;
+  }
+}
+
+export interface DbActiveContractWorkbook {
+  fileName: string;
+  fileSizeBytes: number;
+  sha256: string;
+  uploadedBy: string;
+  uploadedAt: string;
+  fileData: Buffer;
+}
+
+/** File hợp đồng đang dùng chung cho toàn hệ thống (1 bản duy nhất, id = 'current'). */
+export async function getActiveContractWorkbookFromDb(): Promise<DbActiveContractWorkbook | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT file_name, file_size_bytes, sha256, uploaded_by, uploaded_at, file_data
+       FROM active_contract_workbook WHERE id = 'current'`
+    );
+    if (res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      fileName: String(r.file_name),
+      fileSizeBytes: Number(r.file_size_bytes),
+      sha256: String(r.sha256),
+      uploadedBy: String(r.uploaded_by || ''),
+      uploadedAt: r.uploaded_at ? new Date(r.uploaded_at).toISOString() : new Date().toISOString(),
+      fileData: Buffer.from(r.file_data),
+    };
+  } catch (err) {
+    console.error('Lỗi đọc file hợp đồng đang dùng từ DB:', err);
+    return null;
+  }
+}
+
+/** Ghi đè file đang dùng. Dữ liệu cũ được giữ ở contract_workbook_backups trước khi gọi hàm này. */
+export async function upsertActiveContractWorkbookToDb(record: {
+  fileName: string;
+  fileSizeBytes: number;
+  sha256: string;
+  uploadedBy: string;
+  fileData: Buffer;
+}): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query(
+      `INSERT INTO active_contract_workbook
+        (id, file_name, file_size_bytes, sha256, uploaded_by, file_data, uploaded_at)
+       VALUES ('current', $1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         file_name = EXCLUDED.file_name,
+         file_size_bytes = EXCLUDED.file_size_bytes,
+         sha256 = EXCLUDED.sha256,
+         uploaded_by = EXCLUDED.uploaded_by,
+         file_data = EXCLUDED.file_data,
+         uploaded_at = NOW()`,
+      [record.fileName, record.fileSizeBytes, record.sha256, record.uploadedBy, record.fileData]
+    );
+    return true;
+  } catch (err) {
+    console.error('Lỗi ghi file hợp đồng đang dùng vào DB:', err);
     return false;
   }
 }

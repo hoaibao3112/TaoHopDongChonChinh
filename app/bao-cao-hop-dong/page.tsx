@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { isServerComponentAuthenticated } from '@/lib/auth';
 import AppHeader from '@/components/AppHeader';
 import BaoCaoHopDongView from '@/components/BaoCaoHopDongView';
+import ContractWorkbookUploadCard from '@/components/ContractWorkbookUploadCard';
 
 export const metadata = {
   title: 'Báo Cáo Hợp Đồng | XNK Chơn Chính',
@@ -21,6 +22,7 @@ export default async function BaoCaoHopDongPage() {
       <AppHeader />
 
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+        <ContractWorkbookUploadCard />
         <BaoCaoHopDongView />
       </main>
     </div>

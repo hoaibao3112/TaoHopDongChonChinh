@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { getRequestUserRole } from '@/lib/auth';
+import { getActiveContractWorkbook } from '@/lib/contract-workbook/active-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,21 @@ export async function GET(req: NextRequest) {
       { error: 'Không có quyền truy cập Báo Cáo Hợp Đồng' },
       { status: 403 }
     );
+  }
+
+  // Ưu tiên file người dùng đã nạp lên hệ thống; chưa có thì dùng file mẫu trên máy chủ
+  const active = await getActiveContractWorkbook();
+  if (active) {
+    return new NextResponse(new Uint8Array(active.fileData), {
+      status: 200,
+      headers: {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'X-Sample-Filename': encodeURIComponent(active.fileName),
+        'X-Sample-Mtime': active.uploadedAt,
+        'Cache-Control': 'no-store, max-age=0',
+      },
+    });
   }
 
   try {

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getServerComponentUserRole, isServerComponentAuthenticated } from '@/lib/auth';
 import AppHeader from '@/components/AppHeader';
 import PurchasePlanCalendarView from '@/components/PurchasePlanCalendarView';
+import ContractWorkbookUploadCard from '@/components/ContractWorkbookUploadCard';
 
 export const metadata = {
   title: 'Lịch Kế Hoạch Thu Mua (Khô & Tươi) | XNK Chơn Chính',
@@ -32,6 +33,7 @@ export default async function KeHoachThuMuaPage() {
       <AppHeader />
 
       <main className="mx-auto w-full px-2 pt-4 sm:px-5">
+        <ContractWorkbookUploadCard />
         <PurchasePlanCalendarView />
       </main>
     </div>
