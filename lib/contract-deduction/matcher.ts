@@ -267,7 +267,9 @@ export function buildRowStatesForProposal(
 function buildDuplicateWarning(
   group: ContractGroup,
   targetDateIso: string,
-  slips: RiceSlipCandidate[]
+  slips: RiceSlipCandidate[],
+  addedKg: number,
+  addedDeposit: number
 ): string {
   const warnings: string[] = [];
   const sameDateRows = group.rows.filter(
@@ -281,6 +283,21 @@ function buildDuplicateWarning(
         targetDateIso
       )}`
     );
+  }
+
+  if (sameDateRows.length > 0) {
+    const sumKgOnDate = sameDateRows.reduce((s, r) => s + r.existingReceivedKg, 0);
+    const sumDepositOnDate = sameDateRows.reduce((s, r) => s + r.existingDeductedDeposit, 0);
+    if (addedKg > 0 && Math.abs(sumKgOnDate - addedKg) < 1) {
+      warnings.push(
+        `Số kg đang nhập (${addedKg.toLocaleString('vi-VN')} kg) trùng số kg đã nhập ngày ${formatIsoDmy(targetDateIso)}`
+      );
+    }
+    if (addedDeposit > 0 && Math.abs(sumDepositOnDate - addedDeposit) < 1) {
+      warnings.push(
+        `Tiền trừ cọc đang nhập (${addedDeposit.toLocaleString('vi-VN')}đ) trùng tiền đã trừ ngày ${formatIsoDmy(targetDateIso)}`
+      );
+    }
   }
 
   const existingVehUpper = group.rows
@@ -354,7 +371,9 @@ export function buildDeductionProposals(
       possibleDuplicateWarning = buildDuplicateWarning(
         matched.group,
         targetDateIso,
-        bucketSlips
+        bucketSlips,
+        totalAddedKg,
+        totalAddedDeposit
       );
     }
 
