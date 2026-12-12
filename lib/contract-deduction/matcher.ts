@@ -49,6 +49,15 @@ function findBestMatchingGroup(
   confidence: MatchConfidence;
   note: string;
 } {
+  // "01+02", "01, 02", "01 và 02": một dòng phiếu cho nhiều hợp đồng -> không tự đoán
+  if (/[+,;&]|\s(và|va)\s/i.test(contractNoRaw || '')) {
+    return {
+      group: null,
+      confidence: 'unmatched',
+      note: `Số HĐ trên file lúa ghi nhiều hợp đồng ("${contractNoRaw}"). Hãy chọn HĐ đúng bằng tay, hoặc nhập phiếu này thành 2 dòng riêng cho từng HĐ.`,
+    };
+  }
+
   const sNorm = normalizeSupplierKey(supplierRaw);
   const cNorm = normalizeContractNoKey(contractNoRaw);
   const expectedCat = source === 'fresh' ? 'TUOI' : 'KHO';
@@ -264,55 +273,90 @@ export function buildRowStatesForProposal(
   };
 }
 
-function buildDuplicateWarning(
+function normalizeVehicleKey(raw: string): string {
+  return (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function parseVehicleKeys(raw: string): string[] {
+  return (raw || '')
+    .split(/[\n,;|]+/)
+    .map(normalizeVehicleKey)
+    .filter(Boolean);
+}
+
+export interface DuplicateCheck {
+  state: DeductionProposal['deductionState'];
+  text: string;
+}
+
+/**
+ * So khớp phiếu đang nhập với dữ liệu ĐÃ TRỪ của chính hợp đồng trong CÙNG NGÀY.
+ * - full: mọi xe của phiếu đã có trong dòng cùng ngày VÀ kg/tiền khớp -> đã trừ rồi
+ * - partial: chỉ một phần khớp -> cảnh báo, người dùng tự quyết
+ * - none: chưa trừ (hoặc trừ ngày khác, không cảnh báo)
+ */
+export function buildDuplicateCheck(
   group: ContractGroup,
   targetDateIso: string,
   slips: RiceSlipCandidate[],
   addedKg: number,
   addedDeposit: number
-): string {
-  const warnings: string[] = [];
+): DuplicateCheck {
   const sameDateRows = group.rows.filter(
     (r) =>
       r.existingDeductDateIso === targetDateIso &&
       (!isZeroAmount(r.existingReceivedKg) || !isZeroAmount(r.existingDeductedDeposit))
   );
-  if (sameDateRows.length > 0) {
-    warnings.push(
-      `Dòng ${sameDateRows.map((r) => `#${r.rowNumber}`).join(', ')} đã có ngày trừ cọc ${formatIsoDmy(
-        targetDateIso
-      )}`
-    );
+  if (sameDateRows.length === 0) return { state: 'none', text: '' };
+
+  const existingVehicles = new Set<string>();
+  for (const r of sameDateRows) {
+    for (const key of parseVehicleKeys(r.existingVehicles)) existingVehicles.add(key);
+  }
+  const incomingVehicles = Array.from(
+    new Set(slips.flatMap((s) => parseVehicleKeys(s.phuongTien)))
+  );
+  const matchedVehicles = incomingVehicles.filter((v) => existingVehicles.has(v));
+  const allVehiclesOnDate =
+    incomingVehicles.length > 0 && matchedVehicles.length === incomingVehicles.length;
+
+  const sumKgOnDate = sameDateRows.reduce((s, r) => s + r.existingReceivedKg, 0);
+  const sumDepositOnDate = sameDateRows.reduce((s, r) => s + r.existingDeductedDeposit, 0);
+  const kgMatches = addedKg > 0 && Math.abs(sumKgOnDate - addedKg) < 1;
+  const depositMatches = addedDeposit > 0 && Math.abs(sumDepositOnDate - addedDeposit) < 1;
+
+  const dateLabel = formatIsoDmy(targetDateIso);
+  const rowsLabel = sameDateRows.map((r) => `#${r.rowNumber}`).join(', ');
+
+  const full =
+    allVehiclesOnDate &&
+    (addedKg > 0 ? kgMatches : true) &&
+    (addedDeposit > 0 ? depositMatches : true);
+  if (full) {
+    return {
+      state: 'full',
+      text: `Dòng ${rowsLabel} đã trừ ngày ${dateLabel} với đúng xe ${matchedVehicles.join(', ')}, ${addedKg.toLocaleString('vi-VN')} kg, ${addedDeposit.toLocaleString('vi-VN')}đ.`,
+    };
   }
 
-  if (sameDateRows.length > 0) {
-    const sumKgOnDate = sameDateRows.reduce((s, r) => s + r.existingReceivedKg, 0);
-    const sumDepositOnDate = sameDateRows.reduce((s, r) => s + r.existingDeductedDeposit, 0);
-    if (addedKg > 0 && Math.abs(sumKgOnDate - addedKg) < 1) {
-      warnings.push(
-        `Số kg đang nhập (${addedKg.toLocaleString('vi-VN')} kg) trùng số kg đã nhập ngày ${formatIsoDmy(targetDateIso)}`
-      );
-    }
-    if (addedDeposit > 0 && Math.abs(sumDepositOnDate - addedDeposit) < 1) {
-      warnings.push(
-        `Tiền trừ cọc đang nhập (${addedDeposit.toLocaleString('vi-VN')}đ) trùng tiền đã trừ ngày ${formatIsoDmy(targetDateIso)}`
-      );
-    }
-  }
+  const hasAnyMatch = matchedVehicles.length > 0 || kgMatches || depositMatches;
+  if (!hasAnyMatch) return { state: 'none', text: '' };
 
-  const existingVehUpper = group.rows
-    .map((r) => r.existingVehicles.toUpperCase())
-    .join('\n');
-  const dupVehicles = slips
-    .map((s) => s.phuongTien.trim())
-    .filter((v) => v && existingVehUpper.includes(v.toUpperCase()));
-  if (dupVehicles.length > 0) {
-    warnings.push(`Phương tiện đã xuất hiện trong HĐ: ${Array.from(new Set(dupVehicles)).join(', ')}`);
+  const parts: string[] = [`Dòng ${rowsLabel} đã có ngày trừ cọc ${dateLabel}`];
+  if (matchedVehicles.length > 0) {
+    parts.push(`xe ${matchedVehicles.join(', ')} đã có trong ngày này`);
   }
-
-  return warnings.join(' · ');
+  if (kgMatches) parts.push('số kg đang nhập trùng số kg đã nhập');
+  if (depositMatches) parts.push('tiền cọc đang nhập trùng tiền đã trừ');
+  return {
+    state: 'partial',
+    text: `${parts.join(' · ')}. Kiểm tra trước khi xuất.`,
+  };
 }
 
+/**
+ * Chuyển danh sách DeductionProposal từ phiếu lúa thành đề xuất trừ.
+ */
 export function buildDeductionProposals(
   slips: RiceSlipCandidate[],
   groups: ContractGroup[],
@@ -353,6 +397,7 @@ export function buildDeductionProposals(
     let isEarlyDelivery = false;
     let earlyReasons: string[] = [];
     let possibleDuplicateWarning = '';
+    let deductionState: DeductionProposal['deductionState'] = 'none';
     const isClosedOnlyMatch = Boolean(matched.group?.isFullyClosed);
 
     if (matched.group) {
@@ -368,13 +413,15 @@ export function buildDeductionProposals(
       rowStates = stateInfo.rowStates;
       isEarlyDelivery = stateInfo.isEarlyDelivery;
       earlyReasons = stateInfo.earlyReasons;
-      possibleDuplicateWarning = buildDuplicateWarning(
+      const dup = buildDuplicateCheck(
         matched.group,
         targetDateIso,
         bucketSlips,
         totalAddedKg,
         totalAddedDeposit
       );
+      possibleDuplicateWarning = dup.text;
+      deductionState = dup.state;
     }
 
     proposals.push({
@@ -398,12 +445,19 @@ export function buildDeductionProposals(
       earlyReasons,
       rowStates,
       possibleDuplicateWarning,
-      skip: !matched.group || isClosedOnlyMatch,
+      deductionState,
+      // Đã trừ đủ rồi thì mặc định KHÔNG xuất lại; người dùng có thể tích lại bằng tay
+      skip:
+        !matched.group ||
+        isClosedOnlyMatch ||
+        deductionState === 'full' ||
+        bucketSlips.some((s) => s.phuongTienLoai !== 'GHE'),
     });
   }
 
   return proposals;
 }
+
 
 /**
  * Chuyển danh sách DeductionProposal đã chỉnh sửa bởi người dùng thành lệnh patch XML từng ô.

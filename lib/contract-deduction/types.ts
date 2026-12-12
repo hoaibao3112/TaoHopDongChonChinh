@@ -2,6 +2,8 @@ export type RiceSourceKind = 'fresh' | 'dry';
 
 export type ContractRowStatusValue = 'MỚI' | 'ĐANG NHẬN' | 'HẾT HĐ' | string;
 
+export type VehicleKind = 'GHE' | 'XE' | 'UNKNOWN';
+
 export interface RiceSlipCandidate {
   id: string;
   source: RiceSourceKind;
@@ -12,6 +14,8 @@ export interface RiceSlipCandidate {
   nhanVienThuMua: string;
   nhaCungCap: string;
   phuongTien: string;
+  /** Suy ra từ tên phương tiện: GHE/TÀU/SALAN/XUỒNG = GHE; biển số = XE; còn lại = UNKNOWN */
+  phuongTienLoai: VehicleKind;
   loaiLua: string;
   soLuongKg: number;
   truCoc: number;
@@ -27,6 +31,8 @@ export interface RiceExtractionResult {
   availableDates: string[];
   freshRowsTotal: number;
   dryRowsTotal: number;
+  /** Cảnh báo cho người dùng: nhập nhầm, ghe không HĐ, xe ghi HĐ, phương tiện chưa rõ */
+  warnings: string[];
 }
 
 export interface ContractSheetRow {
@@ -112,6 +118,8 @@ export interface DeductionProposal {
 
   /** Có cảnh báo đã trừ trước đó cùng ngày/phương tiện hay chưa */
   possibleDuplicateWarning: string;
+  /** none = not deducted yet; partial = some matches on same date; full = already deducted (skip by default) */
+  deductionState: 'none' | 'partial' | 'full';
 
   skip: boolean;
 }

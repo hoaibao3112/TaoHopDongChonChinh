@@ -63,6 +63,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
         nhanVienThuMua: 'ĐẠT',
         nhaCungCap: 'THÊM VĨNH ĐẠI',
         phuongTien: 'GHE MINH TÂM',
+        phuongTienLoai: 'GHE',
         loaiLua: 'OM18',
         soLuongKg: 128500,
         truCoc: 25000000,
@@ -80,6 +81,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
         nhanVienThuMua: 'NHÂN',
         nhaCungCap: 'ĐÀO VỊ THANH',
         phuongTien: 'NGUYÊN NGUYÊN 05',
+        phuongTienLoai: 'GHE',
         loaiLua: 'OM18',
         soLuongKg: 145000,
         truCoc: 30000000,
@@ -97,6 +99,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
         nhanVienThuMua: 'THỨC',
         nhaCungCap: 'LIÊN CAI LẬY',
         phuongTien: 'NGUYÊN NGUYÊN 01',
+        phuongTienLoai: 'GHE',
         loaiLua: 'OM18',
         soLuongKg: 300000,
         truCoc: 60000000,
@@ -114,6 +117,7 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
         nhanVienThuMua: 'THỨC',
         nhaCungCap: 'LIÊN CAI LẬY',
         phuongTien: 'NGUYÊN NGUYÊN 08',
+        phuongTienLoai: 'GHE',
         loaiLua: 'OM18',
         soLuongKg: 265000,
         truCoc: 54000000,
@@ -296,8 +300,8 @@ describe('Contract Deduction Engine & Surgical XML Patcher', () => {
     const wb = XLSX.utils.book_new();
     const sheetData = [
       ['SỐ HĐ', 'NGÀY CÂN', 'NHÂN VIÊN THU MUA', 'KHÁCH HÀNG', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'MÃ LÔ', 'SỐ LƯỢNG', 'GIÁ', 'THÀNH TIỀN', 'TRỪ TẠM ỨNG', 'TRỪ CỌC', 'TẠM ỨNG'],
-      ['01', '2026-12-06', 'ĐẠT', 'DÂN MỘC HÓA', 'XE 1', 'OM18', 'L1', 50000.4, 7600, 380003040, 0, 100000000 / 3, 0],
-      ['01', '2026-12-06', 'ĐẠT', 'DÂN MỘC HÓA', 'XE 2', 'OM18', 'L2', 49999.6, 7600, 379996960, 0, (100000000 * 2) / 3, 0],
+      ['01', '2026-12-06', 'ĐẠT', 'DÂN MỘC HÓA', 'GHE 1', 'OM18', 'L1', 50000.4, 7600, 380003040, 0, 100000000 / 3, 0],
+      ['01', '2026-12-06', 'ĐẠT', 'DÂN MỘC HÓA', 'GHE 2', 'OM18', 'L2', 49999.6, 7600, 379996960, 0, (100000000 * 2) / 3, 0],
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetData), 'LUA TUOI (2)');
     const freshMiniBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });

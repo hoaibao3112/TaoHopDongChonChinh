@@ -1,3 +1,4 @@
+import { removeVietnameseTones } from '../dang-tai/unaccent';
 import * as XLSX from 'xlsx';
 import {
   findCol,
@@ -32,14 +33,22 @@ export function getYesterdayVietnamIso(now = new Date()): string {
   }
 }
 
-function isContractRelatedSlip(soHd: string, truCoc: number): boolean {
-  const cleaned = soHd.trim().toUpperCase();
-  if (truCoc >= 0.5) return true;
-  if (!cleaned || cleaned === '0' || cleaned === '00' || cleaned === 'KHONG' || cleaned === 'KHÔNG') {
-    return false;
-  }
-  return true;
+export function classifyVehicle(rawName: string): 'GHE' | 'XE' | 'UNKNOWN' {
+  const folded = removeVietnameseTones(rawName || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!folded) return 'UNKNOWN';
+  if (/\b(GHE|TAU|SALAN|XUONG)\b/.test(folded)) return 'GHE';
+  // Ghe của nhóm NGUYÊN NGUYÊN (không có biển số)
+  if (/^NGUYEN NGUYEN\b/.test(folded)) return 'GHE';
+  if (/\bXE\b/.test(folded)) return 'XE';
+  if (/^\d{2}[A-Z]{1,2}\d?[-. ]?\d{4,6}$/.test(folded)) return 'XE';
+  return 'UNKNOWN';
 }
+
+function hasContractNumber(soHd: string): boolean {
+  const cleaned = (soHd || '').trim().toUpperCase().replace(/\s+/g, '');
+  return !(!cleaned || cleaned === '0' || cleaned === '00' || cleaned === 'KHONG' || cleaned === 'KHÔNG');
+}
+
 
 function parseSingleRiceWorkbook(
   buffer: ArrayBuffer | Uint8Array | Buffer | null | undefined,
@@ -116,6 +125,7 @@ function parseSingleRiceWorkbook(
       nhanVienThuMua: normalizeText(r[cBuyer]).toUpperCase(),
       nhaCungCap: supplier,
       phuongTien: normalizeText(r[cVehicle]).toUpperCase(),
+      phuongTienLoai: classifyVehicle(normalizeText(r[cVehicle])),
       loaiLua: normalizeText(r[cVariety]).toUpperCase(),
       soLuongKg,
       truCoc: toNumber(r[cDeposit]),
@@ -149,11 +159,26 @@ export function extractRiceIntakeForDate(
   const contractSlips: RiceSlipCandidate[] = [];
   const outsideOrNoContractSlips: RiceSlipCandidate[] = [];
 
+  const warnings: string[] = [];
+
   for (const slip of forDate) {
-    if (isContractRelatedSlip(slip.soHd, slip.truCoc)) {
+    const hasContract = hasContractNumber(slip.soHd);
+    if (slip.phuongTienLoai === 'GHE' && hasContract) {
       contractSlips.push(slip);
     } else {
       outsideOrNoContractSlips.push(slip);
+    }
+
+    const label = `dòng ${slip.rowNumber} · ${slip.nhaCungCap || '(trống)'} · ${slip.phuongTien || '(trống phương tiện)'} · ${Math.round(slip.soLuongKg).toLocaleString('vi-VN')} kg`;
+    if (slip.phuongTienLoai === 'XE' && hasContract) {
+      warnings.push(`XE không trừ: ${label} ghi số HĐ "${slip.soHd}". Nếu đây là ghe/tàu, hãy sửa tên phương tiện trong file lúa.`);
+    } else if (slip.phuongTienLoai === 'UNKNOWN' && hasContract) {
+      warnings.push(`Chưa rõ ghe hay xe nên KHÔNG trừ: ${label} ghi số HĐ "${slip.soHd}". Nếu là ghe/tàu, hãy trừ bằng tay.`);
+    } else if (slip.phuongTienLoai === 'GHE' && !hasContract) {
+      warnings.push(`Ghe/tàu nhận KHÔNG có hợp đồng: ${label}. Không trừ, chỉ báo để bạn kiểm tra.`);
+    }
+    if (!hasContract && slip.truCoc >= 0.5) {
+      warnings.push(`Có trừ cọc ${Math.round(slip.truCoc).toLocaleString('vi-VN')}đ nhưng số HĐ "${slip.soHd || '(trống)'}" (${label}): không trừ, hãy kiểm tra lại.`);
     }
   }
 
@@ -161,6 +186,7 @@ export function extractRiceIntakeForDate(
     targetDateIso: effectiveTarget,
     contractSlips,
     outsideOrNoContractSlips,
+    warnings,
     availableDates,
     freshRowsTotal: freshAll.length,
     dryRowsTotal: dryAll.length,

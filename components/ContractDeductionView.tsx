@@ -17,10 +17,12 @@ import { parseContractWorkbookForDeduction } from '@/lib/contract-deduction/cont
 import { applyContractDeductionPatchesToWorkbook } from '@/lib/contract-deduction/excel-patcher';
 import {
   buildDeductionProposals,
+  buildDuplicateCheck,
   buildPatchInstructionsFromProposals,
   buildRowStatesForProposal,
 } from '@/lib/contract-deduction/matcher';
 import {
+  classifyVehicle,
   extractRiceIntakeForDate,
   getYesterdayVietnamIso,
 } from '@/lib/contract-deduction/rice-extractor';
@@ -407,6 +409,7 @@ export default function ContractDeductionView() {
       nhanVienThuMua: '',
       nhaCungCap: supplier,
       phuongTien: manualForm.phuongTien.trim(),
+      phuongTienLoai: classifyVehicle(manualForm.phuongTien),
       loaiLua: manualForm.loaiLua.trim() || (isDry ? 'Lúa khô' : 'Lúa tươi'),
       soLuongKg: kg,
       truCoc: dep,
@@ -478,6 +481,19 @@ export default function ContractDeductionView() {
         p.overrideAddedDeposit !== undefined
           ? p.overrideAddedDeposit
           : p.totalAddedDeposit;
+      const addedKgForCheck =
+        p.overrideAddedKg !== undefined ? p.overrideAddedKg : p.totalAddedKg;
+      const addedDepForCheck =
+        p.overrideAddedDeposit !== undefined
+          ? p.overrideAddedDeposit
+          : p.totalAddedDeposit;
+      const dup = buildDuplicateCheck(
+        group,
+        p.targetDateIso,
+        p.slips,
+        addedKgForCheck,
+        addedDepForCheck
+      );
       const stateInfo = buildRowStatesForProposal(
         group,
         nextTargetRow,
@@ -494,7 +510,9 @@ export default function ContractDeductionView() {
         rowStates: stateInfo.rowStates,
         isEarlyDelivery: stateInfo.isEarlyDelivery,
         earlyReasons: stateInfo.earlyReasons,
-        skip: false,
+        skip: dup.state === 'full',
+        deductionState: dup.state,
+        possibleDuplicateWarning: dup.text,
       };
     });
   };
@@ -551,6 +569,7 @@ export default function ContractDeductionView() {
         nextKg,
         nextDep
       );
+      const dup = buildDuplicateCheck(group, p.targetDateIso, p.slips, nextKg, nextDep);
       return {
         ...p,
         overrideAddedKg: nextKg,
@@ -558,6 +577,9 @@ export default function ContractDeductionView() {
         rowStates: stateInfo.rowStates,
         isEarlyDelivery: stateInfo.isEarlyDelivery,
         earlyReasons: stateInfo.earlyReasons,
+        deductionState: dup.state,
+        possibleDuplicateWarning: dup.text,
+        skip: dup.state === 'full',
       };
     });
   };
@@ -1194,6 +1216,19 @@ export default function ContractDeductionView() {
         )}
       </section>
 
+      {riceExtraction && riceExtraction.warnings.length > 0 && (
+        <section className="rounded-2xl bg-amber-50 p-4 sm:p-5 ring-1 ring-amber-300 space-y-2">
+          <h2 className="text-sm sm:text-base font-bold text-amber-900">
+            Cảnh báo phương tiện &amp; hợp đồng (ngày {formatIsoToDmy(riceExtraction.targetDateIso)})
+          </h2>
+          <ul className="list-disc pl-5 space-y-1 text-xs text-amber-900">
+            {riceExtraction.warnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Bước 2: Bảng đối chiếu & Cảnh báo Nhận Sớm */}
       {(riceExtraction || proposals.length > 0) && (
         <section className="space-y-4">
@@ -1335,8 +1370,17 @@ export default function ContractDeductionView() {
                         )}
 
                         {prop.possibleDuplicateWarning && (
-                          <div className="rounded-xl bg-rose-50 p-2.5 text-xs font-semibold text-rose-900 ring-1 ring-rose-300">
-                            ⚠️ Kiểm tra trùng lặp: {prop.possibleDuplicateWarning}
+                          <div
+                            className={`rounded-xl p-2.5 text-xs font-semibold ring-1 ${
+                              prop.deductionState === 'full'
+                                ? 'bg-slate-100 text-slate-700 ring-slate-300'
+                                : 'bg-amber-50 text-amber-900 ring-amber-300'
+                            }`}
+                          >
+                            {prop.deductionState === 'full'
+                              ? '✅ ĐÃ TRỪ RỒI (đã tự bỏ tích): '
+                              : '⚠️ Kiểm tra trùng lặp: '}
+                            {prop.possibleDuplicateWarning}
                           </div>
                         )}
                       </div>
