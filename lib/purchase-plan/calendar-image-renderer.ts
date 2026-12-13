@@ -58,6 +58,14 @@ function getFrameColors(level: PlanColorLevel): {
   return { bg: '#f8fafc', border: '#e2e8f0', text: '#94a3b8', subText: '#94a3b8' };
 }
 
+function loadLogoImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Logo load failed'));
+    img.src = src;
+  });
+}
 function getLeadingEmptyCells(monthKey: string): number {
   const [mStr, yStr] = monthKey.split('/');
   const m = Number(mStr);
@@ -121,6 +129,23 @@ export async function renderPurchasePlanCalendarPng(params: {
   ctx.font = '900 48px "Segoe UI", Arial, sans-serif';
   ctx.fillText(`KẾ HOẠCH THU MUA THÁNG ${monthSummary.monthKey}`, width / 2, padY + 94);
 
+  // Logo ben trai khoi ten cong ty + tieu de (loi logo khong lam hong anh xuat)
+  try {
+    const logo = await loadLogoImage('/logo.png');
+    ctx.save();
+    ctx.font = '900 48px "Segoe UI", Arial, sans-serif';
+    const titleW = ctx.measureText(
+      'K\u1EBE HO\u1EA0CH THU MUA TH\u00C1NG ' + monthSummary.monthKey
+    ).width;
+    const logoH = 112;
+    const logoW = logoH * (logo.naturalWidth / logo.naturalHeight);
+    const logoX = width / 2 - titleW / 2 - logoW - 40;
+    const logoY = padY + 2;
+    ctx.drawImage(logo, logoX, logoY, logoW, logoH);
+    ctx.restore();
+  } catch {
+    // bo qua neu khong nap duoc logo
+  }
   // Totals line
   ctx.fillStyle = '#334155';
   ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
