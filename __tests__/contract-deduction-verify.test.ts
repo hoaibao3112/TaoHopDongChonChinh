@@ -1,8 +1,17 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { applyContractDeductionPatchesToWorkbook } from '../lib/contract-deduction/excel-patcher';
-import { verifyPatchedWorkbook } from '../lib/contract-deduction/verify-patched';
-import type { CellPatchInstruction } from '../lib/contract-deduction/types';
+import {
+  measurePatchedDateTotals,
+  reconcileDayTotals,
+  verifyPatchedWorkbook,
+} from '../lib/contract-deduction/verify-patched';
+import type {
+  CellPatchInstruction,
+  ContractGroup,
+  DeductionProposal,
+  RiceSlipCandidate,
+} from '../lib/contract-deduction/types';
 
 async function buildSampleContractBuffer(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -168,5 +177,111 @@ describe('Phase 4: Xác minh file sau khi vá (verifyPatchedWorkbook)', () => {
     expect(res.ok).toBe(false);
     expect(res.errors.some((e) => e.rowNumber === 4 && e.field.includes('kg'))).toBe(true);
     expect(res.errors.some((e) => e.rowNumber === 0 && e.field.includes('Tổng tăng kg'))).toBe(true);
+  });
+
+  it('đối chiếu tổng ngày (reconcileDayTotals & measurePatchedDateTotals): khớp 100% khi đủ cả 2 file lúa và báo lệch khi thiếu 1 phiếu', async () => {
+    const origBuf = await buildSampleContractBuffer();
+    const instructions: CellPatchInstruction[] = [
+      {
+        rowNumber: 3,
+        addedKg: 50000,
+        addedDeposit: 12500000,
+        deductDateIso: '2026-12-11',
+        appendVehiclesText: 'GHE 1\nGHE 2',
+        contractKgForRemainingCache: 100000,
+        newStatus: 'ĐANG NHẬN',
+      },
+    ];
+    const patchedBytes = applyContractDeductionPatchesToWorkbook(
+      origBuf,
+      'CHI TIẾT HĐ 2026',
+      instructions
+    );
+
+    const actualOnDate = measurePatchedDateTotals(patchedBytes, '2026-12-11');
+    expect(actualOnDate).toEqual({ totalKg: 50000, totalDeposit: 12500000 });
+
+    const slips: RiceSlipCandidate[] = [
+      {
+        id: 's1',
+        source: 'fresh',
+        rowNumber: 1,
+        soHd: '01',
+        ngayCanIso: '2026-12-11',
+        ngayCanDmy: '11/12/2026',
+        nhanVienThuMua: '',
+        nhaCungCap: 'THÊM VĨNH ĐẠI',
+        phuongTien: 'GHE 1',
+        phuongTienLoai: 'GHE',
+        loaiLua: 'OM18',
+        soLuongKg: 30000,
+        truCoc: 7500000,
+        tamUng: 0,
+        nganHang: '',
+        ghiChu: '',
+      },
+      {
+        id: 's2',
+        source: 'dry',
+        rowNumber: 2,
+        soHd: '01',
+        ngayCanIso: '2026-12-11',
+        ngayCanDmy: '11/12/2026',
+        nhanVienThuMua: '',
+        nhaCungCap: 'THÊM VĨNH ĐẠI',
+        phuongTien: 'GHE 2',
+        phuongTienLoai: 'GHE',
+        loaiLua: 'OM18',
+        soLuongKg: 20000,
+        truCoc: 5000000,
+        tamUng: 0,
+        nganHang: '',
+        ghiChu: '',
+      },
+    ];
+
+    const groups: ContractGroup[] = [];
+    const matchedProposal = {
+      id: 'p1',
+      source: 'fresh' as const,
+      supplierFromRice: 'THÊM VĨNH ĐẠI',
+      contractNoFromRice: '01',
+      riceVarietyFromRice: 'OM18',
+      targetDateIso: '2026-12-11',
+      slips,
+      totalAddedKg: 50000,
+      totalAddedDeposit: 12500000,
+      vehiclesText: 'GHE 1\nGHE 2',
+      matchedGroupId: 'g1',
+      matchConfidence: 'exact' as const,
+      matchNote: '',
+      targetRowNumber: 3,
+      isEarlyDelivery: false,
+      earlyReasons: [],
+      rowStates: [],
+      possibleDuplicateWarning: '',
+      deductionState: 'none' as const,
+      skip: false,
+    } satisfies DeductionProposal;
+
+    const okRec = reconcileDayTotals({
+      targetDateIso: '2026-12-11',
+      riceContractSlips: slips,
+      contractGroups: groups,
+      proposals: [matchedProposal],
+    });
+    expect(okRec.isMatched).toBe(true);
+    expect(okRec.diffKg).toBe(0);
+    expect(okRec.diffDeposit).toBe(0);
+
+    const skippedRec = reconcileDayTotals({
+      targetDateIso: '2026-12-11',
+      riceContractSlips: slips,
+      contractGroups: groups,
+      proposals: [{ ...matchedProposal, skip: true }],
+    });
+    expect(skippedRec.isMatched).toBe(false);
+    expect(skippedRec.diffKg).toBe(-50000);
+    expect(skippedRec.missingItems).toHaveLength(1);
   });
 });

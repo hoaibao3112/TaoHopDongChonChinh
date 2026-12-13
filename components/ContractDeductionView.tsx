@@ -40,6 +40,8 @@ import {
   RiceSlipCandidate,
 } from '@/lib/contract-deduction/types';
 import {
+  measurePatchedDateTotals,
+  reconcileDayTotals,
   verifyPatchedWorkbook,
   VerifyPatchedError,
 } from '@/lib/contract-deduction/verify-patched';
@@ -185,6 +187,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
   const [showExportConfirmModal, setShowExportConfirmModal] = useState<boolean>(false);
   const [dangerConfirmed, setDangerConfirmed] = useState<boolean>(false);
   const [ledgerErrorConfirmed, setLedgerErrorConfirmed] = useState<boolean>(false);
+  const [reconcileMismatchConfirmed, setReconcileMismatchConfirmed] = useState<boolean>(false);
   const [verifyErrors, setVerifyErrors] = useState<VerifyPatchedError[]>([]);
 
   const freshInputRef = useRef<HTMLInputElement | null>(null);
@@ -806,6 +809,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
     }
     setDangerConfirmed(false);
     setLedgerErrorConfirmed(false);
+    setReconcileMismatchConfirmed(false);
     setShowExportConfirmModal(true);
   };
 
@@ -813,6 +817,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
     if (isExporting || !contractBuffer) return;
     if (summaryStats.dangerCount > 0 && !dangerConfirmed) return;
     if (ledgerLoadError && !ledgerErrorConfirmed) return;
+    if (!dayReconciliation.isMatched && !reconcileMismatchConfirmed) return;
 
     setIsExporting(true);
     setErrorMessage(null);
@@ -842,6 +847,21 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
         setShowExportConfirmModal(false);
         setErrorMessage(
           `Phát hiện ${verifyRes.errors.length} sai lệch khi kiểm tra file sau khi vá. Đã chặn tải file để bảo vệ dữ liệu!`
+        );
+        return;
+      }
+
+      // Kiểm tra lại tổng lượng thực tế của ngày trong file đã vá
+      const actualPatchedTotals = measurePatchedDateTotals(patchedBytes, targetDateIso);
+      if (
+        Math.abs(actualPatchedTotals.totalKg - dayReconciliation.contractAfterExportKg) > 1 ||
+        Math.abs(
+          actualPatchedTotals.totalDeposit - dayReconciliation.contractAfterExportDeposit
+        ) > 1
+      ) {
+        setShowExportConfirmModal(false);
+        setErrorMessage(
+          `Tổng lượng ngày ${formatIsoToDmy(targetDateIso)} trong file xuất ra (${formatNumberVi(actualPatchedTotals.totalKg)} kg / ${formatNumberVi(actualPatchedTotals.totalDeposit)} đ) không khớp với tổng dự kiến (${formatNumberVi(dayReconciliation.contractAfterExportKg)} kg / ${formatNumberVi(dayReconciliation.contractAfterExportDeposit)} đ). Đã chặn tải file!`
         );
         return;
       }
@@ -1003,6 +1023,19 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       return true;
     });
   }, [proposals, statusFilter, onlyEarlyFilter]);
+
+  const dayReconciliation = useMemo(() => {
+    const allDaySlips: RiceSlipCandidate[] = [
+      ...(riceExtraction?.contractSlips || []),
+      ...manualSlipsOnDate,
+    ];
+    return reconcileDayTotals({
+      targetDateIso,
+      riceContractSlips: allDaySlips,
+      contractGroups,
+      proposals,
+    });
+  }, [targetDateIso, riceExtraction, manualSlipsOnDate, contractGroups, proposals]);
 
   const openContractOptions = useMemo(() => {
     return contractGroups
@@ -1706,6 +1739,57 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                 </div>
               </button>
             </div>
+
+            {/* Thanh đối chiếu tổng ngày: 2 File Lúa <-> File Hợp Đồng */}
+            <div
+              className={`rounded-xl p-3 text-xs ring-1 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between ${
+                dayReconciliation.isMatched
+                  ? 'bg-emerald-50 text-emerald-950 ring-emerald-300'
+                  : 'bg-amber-50 text-amber-950 ring-amber-300'
+              }`}
+            >
+              <div className="space-y-0.5">
+                <div className="font-black flex flex-wrap items-center gap-2">
+                  <span>
+                    {dayReconciliation.isMatched
+                      ? `✅ Khớp 100% tổng ngày ${formatIsoToDmy(targetDateIso)} với 2 file lúa`
+                      : `⚠️ Tổng File HĐ sau trừ đang lệch so với 2 file lúa ngày ${formatIsoToDmy(targetDateIso)}`}
+                  </span>
+                </div>
+                <div className="text-[11px] font-medium">
+                  2 File Lúa (Tươi {formatNumberVi(dayReconciliation.riceFreshKg)} + Khô{' '}
+                  {formatNumberVi(dayReconciliation.riceDryKg)}):{' '}
+                  <strong>{formatNumberVi(dayReconciliation.riceTotalKg)} kg</strong> ·{' '}
+                  <strong>{formatNumberVi(dayReconciliation.riceTotalDeposit)} đ</strong>
+                  {'  |  '}
+                  File HĐ (Đã có {formatNumberVi(dayReconciliation.contractExistingOnDateKg)} + Điền thêm{' '}
+                  {formatNumberVi(dayReconciliation.addingKg)}):{' '}
+                  <strong>{formatNumberVi(dayReconciliation.contractAfterExportKg)} kg</strong> ·{' '}
+                  <strong>{formatNumberVi(dayReconciliation.contractAfterExportDeposit)} đ</strong>
+                  {!dayReconciliation.isMatched && (
+                    <>
+                      {'  |  '}
+                      Chênh:{' '}
+                      <strong className="text-rose-700">
+                        {dayReconciliation.diffKg > 0 ? '+' : ''}
+                        {formatNumberVi(dayReconciliation.diffKg)} kg /{' '}
+                        {dayReconciliation.diffDeposit > 0 ? '+' : ''}
+                        {formatNumberVi(dayReconciliation.diffDeposit)} đ
+                      </strong>
+                    </>
+                  )}
+                </div>
+              </div>
+              {!dayReconciliation.isMatched && dayReconciliation.missingItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('attention')}
+                  className="shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-400 hover:bg-amber-100 cursor-pointer"
+                >
+                  Xem {dayReconciliation.missingItems.length} mục chưa trừ
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Danh sách từng Hợp đồng đối chiếu */}
@@ -2376,6 +2460,68 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
               </div>
             </div>
 
+            {/* Đối chiếu tổng ngày 2 File Lúa <-> File Hợp Đồng trước khi xuất */}
+            <div
+              className={`rounded-xl p-3 text-xs ring-1 space-y-2 ${
+                dayReconciliation.isMatched
+                  ? 'bg-emerald-50 text-emerald-950 ring-emerald-300'
+                  : 'bg-amber-50 text-amber-950 ring-amber-300'
+              }`}
+            >
+              <div className="font-black">
+                {dayReconciliation.isMatched
+                  ? `✅ Đối chiếu ngày ${formatIsoToDmy(targetDateIso)}: Khớp 100% với 2 file lúa`
+                  : `⚠️ Đối chiếu ngày ${formatIsoToDmy(targetDateIso)}: Chưa khớp với 2 file lúa`}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <div>Tổng 2 file lúa (có HĐ):</div>
+                <div className="text-right font-bold">
+                  {formatNumberVi(dayReconciliation.riceTotalKg)} kg ·{' '}
+                  {formatNumberVi(dayReconciliation.riceTotalDeposit)} đ
+                </div>
+                <div>Đã trừ sẵn + Sẽ điền thêm:</div>
+                <div className="text-right font-bold">
+                  {formatNumberVi(dayReconciliation.contractAfterExportKg)} kg ·{' '}
+                  {formatNumberVi(dayReconciliation.contractAfterExportDeposit)} đ
+                </div>
+                {!dayReconciliation.isMatched && (
+                  <>
+                    <div className="font-bold text-rose-800">Chênh lệch còn thiếu/dư:</div>
+                    <div className="text-right font-black text-rose-800">
+                      {dayReconciliation.diffKg > 0 ? '+' : ''}
+                      {formatNumberVi(dayReconciliation.diffKg)} kg ·{' '}
+                      {dayReconciliation.diffDeposit > 0 ? '+' : ''}
+                      {formatNumberVi(dayReconciliation.diffDeposit)} đ
+                    </div>
+                  </>
+                )}
+              </div>
+              {!dayReconciliation.isMatched && dayReconciliation.missingItems.length > 0 && (
+                <div className="rounded-lg bg-white/80 p-2 text-[11px] space-y-0.5 ring-1 ring-amber-200 max-h-24 overflow-y-auto">
+                  <div className="font-bold">Các mục chưa được tính vào lần xuất này:</div>
+                  {dayReconciliation.missingItems.map((m) => (
+                    <div key={m.proposalId}>
+                      • {m.supplier} (HĐ {m.contractNo}): {formatNumberVi(m.kg)} kg ·{' '}
+                      {formatNumberVi(m.deposit)} đ — <em>{m.reason}</em>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!dayReconciliation.isMatched && (
+                <label className="flex items-start gap-2 cursor-pointer font-semibold pt-1">
+                  <input
+                    type="checkbox"
+                    checked={reconcileMismatchConfirmed}
+                    onChange={(e) => setReconcileMismatchConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 accent-amber-700"
+                  />
+                  <span>
+                    Tôi đã kiểm tra phần chênh lệch so với 2 file lúa và vẫn muốn xuất file này.
+                  </span>
+                </label>
+              )}
+            </div>
+
             {ledgerLoadError && (
               <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-950 ring-1 ring-rose-300 space-y-2">
                 <div className="font-bold">
@@ -2427,7 +2573,8 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                 disabled={
                   isExporting ||
                   (summaryStats.dangerCount > 0 && !dangerConfirmed) ||
-                  (Boolean(ledgerLoadError) && !ledgerErrorConfirmed)
+                  (Boolean(ledgerLoadError) && !ledgerErrorConfirmed) ||
+                  (!dayReconciliation.isMatched && !reconcileMismatchConfirmed)
                 }
                 className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
               >
