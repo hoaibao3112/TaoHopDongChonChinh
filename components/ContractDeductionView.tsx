@@ -23,7 +23,6 @@ import {
   buildRowStatesForProposal,
 } from '@/lib/contract-deduction/matcher';
 import {
-  classifyVehicle,
   extractRiceIntakeForDate,
   getYesterdayVietnamIso,
 } from '@/lib/contract-deduction/rice-extractor';
@@ -84,36 +83,6 @@ function downloadBlob(blob: Blob, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-type ManualSlipForm = {
-  nhaCungCap: string;
-  soHd: string;
-  loai: 'TUOI' | 'KHO';
-  phuongTien: string;
-  loaiLua: string;
-  soLuongKg: string;
-  truCoc: string;
-  ghiChu: string;
-};
-
-const EMPTY_MANUAL_FORM: ManualSlipForm = {
-  nhaCungCap: '',
-  soHd: '',
-  loai: 'TUOI',
-  phuongTien: '',
-  loaiLua: '',
-  soLuongKg: '',
-  truCoc: '',
-  ghiChu: '',
-};
-
-const MANUAL_INPUT_CLASS =
-  'rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-400';
-
-function parseManualNumber(raw: string): number {
-  const n = Number(raw.replace(/[^\d-]/g, ''));
-  return Number.isFinite(n) ? n : 0;
-}
-
 interface LedgerEntryView {
   id: string;
   slip_key: string;
@@ -125,18 +94,6 @@ interface LedgerEntryView {
   deposit: number;
   committed_by: string;
   committed_at: string;
-}
-
-function buildManualProposals(
-  slips: RiceSlipCandidate[],
-  groups: ContractGroup[],
-  dateIso: string,
-  ledgerKeys?: Set<string>
-): DeductionProposal[] {
-  return slips.map((slip) => {
-    const [built] = buildDeductionProposals([slip], groups, dateIso, ledgerKeys);
-    return { ...built, id: slip.id };
-  });
 }
 
 export default function ContractDeductionView({ userRole }: { userRole?: UserRole | null }) {
@@ -161,10 +118,6 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
   const [onlyEarlyFilter, setOnlyEarlyFilter] = useState<boolean>(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'done' | 'attention'>('all');
   const [showOutsideTrips, setShowOutsideTrips] = useState<boolean>(false);
-
-  const [manualSlips, setManualSlips] = useState<RiceSlipCandidate[]>([]);
-  const manualSlipsRef = useRef<RiceSlipCandidate[]>([]);
-  const [manualForm, setManualForm] = useState<ManualSlipForm>(EMPTY_MANUAL_FORM);
 
   const [serverBackups, setServerBackups] = useState<ContractBackupMetadata[]>([]);
   const [localBackups, setLocalBackups] = useState<LocalContractBackupEntry[]>([]);
@@ -251,13 +204,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
         nextDateIso,
         activeLedger
       );
-      const manual = buildManualProposals(
-        manualSlipsRef.current.filter((s) => s.ngayCanIso === nextDateIso),
-        nextContractGroups,
-        nextDateIso,
-        activeLedger
-      );
-      setProposals([...built, ...manual]);
+      setProposals(built);
     },
     []
   );
@@ -500,84 +447,6 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       setErrorMessage(err instanceof Error ? err.message : 'Lỗi đọc bản sao lưu nội bộ');
     }
   };
-
-  const persistManualSlips = (next: RiceSlipCandidate[]) => {
-    manualSlipsRef.current = next;
-    setManualSlips(next);
-  };
-
-  const updateManualField = (
-    key: Exclude<keyof ManualSlipForm, 'loai'>,
-    value: string
-  ) => {
-    setManualForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleAddManualSlip = () => {
-    setErrorMessage(null);
-    if (contractGroups.length === 0) {
-      setErrorMessage('Vui lòng nạp File Hợp Đồng trước khi nhập tay.');
-      return;
-    }
-    const supplier = manualForm.nhaCungCap.trim();
-    const kg = parseManualNumber(manualForm.soLuongKg);
-    const dep = parseManualNumber(manualForm.truCoc);
-    if (!supplier) {
-      setErrorMessage('Vui lòng nhập tên nhà cung cấp.');
-      return;
-    }
-    if (kg <= 0 && dep <= 0) {
-      setErrorMessage('Vui lòng nhập số kg hoặc tiền trừ cọc.');
-      return;
-    }
-    const isDry = manualForm.loai === 'KHO';
-    const slip: RiceSlipCandidate = {
-      id: `manual-${Date.now()}`,
-      source: isDry ? 'dry' : 'fresh',
-      rowNumber: 0,
-      soHd: manualForm.soHd.trim(),
-      ngayCanIso: targetDateIso,
-      ngayCanDmy: formatIsoToDmy(targetDateIso),
-      nhanVienThuMua: '',
-      nhaCungCap: supplier,
-      phuongTien: manualForm.phuongTien.trim(),
-      phuongTienLoai: classifyVehicle(manualForm.phuongTien),
-      loaiLua: manualForm.loaiLua.trim() || (isDry ? 'Lúa khô' : 'Lúa tươi'),
-      soLuongKg: kg,
-      truCoc: dep,
-      tamUng: 0,
-      nganHang: '',
-      ghiChu: manualForm.ghiChu.trim()
-        ? `Nhập tay: ${manualForm.ghiChu.trim()}`
-        : 'Nhập tay',
-    };
-    persistManualSlips([...manualSlipsRef.current, slip]);
-    setPreviewReport(null);
-    setProposals((prev) => [
-      ...prev,
-      ...buildManualProposals([slip], contractGroups, targetDateIso, ledgerKeysRef.current),
-    ]);
-    setManualForm((prev) => ({ ...EMPTY_MANUAL_FORM, loai: prev.loai }));
-    setStatusMessage(
-      `Đã thêm phiếu nhập tay: ${supplier} — ${formatNumberVi(kg)} kg, cọc ${formatNumberVi(dep)}đ.`
-    );
-  };
-
-  const handleRemoveManualSlip = (slipId: string) => {
-    setPreviewReport(null);
-    persistManualSlips(manualSlipsRef.current.filter((s) => s.id !== slipId));
-    setProposals((prev) => prev.filter((p) => p.id !== slipId));
-  };
-
-  const supplierOptions = useMemo(
-    () => Array.from(new Set(contractGroups.map((g) => g.supplier))).sort(),
-    [contractGroups]
-  );
-
-  const manualSlipsOnDate = useMemo(
-    () => manualSlips.filter((s) => s.ngayCanIso === targetDateIso),
-    [manualSlips, targetDateIso]
-  );
 
   const updateProposalById = (
     propId: string,
@@ -884,10 +753,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       setShowExportConfirmModal(false);
 
       // Ghi sổ phiếu đã trừ (POST ledger)
-      const allDaySlips: RiceSlipCandidate[] = [
-        ...(riceExtraction?.contractSlips || []),
-        ...manualSlipsRef.current.filter((s) => s.ngayCanIso === targetDateIso),
-      ];
+      const allDaySlips: RiceSlipCandidate[] = riceExtraction?.contractSlips || [];
       const fpMap = buildSlipFingerprintMap(allDaySlips);
       const activeProps = proposals.filter((p) => !p.skip && p.matchedGroupId);
       const groupById = new Map(contractGroups.map((g) => [g.groupId, g]));
@@ -1025,17 +891,14 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
   }, [proposals, statusFilter, onlyEarlyFilter]);
 
   const dayReconciliation = useMemo(() => {
-    const allDaySlips: RiceSlipCandidate[] = [
-      ...(riceExtraction?.contractSlips || []),
-      ...manualSlipsOnDate,
-    ];
+    const allDaySlips: RiceSlipCandidate[] = riceExtraction?.contractSlips || [];
     return reconcileDayTotals({
       targetDateIso,
       riceContractSlips: allDaySlips,
       contractGroups,
       proposals,
     });
-  }, [targetDateIso, riceExtraction, manualSlipsOnDate, contractGroups, proposals]);
+  }, [targetDateIso, riceExtraction, contractGroups, proposals]);
 
   const openContractOptions = useMemo(() => {
     return contractGroups
@@ -1459,148 +1322,6 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
           </div>
         </section>
       )}
-
-      {/* Nhập tay phiếu cân không có trong file lúa */}
-      <section className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-slate-900/8 shadow-xs space-y-3">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-sm sm:text-base font-bold text-slate-900">
-            Nhập tay phiếu cân (không có trong file lúa)
-          </h2>
-          <span className="text-xs text-slate-500">
-            Ghi vào ngày cân: {formatIsoToDmy(targetDateIso)}
-          </span>
-        </div>
-
-        {contractGroups.length === 0 && (
-          <p className="text-xs text-amber-700">
-            Cần nạp File Hợp Đồng trước để ghép phiếu nhập tay.
-          </p>
-        )}
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Nhà cung cấp
-            <input
-              list="manual-supplier-list"
-              value={manualForm.nhaCungCap}
-              onChange={(e) => updateManualField('nhaCungCap', e.target.value)}
-              placeholder="VD: TRẦN BẠC LIÊU"
-              className={MANUAL_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Số HĐ
-            <input
-              value={manualForm.soHd}
-              onChange={(e) => updateManualField('soHd', e.target.value)}
-              placeholder="VD: 01"
-              className={MANUAL_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Loại lúa
-            <select
-              value={manualForm.loai}
-              onChange={(e) =>
-                setManualForm((prev) => ({
-                  ...prev,
-                  loai: e.target.value as ManualSlipForm['loai'],
-                }))
-              }
-              className={MANUAL_INPUT_CLASS}
-            >
-              <option value="TUOI">Lúa tươi</option>
-              <option value="KHO">Lúa khô</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Phương tiện
-            <input
-              value={manualForm.phuongTien}
-              onChange={(e) => updateManualField('phuongTien', e.target.value)}
-              placeholder="VD: 65C-12345"
-              className={MANUAL_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Giống lúa (tùy chọn)
-            <input
-              value={manualForm.loaiLua}
-              onChange={(e) => updateManualField('loaiLua', e.target.value)}
-              placeholder="VD: OM 18"
-              className={MANUAL_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Số kg nhận thực tế
-            <input
-              inputMode="numeric"
-              value={manualForm.soLuongKg}
-              onChange={(e) => updateManualField('soLuongKg', e.target.value)}
-              placeholder="VD: 12.500"
-              className={MANUAL_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Tiền trừ cọc (đ)
-            <input
-              inputMode="numeric"
-              value={manualForm.truCoc}
-              onChange={(e) => updateManualField('truCoc', e.target.value)}
-              placeholder="VD: 5.000.000"
-              className={MANUAL_INPUT_CLASS}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-            Ghi chú (tùy chọn)
-            <input
-              value={manualForm.ghiChu}
-              onChange={(e) => updateManualField('ghiChu', e.target.value)}
-              className={MANUAL_INPUT_CLASS}
-            />
-          </label>
-        </div>
-
-        <datalist id="manual-supplier-list">
-          {supplierOptions.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-xs text-slate-500">
-            Phiếu nhập tay được ghép với hợp đồng mở như phiếu từ file lúa, và có cảnh báo trùng nếu số kg hoặc tiền cọc khớp với lần đã trừ cùng ngày.
-          </span>
-          <button
-            type="button"
-            onClick={handleAddManualSlip}
-            disabled={contractGroups.length === 0}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            + Thêm phiếu
-          </button>
-        </div>
-
-        {manualSlipsOnDate.length > 0 && (
-          <ul className="divide-y divide-slate-100 text-xs">
-            {manualSlipsOnDate.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-3 py-2">
-                <span className="text-slate-700">
-                  {s.nhaCungCap} · {s.soHd || 'không số HĐ'} · {s.phuongTien || '—'} ·{' '}
-                  {formatNumberVi(s.soLuongKg)} kg · cọc {formatNumberVi(s.truCoc)}đ
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveManualSlip(s.id)}
-                  className="shrink-0 font-semibold text-rose-600 hover:underline"
-                >
-                  Xóa
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       {riceExtraction && riceExtraction.warnings.length > 0 && (
         <section className="rounded-2xl bg-amber-50 p-4 sm:p-5 ring-1 ring-amber-300 space-y-2">
