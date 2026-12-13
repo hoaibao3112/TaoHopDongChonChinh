@@ -1887,9 +1887,16 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                     </div>
 
                     {/* Chi tiết các chuyến trong ngày tạo nên khoản trừ này */}
-                    <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80 text-xs space-y-1">
-                      <div className="font-bold text-slate-700">
-                        Các chuyến ngày {formatIsoToDmy(prop.targetDateIso)} ({prop.slips.length} chuyến):
+                    <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80 text-xs space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700">
+                          Các phương tiện / chuyến ngày {formatIsoToDmy(prop.targetDateIso)} ({prop.slips.length} chuyến):
+                        </span>
+                        {prop.slips.length > 1 && (
+                          <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-900 ring-1 ring-blue-200">
+                            Gộp {prop.slips.length} PT vào 1 HĐ: {formatNumberVi(addedKg)} kg · Cọc {formatNumberVi(addedDeposit)} đ
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {prop.slips.map((s) => (
@@ -1898,12 +1905,21 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                             className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 ring-1 ring-slate-200 text-slate-800"
                           >
                             <strong>{s.phuongTien || '(Chưa PT)'}</strong>
-                            <span>&bull; {formatNumberVi(s.soLuongKg)} kg</span>
-                            <span>&bull; Cọc: {formatNumberVi(s.truCoc)} đ</span>
+                            <span>• {formatNumberVi(s.soLuongKg)} kg</span>
+                            <span>• Cọc: {formatNumberVi(s.truCoc)} đ</span>
                             <span className="text-slate-400">(#{s.rowNumber})</span>
                           </span>
                         ))}
                       </div>
+                      {matchedGroup && prop.targetRowNumber && (
+                        <div className="pt-1 text-[11px] text-slate-600">
+                          → Sẽ điền vào <strong>dòng #{prop.targetRowNumber}</strong>: Cộng{' '}
+                          <strong>{formatNumberVi(addedKg)} kg</strong> (cột U), cộng cọc{' '}
+                          <strong>{formatNumberVi(addedDeposit)} đ</strong> (cột Q), nối PT{' '}
+                          <strong>{vehiclesText ? vehiclesText.split('\n').join(' + ') : '(trống)'}</strong> (cột S), ngày trừ{' '}
+                          <strong>{formatIsoToDmy(prop.targetDateIso)}</strong> (cột R).
+                        </div>
+                      )}
                     </div>
 
                     {/* Chọn Hợp Đồng, Dòng ghi & Chỉnh số trừ */}

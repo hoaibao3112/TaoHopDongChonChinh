@@ -7,7 +7,10 @@ import {
   computeHighestRiskLevel,
   evaluateProposalRiskFlags,
 } from './risk-checks';
-import { buildSlipFingerprintMap } from './slip-fingerprint';
+import {
+  buildSlipFingerprintMap,
+  normalizeVehicleKey,
+} from './slip-fingerprint';
 import {
   CellPatchInstruction,
   ContractGroup,
@@ -365,10 +368,6 @@ export function buildRowStatesForProposal(
     isEarlyDelivery: earlyReasons.length > 0,
     earlyReasons,
   };
-}
-
-function normalizeVehicleKey(raw: string): string {
-  return (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 function parseVehicleKeys(raw: string): string[] {
