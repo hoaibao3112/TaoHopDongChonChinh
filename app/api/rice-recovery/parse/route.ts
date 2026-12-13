@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { gunzipSync } from 'zlib';
 import { requireAuthRoles, UserRole } from '@/lib/auth';
 import { buildRecoveryReport } from '@/lib/rice-recovery/engine';
 import { buildRecoveryReportWorkbookBuffer } from '@/lib/rice-recovery/export-excel';
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    const parsed = await req.json();
+    const parsed = await readJsonBody(req);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not object');
     body = parsed as Record<string, unknown>;
   } catch {
@@ -112,4 +113,16 @@ function asSheetMap(value: unknown): SheetAoaMap | null {
     if (!Array.isArray(rows)) return null;
   }
   return value as SheetAoaMap;
+}
+
+/**
+ * Trình duyệt nén gzip payload (header X-Body-Encoding: gzip) để lọt giới hạn body ~4.5MB của Vercel.
+ * Không nén thì đọc JSON như bình thường.
+ */
+async function readJsonBody(req: NextRequest): Promise<unknown> {
+  if (req.headers.get('x-body-encoding') === 'gzip') {
+    const raw = Buffer.from(await req.arrayBuffer());
+    return JSON.parse(gunzipSync(raw).toString('utf8'));
+  }
+  return req.json();
 }
