@@ -1,0 +1,1734 @@
+  // ===================== GIAO DIỆN MỚI: dữ liệu hiển thị =====================
+  const [viewTabState, setViewTabState] = useState<TabKey | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const groupById = useMemo(
+    () => new Map(contractGroups.map((g) => [g.groupId, g] as const)),
+    [contractGroups]
+  );
+
+  const verdicts = useMemo(() => {
+    const m = new Map<string, Verdict>();
+    for (const p of proposals) {
+      m.set(p.id, computeVerdict(p, p.matchedGroupId ? groupById.get(p.matchedGroupId) : undefined));
+    }
+    return m;
+  }, [proposals, groupById]);
+
+  const decisionStats = useMemo(() => {
+    let ok = 0;
+    let review = 0;
+    let danger = 0;
+    let done = 0;
+    let unmatched = 0;
+    let pending = 0; // cần xem nhưng chưa tích trừ
+    let confirmedWarn = 0; // có cảnh báo nhưng bạn đã tích trừ
+    for (const p of proposals) {
+      const v = verdicts.get(p.id);
+      if (!v) continue;
+      if (v.kind === 'ok') ok++;
+      else if (v.kind === 'done') done++;
+      else if (v.kind === 'unmatched') {
+        unmatched++;
+        pending++;
+      } else {
+        if (v.kind === 'review') review++;
+        else danger++;
+        if (p.skip) pending++;
+        else confirmedWarn++;
+      }
+    }
+    return { ok, review, danger, done, unmatched, pending, confirmedWarn };
+  }, [proposals, verdicts]);
+
+  // Đối chiếu số lượng: tổng phiếu trong file lúa = sẽ trừ + chưa trừ + đã trừ từ trước
+  const recon = useMemo(() => {
+    const daySlips: RiceSlipCandidate[] = [
+      ...(riceExtraction?.contractSlips ?? []),
+      ...manualSlips.filter((s) => s.ngayCanIso === targetDateIso),
+    ];
+    const sum = (list: RiceSlipCandidate[], key: 'soLuongKg' | 'truCoc') =>
+      list.reduce((s, x) => s + (x[key] || 0), 0);
+
+    const total = { count: daySlips.length, kg: sum(daySlips, 'soLuongKg'), dep: sum(daySlips, 'truCoc') };
+    const sel = { count: 0, kg: 0, dep: 0 };
+    const skip = { count: 0, kg: 0, dep: 0 };
+    const led = { count: 0, kg: 0, dep: 0 };
+    let editedKg = 0;
+    let editedDep = 0;
+
+    for (const p of proposals) {
+      const kg = sum(p.slips, 'soLuongKg');
+      const dep = sum(p.slips, 'truCoc');
+      if (!p.skip && p.matchedGroupId) {
+        sel.count += p.slips.length;
+        sel.kg += kg;
+        sel.dep += dep;
+        editedKg += (p.overrideAddedKg ?? p.totalAddedKg) - kg;
+        editedDep += (p.overrideAddedDeposit ?? p.totalAddedDeposit) - dep;
+      } else {
+        skip.count += p.slips.length;
+        skip.kg += kg;
+        skip.dep += dep;
+      }
+      for (const b of p.blockedByLedgerSlips ?? []) {
+        led.count += 1;
+        led.kg += b.slip.soLuongKg || 0;
+        led.dep += b.slip.truCoc || 0;
+      }
+    }
+
+    const diffKg = Math.round(total.kg - (sel.kg + skip.kg + led.kg));
+    const diffDep = Math.round(total.dep - (sel.dep + skip.dep + led.dep));
+    return {
+      total,
+      sel,
+      skip,
+      led,
+      diffKg,
+      diffDep,
+      balanced: diffKg === 0 && diffDep === 0,
+      editedKg: Math.round(editedKg),
+      editedDep: Math.round(editedDep),
+    };
+  }, [riceExtraction, manualSlips, proposals, targetDateIso]);
+
+  const outsideStats = useMemo(() => {
+    const list = riceExtraction?.outsideOrNoContractSlips ?? [];
+    let suspicious = 0;
+    for (const s of list) if (outsideReason(s).suspicious) suspicious++;
+    return {
+      count: list.length,
+      kg: Math.round(list.reduce((s, x) => s + x.soLuongKg, 0)),
+      suspicious,
+    };
+  }, [riceExtraction]);
+
+  const matchesTab = (p: DeductionProposal, tab: TabKey): boolean => {
+    if (tab === 'all') return true;
+    const v = verdicts.get(p.id);
+    if (tab === 'attention') {
+      return v ? v.kind === 'review' || v.kind === 'danger' || v.kind === 'unmatched' : false;
+    }
+    if (tab === 'selected') return !p.skip && Boolean(p.matchedGroupId);
+    return p.skip;
+  };
+
+  const tabCounts = {
+    attention: proposals.filter((p) => matchesTab(p, 'attention')).length,
+    selected: proposals.filter((p) => matchesTab(p, 'selected')).length,
+    skipped: proposals.filter((p) => matchesTab(p, 'skipped')).length,
+    all: proposals.length,
+  };
+  const viewTab: TabKey = viewTabState ?? (tabCounts.attention > 0 ? 'attention' : 'selected');
+
+  const VERDICT_ORDER: Record<string, number> = { danger: 0, unmatched: 1, review: 2, ok: 3, done: 4 };
+  const visibleProposals = displayedProposals
+    .filter((p) => matchesTab(p, viewTab))
+    .slice()
+    .sort(
+      (a, b) =>
+        (VERDICT_ORDER[verdicts.get(a.id)?.kind ?? 'ok'] ?? 9) -
+        (VERDICT_ORDER[verdicts.get(b.id)?.kind ?? 'ok'] ?? 9)
+    );
+
+  const hasAnyData = riceExtraction !== null || proposals.length > 0;
+  const dateLabel = formatIsoToDmy(targetDateIso);
+  const weekdayLabel = (() => {
+    const d = new Date(`${targetDateIso}T00:00:00`);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('vi-VN', { weekday: 'long' });
+  })();
+
+  type BannerKind = 'empty' | 'green' | 'amber' | 'red';
+  const bannerKind: BannerKind =
+    proposals.length === 0
+      ? 'empty'
+      : summaryStats.dangerCount > 0
+        ? 'red'
+        : decisionStats.pending > 0 || decisionStats.confirmedWarn > 0 || !recon.balanced
+          ? 'amber'
+          : summaryStats.activeCount > 0
+            ? 'green'
+            : 'empty';
+
+  const BANNER_STYLE: Record<BannerKind, string> = {
+    empty: 'bg-slate-50 ring-slate-300 text-slate-900',
+    green: 'bg-emerald-50 ring-emerald-400 text-emerald-950',
+    amber: 'bg-amber-50 ring-amber-400 text-amber-950',
+    red: 'bg-rose-50 ring-rose-500 text-rose-950',
+  };
+  const BANNER_ICON: Record<BannerKind, string> = { empty: 'ℹ️', green: '✅', amber: '⚠️', red: '⛔' };
+
+  const bannerTitle =
+    bannerKind === 'green'
+      ? `Tất cả ${summaryStats.activeCount} hợp đồng khớp chính xác — sẵn sàng xuất file`
+      : bannerKind === 'red'
+        ? `Có ${summaryStats.dangerCount} hợp đồng NGUY HIỂM (trừ vượt) đang được tích trừ`
+        : bannerKind === 'amber'
+          ? 'Còn một số mục cần bạn xem trước khi xuất'
+          : proposals.length === 0
+            ? `Không có chuyến lúa nào theo hợp đồng trong ngày ${dateLabel}`
+            : 'Chưa tích hợp đồng nào để trừ';
+
+  const bannerLines: string[] = [];
+  if (decisionStats.pending > 0) {
+    bannerLines.push(`${decisionStats.pending} mục CHƯA trừ vì cần bạn xem (xem tab “Cần xem” bên dưới).`);
+  }
+  if (decisionStats.confirmedWarn > 0) {
+    bannerLines.push(`${decisionStats.confirmedWarn} mục có cảnh báo mà bạn đã tích trừ — hãy chắc chắn là đúng.`);
+  }
+  if (!recon.balanced) {
+    bannerLines.push(
+      `Số lượng chưa khớp: lệch ${formatNumberVi(recon.diffKg)} kg / ${formatNumberVi(recon.diffDep)} đ so với file lúa.`
+    );
+  }
+  if (outsideStats.suspicious > 0) {
+    bannerLines.push(`${outsideStats.suspicious} phiếu KHÔNG được trừ nhưng nên kiểm tra lại (xem mục “Phiếu không trừ hợp đồng”).`);
+  }
+
+  const activeProposalsForModal = proposals.filter((p) => !p.skip && p.matchedGroupId);
+
+  const FILE_ACCENT = {
+    emerald: { on: 'border-emerald-400 bg-emerald-50/60', btn: 'text-emerald-800 ring-emerald-300 hover:bg-emerald-50' },
+    blue: { on: 'border-blue-500 bg-blue-50/60', btn: 'text-blue-800 ring-blue-300 hover:bg-blue-50' },
+  } as const;
+
+  const renderFileTile = (cfg: {
+    stepLabel: string;
+    title: string;
+    hint: string;
+    fileName: string;
+    loaded: boolean;
+    inputRef: { current: HTMLInputElement | null };
+    inputId: string;
+    onFile: (f: File | undefined) => void;
+    accent: 'emerald' | 'blue';
+    extra?: React.ReactNode;
+  }) => (
+    <div
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        cfg.onFile(e.dataTransfer.files?.[0]);
+      }}
+      className={`flex flex-col rounded-2xl border-2 border-dashed p-4 transition-colors ${
+        cfg.loaded ? FILE_ACCENT[cfg.accent].on : 'border-slate-300 bg-slate-50/70'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-sm font-black text-slate-900">{cfg.title}</div>
+        <span
+          className={`rounded-md px-2 py-0.5 text-[11px] font-black ${
+            cfg.loaded ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+          }`}
+        >
+          {cfg.loaded ? '✓ Đã nạp' : cfg.stepLabel}
+        </span>
+      </div>
+      <p className="mt-1.5 min-h-8 break-all text-xs text-slate-600">
+        {cfg.loaded ? cfg.fileName : cfg.hint}
+      </p>
+      {cfg.extra}
+      <input
+        ref={(el) => {
+          cfg.inputRef.current = el;
+        }}
+        id={cfg.inputId}
+        type="file"
+        accept=".xlsx,.xls"
+        aria-label={cfg.title}
+        onChange={(e) => {
+          cfg.onFile(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <button
+        type="button"
+        onClick={() => cfg.inputRef.current?.click()}
+        className={`mt-3 self-start rounded-xl bg-white px-3 py-2 text-xs font-bold ring-1 cursor-pointer ${FILE_ACCENT[cfg.accent].btn}`}
+      >
+        {cfg.loaded ? 'Đổi file' : 'Chọn file hoặc kéo thả vào đây'}
+      </button>
+    </div>
+  );
+
+  const ReconTile = ({
+    title,
+    count,
+    kg,
+    dep,
+    tone,
+  }: {
+    title: string;
+    count: number;
+    kg: number;
+    dep: number;
+    tone: string;
+  }) => (
+    <div className={`rounded-xl p-3 ring-1 ${tone}`}>
+      <div className="text-[11px] font-bold uppercase tracking-wide opacity-80">{title}</div>
+      <div className="mt-1 text-lg font-black tabular-nums">{formatNumberVi(kg)} kg</div>
+      <div className="text-[11px] font-semibold opacity-80">
+        {count} phiếu · cọc {formatNumberVi(dep)} đ
+      </div>
+    </div>
+  );
+
+  const TAB_DEFS: { key: TabKey; label: string; count: number }[] = [
+    { key: 'attention', label: '⚠ Cần xem', count: tabCounts.attention },
+    { key: 'selected', label: '✓ Sẽ trừ', count: tabCounts.selected },
+    { key: 'skipped', label: 'Không trừ', count: tabCounts.skipped },
+    { key: 'all', label: 'Tất cả', count: tabCounts.all },
+  ];
+
+  const exportBlockedReason = !contractBuffer
+    ? 'Chưa nạp File Hợp Đồng'
+    : summaryStats.activeCount === 0
+      ? 'Chưa tích hợp đồng nào để trừ'
+      : '';
+
+  return (
+    <div className="space-y-5 pb-4">
+      {/* ===================== TIÊU ĐỀ ===================== */}
+      <section className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-slate-900/8 shadow-xs">
+        <h1 className="text-lg sm:text-xl font-black tracking-tight text-slate-900">
+          Trừ Hợp Đồng Tự Động
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Làm theo 3 bước: <strong>chọn ngày</strong> → <strong>bỏ 3 file</strong> →{' '}
+          <strong>xem kết quả kiểm tra</strong>, rồi xuất file. Hệ thống tự lưu bản gốc, tự chặn trừ trùng và báo rõ mục nào cần bạn xem.
+        </p>
+      </section>
+
+      {/* ===================== BƯỚC 1 + 2: NGÀY & FILE ===================== */}
+      <section className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-slate-900/8 shadow-xs space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <StepBadge n={1} />
+              <label htmlFor="deduct-target-date" className="text-sm font-black text-slate-900">
+                Chọn NGÀY CÂN cần trừ
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="deduct-target-date"
+                name="targetDateIso"
+                type="date"
+                value={targetDateIso}
+                onChange={(e) => handleChangeTargetDate(e.target.value)}
+                className="rounded-xl border-2 border-emerald-600 bg-white px-3 py-2 max-sm:text-base sm:text-base font-black text-slate-900 focus:outline-none"
+              />
+              {[
+                { iso: yesterdayIso, label: `Hôm qua (${formatIsoToDmy(yesterdayIso)})` },
+                { iso: twoDaysAgoIso, label: `Hôm kia (${formatIsoToDmy(twoDaysAgoIso)})` },
+                { iso: todayIso, label: `Hôm nay (${formatIsoToDmy(todayIso)})` },
+              ].map((chip) => (
+                <button
+                  key={chip.iso}
+                  type="button"
+                  onClick={() => handleChangeTargetDate(chip.iso)}
+                  className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                    targetDateIso === chip.iso
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+            <div className="text-sm font-semibold text-emerald-800">
+              Đang trừ cho: <span className="font-black">{weekdayLabel} {dateLabel}</span>
+            </div>
+          </div>
+
+          {riceExtraction && riceExtraction.availableDates.length > 0 && (
+            <div className="space-y-1">
+              <span className="block text-xs font-bold text-slate-500">
+                Các ngày mới nhất có trong file lúa:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {riceExtraction.availableDates.slice(0, 6).map((dIso) => (
+                  <button
+                    key={dIso}
+                    type="button"
+                    onClick={() => handleChangeTargetDate(dIso)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                      targetDateIso === dIso
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-blue-50 text-blue-800 hover:bg-blue-100'
+                    }`}
+                  >
+                    {formatIsoToDmy(dIso)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <StepBadge n={2} />
+            <span className="text-sm font-black text-slate-900">
+              Bỏ file vào (lúa tươi và/hoặc lúa khô, kèm file hợp đồng)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {renderFileTile({
+              stepLabel: 'Lúa tươi',
+              title: 'File Lúa Tươi',
+              hint: 'Thả file TỔNG SỐ LIỆU NHẬP LÚA TƯƠI',
+              fileName: freshFileName,
+              loaded: Boolean(freshBuffer),
+              inputRef: freshInputRef,
+              inputId: 'upload-fresh-excel',
+              onFile: (f) => void handleUploadFreshFile(f),
+              accent: 'emerald',
+            })}
+            {renderFileTile({
+              stepLabel: 'Lúa khô',
+              title: 'File Lúa Khô',
+              hint: 'Thả file TỔNG NHẬP LÚA KHÔ',
+              fileName: dryFileName,
+              loaded: Boolean(dryBuffer),
+              inputRef: dryInputRef,
+              inputId: 'upload-dry-excel',
+              onFile: (f) => void handleUploadDryFile(f),
+              accent: 'emerald',
+            })}
+            {renderFileTile({
+              stepLabel: 'Bắt buộc',
+              title: 'File Hợp Đồng Lúa',
+              hint: 'Bỏ vào sẽ tự lưu bản gốc trước khi trừ',
+              fileName: contractFileName
+                ? `${contractFileName} (${contractGroups.length} nhóm HĐ)`
+                : '',
+              loaded: Boolean(contractBuffer),
+              inputRef: contractInputRef,
+              inputId: 'upload-contract-excel',
+              onFile: (f) => void handleUploadContractFile(f),
+              accent: 'blue',
+              extra: backupStatusText ? (
+                <p className="mt-1 text-[11px] font-semibold text-blue-800">
+                  {isBackingUp ? '⏳ ' : '🛡️ '}
+                  {backupStatusText}
+                </p>
+              ) : null,
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Pill
+              className={
+                ledgerLoadError
+                  ? 'bg-rose-100 text-rose-900 ring-rose-300'
+                  : 'bg-slate-100 text-slate-700 ring-slate-200'
+              }
+            >
+              🔒 Sổ đã trừ ngày {dateLabel}:{' '}
+              {isLoadingLedger
+                ? 'đang đọc...'
+                : ledgerLoadError
+                  ? 'KHÔNG đọc được'
+                  : `${ledgerEntries.length} phiếu`}
+            </Pill>
+            {(!contractBuffer || (!freshBuffer && !dryBuffer)) && (
+              <span className="font-semibold text-amber-800">
+                Còn thiếu:{' '}
+                {[
+                  !freshBuffer && !dryBuffer ? 'File Lúa (tươi hoặc khô)' : '',
+                  !contractBuffer ? 'File Hợp Đồng' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' + ')}
+              </span>
+            )}
+          </div>
+
+          {ledgerLoadError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-900 ring-1 ring-rose-300"
+            >
+              <span>
+                ⚠️ Không đọc được sổ phiếu đã trừ: {ledgerLoadError}. Hệ thống sẽ yêu cầu bạn xác nhận trước khi xuất để tránh trừ trùng.
+              </span>
+              <button
+                type="button"
+                onClick={() => void fetchLedgerForDate(targetDateIso, freshBuffer, dryBuffer, contractGroups)}
+                disabled={isLoadingLedger}
+                className="rounded-lg bg-rose-700 px-3 py-1 text-xs font-bold text-white hover:bg-rose-800 cursor-pointer"
+              >
+                {isLoadingLedger ? 'Đang thử lại...' : 'Thử nạp lại sổ'}
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ===================== BƯỚC 3: KẾT QUẢ KIỂM TRA ===================== */}
+      {hasAnyData && (
+        <section className={`rounded-2xl p-4 sm:p-5 ring-2 shadow-xs ${BANNER_STYLE[bannerKind]}`}>
+          <div className="flex items-start gap-3">
+            <div className="text-3xl leading-none">{BANNER_ICON[bannerKind]}</div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                <StepBadge n={3} />
+                <h2 className="text-base sm:text-lg font-black">{bannerTitle}</h2>
+              </div>
+              {bannerLines.map((line, i) => (
+                <p key={i} className="text-sm font-semibold">
+                  • {line}
+                </p>
+              ))}
+              {bannerKind === 'green' && (
+                <p className="text-sm font-semibold">
+                  Tên nhà cung cấp, số HĐ, loại lúa đều khớp; không vượt hợp đồng; chưa trừ lần nào trước đó; số lượng khớp với file lúa.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Pill className="bg-emerald-100 text-emerald-900 ring-emerald-300">✅ {decisionStats.ok} đúng</Pill>
+            <Pill className="bg-amber-100 text-amber-900 ring-amber-300">⚠️ {decisionStats.review} cần xem</Pill>
+            <Pill className="bg-rose-600 text-white ring-rose-700">⛔ {decisionStats.danger} nguy hiểm</Pill>
+            <Pill className="bg-rose-100 text-rose-900 ring-rose-300">❓ {decisionStats.unmatched} chưa ghép được</Pill>
+            <Pill className="bg-slate-200 text-slate-800 ring-slate-300">🔒 {decisionStats.done} đã trừ rồi</Pill>
+          </div>
+
+          {/* Đối chiếu số lượng */}
+          <div className="mt-4 rounded-xl bg-white/85 p-3 ring-1 ring-black/5 text-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-black">Đối chiếu số lượng ngày {dateLabel}</div>
+              {recon.balanced ? (
+                <Pill className="bg-emerald-100 text-emerald-900 ring-emerald-300">
+                  ✓ KHỚP: file lúa = sẽ trừ + chưa trừ + đã trừ trước
+                </Pill>
+              ) : (
+                <Pill className="bg-rose-600 text-white ring-rose-700">
+                  ✗ LỆCH {formatNumberVi(recon.diffKg)} kg / {formatNumberVi(recon.diffDep)} đ
+                </Pill>
+              )}
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+              <ReconTile
+                title="Trong file lúa (có HĐ)"
+                count={recon.total.count}
+                kg={recon.total.kg}
+                dep={recon.total.dep}
+                tone="bg-slate-50 ring-slate-300"
+              />
+              <ReconTile
+                title="= Sẽ trừ vào HĐ"
+                count={recon.sel.count}
+                kg={recon.sel.kg}
+                dep={recon.sel.dep}
+                tone="bg-emerald-50 ring-emerald-300 text-emerald-950"
+              />
+              <ReconTile
+                title="+ Chưa trừ (bỏ tích)"
+                count={recon.skip.count}
+                kg={recon.skip.kg}
+                dep={recon.skip.dep}
+                tone="bg-amber-50 ring-amber-300 text-amber-950"
+              />
+              <ReconTile
+                title="+ Đã trừ từ trước"
+                count={recon.led.count}
+                kg={recon.led.kg}
+                dep={recon.led.dep}
+                tone="bg-slate-100 ring-slate-300"
+              />
+            </div>
+            {(recon.editedKg !== 0 || recon.editedDep !== 0) && (
+              <p className="mt-2 text-xs font-semibold text-amber-900">
+                ✏️ Bạn đã sửa tay số liệu: tổng ghi vào Excel lệch phiếu gốc {formatNumberVi(recon.editedKg)} kg /{' '}
+                {formatNumberVi(recon.editedDep)} đ.
+              </p>
+            )}
+            <p className="mt-2 text-xs text-slate-600">
+              Sẽ ghi vào Excel: <strong>{formatNumberVi(summaryStats.totalKg)} kg</strong> · trừ cọc{' '}
+              <strong>{formatNumberVi(summaryStats.totalDeposit)} đ</strong>
+              {outsideStats.count > 0 && (
+                <>
+                  {' '}
+                  — Ngoài ra có {outsideStats.count} phiếu không trừ hợp đồng ({formatNumberVi(outsideStats.kg)} kg).
+                </>
+              )}
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* ===================== DANH SÁCH TỪNG KHOẢN TRỪ ===================== */}
+      {hasAnyData && proposals.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {TAB_DEFS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setViewTabState(t.key)}
+                className={`rounded-xl px-3.5 py-2 text-sm font-bold cursor-pointer ring-1 ${
+                  viewTab === t.key
+                    ? 'bg-slate-900 text-white ring-slate-900'
+                    : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {t.label} <span className="opacity-80">({t.count})</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setOnlyEarlyFilter((v) => !v)}
+              className={`ml-auto rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ring-1 ${
+                onlyEarlyFilter
+                  ? 'bg-amber-200 text-amber-950 ring-amber-400'
+                  : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              Chỉ hiện nhận sớm ({summaryStats.earlyCount})
+            </button>
+          </div>
+
+          {visibleProposals.length === 0 && (
+            <div className="rounded-2xl bg-white p-6 text-center text-sm font-semibold text-slate-500 ring-1 ring-slate-200">
+              {viewTab === 'attention'
+                ? '🎉 Không có mục nào cần xem.'
+                : 'Không có mục nào trong tab này.'}
+            </div>
+          )}
+
+          {visibleProposals.map((prop) => {
+            const group = prop.matchedGroupId ? groupById.get(prop.matchedGroupId) : undefined;
+            const verdict = verdicts.get(prop.id) ?? { kind: 'ok' as const, reasons: [] };
+            const meta = VERDICT_META[verdict.kind];
+            const isOpen = expandedIds.has(prop.id);
+            const addedKg = prop.overrideAddedKg ?? prop.totalAddedKg;
+            const addedDeposit = prop.overrideAddedDeposit ?? prop.totalAddedDeposit;
+            const vehiclesText = prop.overrideVehiclesText ?? prop.vehiclesText;
+            const slipsKg = Math.round(prop.slips.reduce((s, x) => s + x.soLuongKg, 0));
+            const slipsDep = Math.round(prop.slips.reduce((s, x) => s + x.truCoc, 0));
+            const edited =
+              prop.slips.length > 0 &&
+              (Math.abs(addedKg - slipsKg) >= 1 || Math.abs(addedDeposit - slipsDep) >= 1);
+            const checks = group ? computeMatchChecks(prop, group) : null;
+            const targetRow = group?.rows.find((r) => r.rowNumber === prop.targetRowNumber);
+            const afterTotalDeposit = group ? group.existingDeductedDeposit + addedDeposit : addedDeposit;
+            const remainingDeposit = group ? group.totalDeposit - afterTotalDeposit : 0;
+            const cannotTick = !prop.matchedGroupId || prop.slips.length === 0;
+            const confidenceLabel =
+              prop.matchConfidence === 'exact'
+                ? 'Khớp chính xác'
+                : prop.matchConfidence === 'fuzzy'
+                  ? 'Khớp gần đúng'
+                  : prop.matchConfidence === 'manual'
+                    ? 'Bạn chọn tay'
+                    : 'Chưa khớp';
+
+            return (
+              <article
+                key={prop.id}
+                className={`rounded-2xl bg-white shadow-xs ${meta.card} ${
+                  prop.skip && verdict.kind === 'done' ? 'opacity-75' : ''
+                }`}
+              >
+                <div className="flex gap-3 p-4">
+                  {/* Ô tích */}
+                  <label
+                    className={`flex shrink-0 flex-col items-center gap-1 rounded-xl px-2.5 py-2 ${
+                      cannotTick
+                        ? 'bg-slate-100 text-slate-400'
+                        : prop.skip
+                          ? 'bg-slate-100 text-slate-700 cursor-pointer hover:bg-slate-200'
+                          : 'bg-emerald-100 text-emerald-900 cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!prop.skip}
+                      disabled={cannotTick}
+                      onChange={(e) =>
+                        updateProposalById(prop.id, (p) => ({ ...p, skip: !e.target.checked }))
+                      }
+                      aria-label={`Trừ ${prop.supplierFromRice} vào file Excel`}
+                      className="size-5 accent-emerald-700"
+                    />
+                    <span className="text-[11px] font-black">{prop.skip ? 'Bỏ qua' : 'Sẽ trừ'}</span>
+                  </label>
+
+                  {/* Nội dung chính */}
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Pill className={meta.pill}>
+                        {meta.icon} {meta.label}
+                      </Pill>
+                      <span
+                        className={`rounded-lg px-2 py-0.5 text-xs font-black ${
+                          prop.source === 'fresh'
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {prop.source === 'fresh' ? 'LÚA TƯƠI' : 'LÚA KHÔ'}
+                      </span>
+                      {prop.isEarlyDelivery && (
+                        <span className="rounded-lg bg-amber-500 px-2 py-0.5 text-xs font-black text-white">
+                          NHẬN SỚM
+                        </span>
+                      )}
+                      {edited && (
+                        <span className="rounded-lg bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-900">
+                          ✏️ đã sửa tay
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-base font-black text-slate-900">
+                      {prop.supplierFromRice || '(không tên)'}{' '}
+                      <span className="text-slate-500">· HĐ {prop.contractNoFromRice || '—'}</span>
+                      {prop.riceVarietyFromRice && (
+                        <span className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-700">
+                          {prop.riceVarietyFromRice}
+                        </span>
+                      )}
+                    </div>
+
+                    {group ? (
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-semibold text-slate-600">
+                          ↳ Ghi vào hợp đồng:{' '}
+                          <strong className="text-slate-900">
+                            {group.supplier} — HĐ {group.contractNo}
+                          </strong>{' '}
+                          (ký {formatIsoToDmy(group.signDateIso)}
+                          {targetRow ? `, dòng #${targetRow.rowNumber}` : ''}) · {confidenceLabel}
+                        </div>
+                        {checks && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <MiniCheck label="Tên NCC" check={checks.name} />
+                            <MiniCheck label="Số HĐ" check={checks.contractNo} />
+                            <MiniCheck label="Loại lúa" check={checks.category} />
+                            <span className="text-[11px] text-slate-400">(rê chuột để xem chi tiết)</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-xs font-semibold text-rose-800">
+                        ↳ Chưa có hợp đồng nào được ghép. Bấm “Xem chi tiết” để chọn đúng hợp đồng.
+                      </div>
+                    )}
+
+                    {verdict.reasons.length > 0 && (
+                      <ul
+                        className={`space-y-0.5 rounded-xl p-2.5 text-xs font-semibold ring-1 ${
+                          verdict.kind === 'danger'
+                            ? 'bg-rose-50 text-rose-950 ring-rose-300'
+                            : verdict.kind === 'done'
+                              ? 'bg-slate-100 text-slate-700 ring-slate-300'
+                              : verdict.kind === 'unmatched'
+                                ? 'bg-rose-50 text-rose-900 ring-rose-200'
+                                : 'bg-amber-50 text-amber-950 ring-amber-300'
+                        }`}
+                      >
+                        {verdict.reasons.slice(0, isOpen ? 20 : 2).map((r, i) => (
+                          <li key={i}>
+                            {verdict.kind === 'done' ? '🔒' : verdict.kind === 'danger' ? '⛔' : '⚠️'} {r}
+                          </li>
+                        ))}
+                        {!isOpen && verdict.reasons.length > 2 && (
+                          <li className="text-slate-500">… và {verdict.reasons.length - 2} cảnh báo nữa (xem chi tiết)</li>
+                        )}
+                      </ul>
+                    )}
+
+                    {prop.blockedByLedgerSlips && prop.blockedByLedgerSlips.length > 0 && verdict.kind !== 'done' && (
+                      <div className="rounded-xl bg-slate-100 p-2 text-xs font-semibold text-slate-800 ring-1 ring-slate-300">
+                        🔒 {prop.blockedByLedgerSlips.length} phiếu đã trừ trước đó (sổ) nên được loại khỏi khoản này.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Số liệu */}
+                  <div className="shrink-0 text-right">
+                    <div className="text-[11px] font-bold uppercase text-slate-500">Trừ vào HĐ</div>
+                    <div className="text-xl font-black tabular-nums text-emerald-800">
+                      +{formatNumberVi(addedKg)} kg
+                    </div>
+                    <div className="text-sm font-bold tabular-nums text-blue-800">
+                      cọc {formatNumberVi(addedDeposit)} đ
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {prop.slips.length} chuyến
+                    </div>
+                  </div>
+                </div>
+
+                {/* Thanh tiến độ trước → sau */}
+                {group && prop.slips.length > 0 && (
+                  <div className="grid grid-cols-1 gap-3 px-4 pb-3 md:grid-cols-2">
+                    <UsageBar
+                      label="Số lượng nhận / hợp đồng"
+                      existing={group.existingReceivedKg}
+                      added={addedKg}
+                      total={group.totalContractKg}
+                      unit="kg"
+                    />
+                    {group.totalDeposit > 0 && (
+                      <UsageBar
+                        label="Tiền cọc đã trừ / tổng cọc"
+                        existing={group.existingDeductedDeposit}
+                        added={addedDeposit}
+                        total={group.totalDeposit}
+                        unit="đ"
+                      />
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => toggleExpanded(prop.id)}
+                  className="flex w-full items-center justify-between rounded-b-2xl border-t border-slate-100 bg-slate-50 px-4 py-2 text-xs font-bold text-blue-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  <span>{isOpen ? 'Thu gọn' : 'Xem chi tiết & chỉnh sửa (chọn lại hợp đồng, sửa số liệu, ngày dự kiến…)'}</span>
+                  <span>{isOpen ? '▲' : '▼'}</span>
+                </button>
+
+                {/* ===== Chi tiết & chỉnh sửa ===== */}
+                {isOpen && (
+                  <div className="space-y-4 border-t border-slate-100 p-4">
+                    <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80 text-xs space-y-1.5">
+                      <div className="font-bold text-slate-700">
+                        Các chuyến ngày {formatIsoToDmy(prop.targetDateIso)} ({prop.slips.length} chuyến):
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {prop.slips.map((s) => (
+                          <span
+                            key={s.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 ring-1 ring-slate-200 text-slate-800"
+                          >
+                            <strong>{s.phuongTien || '(Chưa PT)'}</strong>
+                            <span>&bull; {formatNumberVi(s.soLuongKg)} kg</span>
+                            <span>&bull; cọc {formatNumberVi(s.truCoc)} đ</span>
+                            <span className="text-slate-400">(dòng #{s.rowNumber} file lúa)</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {prop.candidateGroups && prop.candidateGroups.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="font-bold text-slate-700">Chọn nhanh hợp đồng ứng viên:</span>
+                        {prop.candidateGroups.map((cg) => (
+                          <button
+                            key={cg.groupId}
+                            type="button"
+                            onClick={() => handleChangeProposalGroup(prop.id, cg.groupId)}
+                            className="rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-800 ring-1 ring-slate-300 hover:bg-emerald-50 cursor-pointer"
+                          >
+                            {cg.contractNo} ({cg.riceCategory || 'không rõ'})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                      <div className="xl:col-span-2">
+                        <label
+                          htmlFor={`prop-grp-${prop.id}`}
+                          className="mb-1 block text-xs font-bold text-slate-700"
+                        >
+                          Hợp đồng ghép trong CHI TIẾT HĐ 2026
+                        </label>
+                        <select
+                          id={`prop-grp-${prop.id}`}
+                          name={`propGroup_${prop.id}`}
+                          value={prop.matchedGroupId || ''}
+                          onChange={(e) => handleChangeProposalGroup(prop.id, e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        >
+                          <option value="">-- Chọn hợp đồng mở cần trừ --</option>
+                          {group && group.isFullyClosed && (
+                            <option value={group.groupId}>
+                              [ĐÃ HẾT HĐ] {group.supplier} — {group.contractNo}
+                            </option>
+                          )}
+                          {openContractOptions.map((opt) => (
+                            <option key={opt.groupId} value={opt.groupId}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {group && (
+                        <div>
+                          <label
+                            htmlFor={`prop-row-${prop.id}`}
+                            className="mb-1 block text-xs font-bold text-slate-700"
+                          >
+                            Ghi số liệu (Q, R, S, U) vào dòng
+                          </label>
+                          <select
+                            id={`prop-row-${prop.id}`}
+                            name={`propRow_${prop.id}`}
+                            value={prop.targetRowNumber || ''}
+                            onChange={(e) => handleChangeTargetRow(prop.id, Number(e.target.value))}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                          >
+                            {group.rows.map((r) => (
+                              <option key={r.rowNumber} value={r.rowNumber}>
+                                Dòng #{r.rowNumber} | Dự kiến:{' '}
+                                {r.expectedDateIso ? formatIsoToDmy(r.expectedDateIso) : 'Trống'} | SL HĐ:{' '}
+                                {formatNumberVi(r.contractKg)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {group && (
+                        <div className="rounded-xl bg-blue-50/80 p-2.5 ring-1 ring-blue-200 text-xs">
+                          <div className="font-semibold text-blue-900">
+                            Tiền cọc HĐ: <strong>{formatNumberVi(group.totalDeposit)} đ</strong>
+                          </div>
+                          <div className="mt-0.5 text-blue-900">
+                            Sau trừ (cũ + mới): <strong>{formatNumberVi(afterTotalDeposit)} đ</strong>
+                          </div>
+                          <div
+                            className={`mt-0.5 font-black ${
+                              remainingDeposit <= 0 ? 'text-emerald-700' : 'text-amber-800'
+                            }`}
+                          >
+                            {remainingDeposit <= 0
+                              ? 'Đã trừ HẾT TIỀN CỌC'
+                              : `Cọc còn lại: ${formatNumberVi(remainingDeposit)} đ`}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label
+                          htmlFor={`prop-kg-${prop.id}`}
+                          className="mb-1 block text-xs font-bold text-slate-600"
+                        >
+                          Cộng vào SỐ LƯỢNG THỰC TẾ NHẬN (cột U, kg)
+                        </label>
+                        <input
+                          id={`prop-kg-${prop.id}`}
+                          name={`propKg_${prop.id}`}
+                          type="number"
+                          value={addedKg}
+                          onChange={(e) =>
+                            handleChangeAddedNumbers(prop.id, {
+                              addedKg: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`prop-dep-${prop.id}`}
+                          className="mb-1 block text-xs font-bold text-slate-600"
+                        >
+                          Cộng vào TRỪ CỌC (cột Q, VNĐ)
+                        </label>
+                        <input
+                          id={`prop-dep-${prop.id}`}
+                          name={`propDep_${prop.id}`}
+                          type="number"
+                          value={addedDeposit}
+                          onChange={(e) =>
+                            handleChangeAddedNumbers(prop.id, {
+                              addedDeposit: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`prop-veh-${prop.id}`}
+                          className="mb-1 block text-xs font-bold text-slate-600"
+                        >
+                          Ghi vào PHƯƠNG TIỆN (cột S)
+                        </label>
+                        <input
+                          id={`prop-veh-${prop.id}`}
+                          name={`propVeh_${prop.id}`}
+                          type="text"
+                          value={vehiclesText.replace(/\n/g, ' | ')}
+                          onChange={(e) =>
+                            updateProposalById(prop.id, (p) => ({
+                              ...p,
+                              overrideVehiclesText: e.target.value.replace(/\s*\|\s*/g, '\n'),
+                            }))
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 max-sm:text-base sm:text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {group && prop.rowStates.length > 0 && (
+                      <div className="overflow-hidden rounded-xl border border-slate-200">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-100/80 px-3 py-2">
+                          <span className="text-xs font-bold text-slate-800">
+                            Cập nhật từng dòng của HĐ {group.contractNo} (sửa ngày dự kiến cột H &amp; trạng thái cột W)
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllGroupStatus(prop.id, 'HẾT HĐ')}
+                              className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-50 cursor-pointer"
+                            >
+                              Tất cả → HẾT HĐ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllGroupStatus(prop.id, 'ĐANG NHẬN')}
+                              className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50 cursor-pointer"
+                            >
+                              Tất cả → ĐANG NHẬN
+                            </button>
+                          </div>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-slate-600">
+                              <tr>
+                                <th className="px-3 py-2 font-bold">Dòng</th>
+                                <th className="px-3 py-2 font-bold">SL HĐ (I)</th>
+                                <th className="px-3 py-2 font-bold">Tiền cọc (N)</th>
+                                <th className="px-3 py-2 font-bold">Đã nhận / Trừ cũ</th>
+                                <th className="px-3 py-2 font-bold">Ngày nhận dự kiến (cột H)</th>
+                                <th className="px-3 py-2 font-bold">Trạng thái HĐ (cột W)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {prop.rowStates.map((rs) => {
+                                const isTarget = rs.rowNumber === prop.targetRowNumber;
+                                return (
+                                  <tr key={rs.rowNumber} className={isTarget ? 'bg-emerald-50/70' : 'bg-white'}>
+                                    <td className="whitespace-nowrap px-3 py-2 font-bold text-slate-900">
+                                      #{rs.rowNumber}
+                                      {isTarget && (
+                                        <span className="ml-1.5 rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                          Ghi vào
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="whitespace-nowrap px-3 py-2 font-medium">
+                                      {formatNumberVi(rs.contractKg)} kg
+                                    </td>
+                                    <td className="whitespace-nowrap px-3 py-2 font-medium">
+                                      {formatNumberVi(rs.depositTotal)} đ
+                                    </td>
+                                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">
+                                      {formatNumberVi(rs.existingReceivedKg)} kg &bull;{' '}
+                                      {formatNumberVi(rs.existingDeductedDeposit)} đ
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <input
+                                          type="date"
+                                          aria-label={`Ngày dự kiến dòng ${rs.rowNumber}`}
+                                          value={rs.newExpectedDateIso}
+                                          onChange={(e) =>
+                                            handleUpdateRowState(prop.id, rs.rowNumber, {
+                                              newExpectedDateIso: e.target.value,
+                                            })
+                                          }
+                                          className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-900"
+                                        />
+                                        {rs.newExpectedDateIso !== prop.targetDateIso && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleUpdateRowState(prop.id, rs.rowNumber, {
+                                                newExpectedDateIso: prop.targetDateIso,
+                                              })
+                                            }
+                                            className="rounded bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200 cursor-pointer"
+                                          >
+                                            Đổi → {formatIsoToDmy(prop.targetDateIso)}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <select
+                                        aria-label={`Trạng thái dòng ${rs.rowNumber}`}
+                                        value={rs.newStatus}
+                                        onChange={(e) =>
+                                          handleUpdateRowState(prop.id, rs.rowNumber, {
+                                            newStatus: e.target.value,
+                                          })
+                                        }
+                                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+                                      >
+                                        <option value="MỚI">MỚI</option>
+                                        <option value="ĐANG NHẬN">ĐANG NHẬN</option>
+                                        <option value="HẾT HĐ">HẾT HĐ</option>
+                                      </select>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </section>
+      )}
+
+      {/* ===================== PHIẾU KHÔNG TRỪ HỢP ĐỒNG ===================== */}
+      {riceExtraction && outsideStats.count > 0 && (
+        <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setShowOutsideTrips((v) => !v)}
+            className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
+          >
+            <span className="text-sm font-bold text-slate-800">
+              Phiếu KHÔNG trừ hợp đồng ngày {dateLabel}: {outsideStats.count} phiếu · {formatNumberVi(outsideStats.kg)} kg
+              {outsideStats.suspicious > 0 && (
+                <span className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900">
+                  ⚠ {outsideStats.suspicious} phiếu nên kiểm tra
+                </span>
+              )}
+            </span>
+            <span className="shrink-0 text-xs font-bold text-blue-700">
+              {showOutsideTrips ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
+            </span>
+          </button>
+
+          {showOutsideTrips && (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-2.5 py-1.5">Nguồn</th>
+                    <th className="px-2.5 py-1.5">Số HĐ</th>
+                    <th className="px-2.5 py-1.5">Khách hàng</th>
+                    <th className="px-2.5 py-1.5">Phương tiện</th>
+                    <th className="px-2.5 py-1.5 text-right">Số lượng</th>
+                    <th className="px-2.5 py-1.5">Vì sao không trừ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {riceExtraction.outsideOrNoContractSlips
+                    .map((s) => ({ s, reason: outsideReason(s) }))
+                    .sort((a, b) => Number(b.reason.suspicious) - Number(a.reason.suspicious))
+                    .map(({ s, reason }) => (
+                      <tr key={s.id} className={reason.suspicious ? 'bg-amber-50' : ''}>
+                        <td className="px-2.5 py-1.5 font-bold">{s.source === 'fresh' ? 'Tươi' : 'Khô'}</td>
+                        <td className="px-2.5 py-1.5">{s.soHd || '(trống)'}</td>
+                        <td className="px-2.5 py-1.5 font-semibold">{s.nhaCungCap}</td>
+                        <td className="px-2.5 py-1.5">{s.phuongTien || '(trống)'}</td>
+                        <td className="px-2.5 py-1.5 text-right font-bold">{formatNumberVi(s.soLuongKg)} kg</td>
+                        <td
+                          className={`px-2.5 py-1.5 font-semibold ${
+                            reason.suspicious ? 'text-amber-900' : 'text-slate-600'
+                          }`}
+                        >
+                          {reason.suspicious ? '⚠ ' : ''}
+                          {reason.text}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ===================== XEM THỬ BÁO CÁO ===================== */}
+      {previewReport && (
+        <section className="space-y-3 rounded-2xl bg-white p-4 sm:p-5 ring-2 ring-emerald-400 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Xem thử Báo Cáo Hợp Đồng từ file sau khi trừ
+              </h2>
+              <p className="text-xs text-slate-600">
+                Tổng kế hoạch còn mở từ ngày mai ({formatIsoToDmy(addDaysIso(todayIso, 1))}):{' '}
+                <strong>{formatNumberVi(previewReport.totalKg)} kg</strong> ({previewReport.days.length} ngày).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPreviewReport(null)}
+              className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+            >
+              Đóng xem thử
+            </button>
+          </div>
+          <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3.5 text-xs text-slate-800 ring-1 ring-slate-200">
+            {previewReport.reportText}
+          </pre>
+        </section>
+      )}
+
+      {/* ===================== CÔNG CỤ & DỮ LIỆU PHỤ ===================== */}
+      <section className="space-y-3">
+        <h2 className="text-xs font-black uppercase tracking-wider text-slate-500">
+          Công cụ &amp; dữ liệu phụ
+        </h2>
+
+        {/* Nhập tay */}
+        <details className="group rounded-2xl bg-white ring-1 ring-slate-900/8 shadow-xs">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-sm font-bold text-slate-900">
+            <span>
+              ✍️ Nhập tay phiếu cân (không có trong file lúa)
+              {manualSlipsOnDate.length > 0 && (
+                <span className="ml-2 rounded-md bg-blue-100 px-2 py-0.5 text-xs font-black text-blue-900">
+                  {manualSlipsOnDate.length} phiếu đã nhập
+                </span>
+              )}
+            </span>
+            <span className="text-xs text-slate-500">Ghi vào ngày cân {dateLabel}</span>
+          </summary>
+          <div className="space-y-3 border-t border-slate-100 p-4">
+            {contractGroups.length === 0 && (
+              <p className="text-xs font-semibold text-amber-700">
+                Cần nạp File Hợp Đồng trước để ghép phiếu nhập tay.
+              </p>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Nhà cung cấp
+                <input
+                  list="manual-supplier-list"
+                  value={manualForm.nhaCungCap}
+                  onChange={(e) => updateManualField('nhaCungCap', e.target.value)}
+                  placeholder="VD: TRẦN BẠC LIÊU"
+                  className={MANUAL_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Số HĐ
+                <input
+                  value={manualForm.soHd}
+                  onChange={(e) => updateManualField('soHd', e.target.value)}
+                  placeholder="VD: 01"
+                  className={MANUAL_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Loại lúa
+                <select
+                  value={manualForm.loai}
+                  onChange={(e) =>
+                    setManualForm((prev) => ({ ...prev, loai: e.target.value as ManualSlipForm['loai'] }))
+                  }
+                  className={MANUAL_INPUT_CLASS}
+                >
+                  <option value="TUOI">Lúa tươi</option>
+                  <option value="KHO">Lúa khô</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Phương tiện
+                <input
+                  value={manualForm.phuongTien}
+                  onChange={(e) => updateManualField('phuongTien', e.target.value)}
+                  placeholder="VD: 65C-12345"
+                  className={MANUAL_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Giống lúa (tùy chọn)
+                <input
+                  value={manualForm.loaiLua}
+                  onChange={(e) => updateManualField('loaiLua', e.target.value)}
+                  placeholder="VD: OM 18"
+                  className={MANUAL_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Số kg nhận thực tế
+                <input
+                  inputMode="numeric"
+                  value={manualForm.soLuongKg}
+                  onChange={(e) => updateManualField('soLuongKg', e.target.value)}
+                  placeholder="VD: 12.500"
+                  className={MANUAL_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Tiền trừ cọc (đ)
+                <input
+                  inputMode="numeric"
+                  value={manualForm.truCoc}
+                  onChange={(e) => updateManualField('truCoc', e.target.value)}
+                  placeholder="VD: 5.000.000"
+                  className={MANUAL_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+                Ghi chú (tùy chọn)
+                <input
+                  value={manualForm.ghiChu}
+                  onChange={(e) => updateManualField('ghiChu', e.target.value)}
+                  className={MANUAL_INPUT_CLASS}
+                />
+              </label>
+            </div>
+            <datalist id="manual-supplier-list">
+              {supplierOptions.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-xs text-slate-500">
+                Phiếu nhập tay được ghép với hợp đồng mở như phiếu từ file lúa, và cũng được kiểm tra trùng.
+              </span>
+              <button
+                type="button"
+                onClick={handleAddManualSlip}
+                disabled={contractGroups.length === 0}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                + Thêm phiếu
+              </button>
+            </div>
+            {manualSlipsOnDate.length > 0 && (
+              <ul className="divide-y divide-slate-100 text-xs">
+                {manualSlipsOnDate.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between gap-3 py-2">
+                    <span className="text-slate-700">
+                      {s.nhaCungCap} · {s.soHd || 'không số HĐ'} · {s.phuongTien || '—'} ·{' '}
+                      {formatNumberVi(s.soLuongKg)} kg · cọc {formatNumberVi(s.truCoc)}đ
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveManualSlip(s.id)}
+                      className="shrink-0 font-semibold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Xóa
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </details>
+
+        {/* Sổ đã trừ */}
+        {ledgerEntries.length > 0 && (
+          <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200 shadow-xs">
+            <button
+              type="button"
+              onClick={() => setShowLedgerSection((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <span className="text-sm font-bold text-slate-800">
+                🔒 Phiếu đã trừ trước đó trong sổ (ngày {dateLabel} — {ledgerEntries.length} phiếu)
+              </span>
+              <span className="text-xs font-bold text-blue-700">
+                {showLedgerSection ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
+              </span>
+            </button>
+            {showLedgerSection && (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="px-2.5 py-1.5">Nguồn</th>
+                      <th className="px-2.5 py-1.5">Nhà cung cấp</th>
+                      <th className="px-2.5 py-1.5">Số HĐ</th>
+                      <th className="px-2.5 py-1.5">HĐ đã ghép</th>
+                      <th className="px-2.5 py-1.5 text-right">Số kg</th>
+                      <th className="px-2.5 py-1.5 text-right">Trừ cọc</th>
+                      <th className="px-2.5 py-1.5">Người ghi</th>
+                      {userRole === 'admin' && <th className="px-2.5 py-1.5 text-right">Thao tác</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ledgerEntries.map((entry) => (
+                      <tr key={entry.id}>
+                        <td className="px-2.5 py-1.5 font-bold">
+                          {entry.source === 'fresh' ? 'Tươi' : entry.source === 'dry' ? 'Khô' : entry.source}
+                        </td>
+                        <td className="px-2.5 py-1.5 font-semibold">{entry.supplier}</td>
+                        <td className="px-2.5 py-1.5">{entry.contract_no}</td>
+                        <td className="px-2.5 py-1.5 text-slate-600">{entry.matched_group_name}</td>
+                        <td className="px-2.5 py-1.5 text-right font-bold">{formatNumberVi(entry.kg)} kg</td>
+                        <td className="px-2.5 py-1.5 text-right font-bold">{formatNumberVi(entry.deposit)} đ</td>
+                        <td className="px-2.5 py-1.5 text-slate-500">{entry.committed_by}</td>
+                        {userRole === 'admin' && (
+                          <td className="px-2.5 py-1.5 text-right">
+                            <button
+                              type="button"
+                              disabled={revertingLedgerId === entry.id}
+                              onClick={() => void handleRevertLedgerEntry(entry)}
+                              className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                            >
+                              {revertingLedgerId === entry.id ? 'Đang gỡ...' : 'Gỡ khỏi sổ'}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Kho sao lưu */}
+        {(serverBackups.length > 0 || localBackups.length > 0) && (
+          <details className="rounded-2xl bg-white ring-1 ring-slate-900/8 shadow-xs">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-sm font-bold text-slate-900">
+              <span>🛡️ Kho lưu dự phòng File Hợp Đồng gốc (lấy lại bất cứ lúc nào)</span>
+              <span className="text-xs text-slate-500">
+                {serverBackups.length} trên Server · {localBackups.length} trên trình duyệt
+              </span>
+            </summary>
+            <div className="space-y-3 border-t border-slate-100 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-slate-500">
+                  Mỗi lần bỏ File Hợp Đồng vào, hệ thống giữ lại nguyên vẹn bản gốc trên Server và trên trình duyệt máy này.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refreshBackups()}
+                  className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  Làm mới danh sách
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {serverBackups.length > 0 && (
+                  <div className="space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80">
+                    <div className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                      Lưu trên Server CSDL ({serverBackups.length})
+                    </div>
+                    <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                      {serverBackups.map((bk) => (
+                        <div
+                          key={bk.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/80"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-bold text-slate-900">{bk.fileName}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {formatIsoTimestampVn(bk.createdAt)} • {formatBytesVi(bk.fileSizeBytes)}
+                              {bk.sourceNote ? ` • ${bk.sourceNote}` : ''}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleRestoreFromServerBackup(bk)}
+                              className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                            >
+                              Nạp lại
+                            </button>
+                            <a
+                              href={`/api/contract-deduction/backups/${bk.id}`}
+                              className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800 hover:bg-slate-200"
+                            >
+                              Tải bản gốc
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {localBackups.length > 0 && (
+                  <div className="space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80">
+                    <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                      Lưu trong trình duyệt này ({localBackups.length})
+                    </div>
+                    <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                      {localBackups.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/80"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-bold text-slate-900">{entry.fileName}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {formatIsoTimestampVn(entry.savedAt)} • {formatBytesVi(entry.fileSizeBytes)}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleRestoreFromLocalBackup(entry)}
+                              className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              Nạp lại
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadBlob(
+                                  new Blob([entry.buffer], {
+                                    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                  }),
+                                  entry.fileName
+                                )
+                              }
+                              className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800 hover:bg-slate-200 cursor-pointer"
+                            >
+                              Tải bản gốc
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </details>
+        )}
+      </section>
+
+      {/* ===================== THANH THAO TÁC DÍNH DƯỚI MÀN HÌNH ===================== */}
+      <div className="sticky bottom-3 z-30 space-y-2">
+        {verifyErrors.length > 0 && (
+          <div
+            role="alert"
+            className="max-h-48 space-y-1.5 overflow-y-auto rounded-xl bg-rose-50 p-3.5 text-xs text-rose-950 ring-2 ring-rose-400 shadow-lg"
+          >
+            <div className="text-sm font-black">
+              ⛔ Kiểm tra file sau khi vá phát hiện {verifyErrors.length} ô sai lệch (đã chặn tải file):
+            </div>
+            <ul className="list-disc space-y-0.5 pl-5">
+              {verifyErrors.slice(0, 15).map((ve, i) => (
+                <li key={i}>
+                  Dòng {ve.rowNumber || 'Tổng'} — <strong>{ve.field}</strong>: kỳ vọng <code>{ve.expected}</code> nhưng thực tế{' '}
+                  <code>{ve.actual}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {errorMessage && (
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-900 ring-1 ring-rose-300 shadow-lg"
+          >
+            {errorMessage}
+          </div>
+        )}
+        {statusMessage && !errorMessage && (
+          <div
+            role="status"
+            className="rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-900 ring-1 ring-emerald-300 shadow-lg"
+          >
+            {statusMessage}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-xl ring-1 ring-black/20">
+          <div className="min-w-0">
+            <div className="text-sm font-black">
+              Sẽ trừ {summaryStats.activeCount} hợp đồng · {formatNumberVi(summaryStats.totalKg)} kg ·{' '}
+              {formatNumberVi(summaryStats.totalDeposit)} đ
+            </div>
+            <div className="text-xs font-semibold text-slate-300">
+              {exportBlockedReason ? (
+                exportBlockedReason
+              ) : bannerKind === 'green' ? (
+                <span className="text-emerald-300">✅ Mọi thứ khớp — sẵn sàng xuất</span>
+              ) : bannerKind === 'red' ? (
+                <span className="text-rose-300">⛔ Có mục nguy hiểm đang được tích</span>
+              ) : (
+                <span className="text-amber-300">
+                  ⚠ {decisionStats.pending} mục chưa trừ · {decisionStats.confirmedWarn} mục có cảnh báo đã tích
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePreviewContractReport}
+              disabled={!contractBuffer || summaryStats.activeCount === 0}
+              className="rounded-xl bg-white/10 px-3.5 py-2 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+            >
+              Xem thử báo cáo
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenExportConfirm}
+              disabled={!contractBuffer || summaryStats.activeCount === 0 || isExporting}
+              className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-black text-white ring-1 ring-emerald-400 hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
+            >
+              {isExporting ? 'Đang kiểm tra & xuất...' : 'Kiểm tra & xuất file Excel'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ===================== HỘP XÁC NHẬN TRƯỚC KHI XUẤT ===================== */}
+      {showExportConfirmModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col space-y-4 overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-xl ring-1 ring-slate-200">
+            <div className="space-y-1">
+              <h3 className="text-base sm:text-lg font-black text-slate-900">
+                Xác nhận xuất File Hợp Đồng Đã Trừ
+              </h3>
+              <p className="text-xs text-slate-600">
+                Hệ thống sẽ đối chiếu từng ô sau khi vá, chỉ cho tải file khi đúng hết, rồi ghi nhớ vào sổ ngày{' '}
+                <strong>{dateLabel}</strong>.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-slate-50 p-3.5 text-xs ring-1 ring-slate-200">
+              <div>
+                <div className="text-slate-500">Số hợp đồng</div>
+                <div className="text-base font-black text-slate-900">{summaryStats.activeCount} HĐ</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Tổng lượng nhận</div>
+                <div className="text-base font-black text-emerald-800">{formatNumberVi(summaryStats.totalKg)} kg</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Tổng trừ cọc</div>
+                <div className="text-base font-black text-blue-800">{formatNumberVi(summaryStats.totalDeposit)} đ</div>
+              </div>
+            </div>
+
+            <div className="max-h-64 overflow-y-auto rounded-xl ring-1 ring-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-100 text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2">Phiếu → Hợp đồng</th>
+                    <th className="px-3 py-2 text-right">Kg</th>
+                    <th className="px-3 py-2 text-right">Cọc (đ)</th>
+                    <th className="px-3 py-2">Kết quả</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {activeProposalsForModal.map((p) => {
+                    const g = groupById.get(p.matchedGroupId || '');
+                    const v = verdicts.get(p.id);
+                    const m = VERDICT_META[v?.kind ?? 'ok'];
+                    return (
+                      <tr key={p.id}>
+                        <td className="px-3 py-2">
+                          <div className="font-bold text-slate-900">{p.supplierFromRice}</div>
+                          <div className="text-slate-500">
+                            → {g ? `${g.supplier} — HĐ ${g.contractNo}` : '(chưa ghép)'}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-bold tabular-nums">
+                          {formatNumberVi(p.overrideAddedKg ?? p.totalAddedKg)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-bold tabular-nums">
+                          {formatNumberVi(p.overrideAddedDeposit ?? p.totalAddedDeposit)}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Pill className={m.pill}>
+                            {m.icon} {m.label}
+                          </Pill>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {!recon.balanced && (
+              <div className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-950 ring-1 ring-amber-300">
+                ⚠️ Số lượng chưa khớp với file lúa: lệch {formatNumberVi(recon.diffKg)} kg / {formatNumberVi(recon.diffDep)} đ.
+                Hãy quay lại phần “Đối chiếu số lượng” để kiểm tra.
+              </div>
+            )}
+
+            {ledgerLoadError && (
+              <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-xs text-rose-950 ring-1 ring-rose-300">
+                <div className="font-bold">⚠️ Không đọc được sổ phiếu đã trừ: {ledgerLoadError}</div>
+                <label className="flex cursor-pointer items-start gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={ledgerErrorConfirmed}
+                    onChange={(e) => setLedgerErrorConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 accent-rose-700"
+                  />
+                  <span>Tôi xác nhận không đọc được sổ phiếu đã trừ và tự kiểm tra để tránh trừ trùng.</span>
+                </label>
+              </div>
+            )}
+
+            {summaryStats.dangerCount > 0 && (
+              <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-xs text-rose-950 ring-2 ring-rose-400">
+                <div className="font-black">
+                  ⛔ Có {summaryStats.dangerCount} đề xuất đang bị gắn cờ NGUY HIỂM (trừ vượt sản lượng hoặc vượt tổng cọc).
+                </div>
+                <label className="flex cursor-pointer items-start gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={dangerConfirmed}
+                    onChange={(e) => setDangerConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 accent-rose-700"
+                  />
+                  <span>Tôi xác nhận vẫn trừ vượt</span>
+                </label>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowExportConfirmModal(false)}
+                disabled={isExporting}
+                className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmAndExport()}
+                disabled={
+                  isExporting ||
+                  (summaryStats.dangerCount > 0 && !dangerConfirmed) ||
+                  (Boolean(ledgerLoadError) && !ledgerErrorConfirmed)
+                }
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+              >
+                {isExporting ? 'Đang kiểm tra & xuất...' : 'Xác nhận xuất & ghi sổ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

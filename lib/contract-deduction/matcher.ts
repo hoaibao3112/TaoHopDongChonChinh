@@ -642,12 +642,10 @@ export function buildPatchInstructionsFromProposals(
         ? prop.overrideVehiclesText
         : prop.vehiclesText;
 
-    // 1. Áp dụng sửa ngày dự kiến (H) & trạng thái (W) từng dòng
+    // 1. Áp dụng sửa trạng thái (W) từng dòng — KHÔNG sửa cột Ngày nhận hàng dự kiến (H)
+    // Quy tắc nghiệp vụ: giữ nguyên ngày dự kiến trên hợp đồng gốc dù nhận sớm hay nhận trễ
     for (const rs of prop.rowStates) {
       const instr = ensureInstr(rs.rowNumber);
-      if (rs.newExpectedDateIso !== rs.originalExpectedDateIso) {
-        instr.newExpectedDateIso = rs.newExpectedDateIso;
-      }
       if (rs.newStatus && rs.newStatus !== rs.originalStatus) {
         instr.newStatus = rs.newStatus;
       }

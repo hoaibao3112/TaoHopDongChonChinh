@@ -157,6 +157,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
   const [proposals, setProposals] = useState<DeductionProposal[]>([]);
 
   const [onlyEarlyFilter, setOnlyEarlyFilter] = useState<boolean>(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'done' | 'attention'>('all');
   const [showOutsideTrips, setShowOutsideTrips] = useState<boolean>(false);
 
   const [manualSlips, setManualSlips] = useState<RiceSlipCandidate[]>([]);
@@ -923,6 +924,39 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
     }
   };
 
+  const classifyProposalBucket = (p: DeductionProposal): 'done' | 'attention' | 'pending' => {
+    if (
+      p.deductionState === 'full' ||
+      (p.slips.length === 0 && (p.blockedByLedgerSlips?.length ?? 0) > 0)
+    ) {
+      return 'done';
+    }
+    if (!p.matchedGroupId || p.riskLevel === 'warn' || p.riskLevel === 'danger') {
+      return 'attention';
+    }
+    return 'pending';
+  };
+
+  const handleAutoSelectPending = () => {
+    let selectedCount = 0;
+    setProposals((prev) =>
+      prev.map((p) => {
+        if (classifyProposalBucket(p) === 'pending' && p.skip) {
+          selectedCount++;
+          return { ...p, skip: false };
+        }
+        return p;
+      })
+    );
+    setStatusFilter('pending');
+    setOnlyEarlyFilter(false);
+    setStatusMessage(
+      selectedCount > 0
+        ? `Đã tự động chọn thêm ${selectedCount} phiếu chưa điền. Hãy bấm "Xuất File Hợp Đồng Đã Trừ (.xlsx)" để lưu file.`
+        : 'Tất cả các phiếu chưa điền sạch đã được chọn sẵn — bạn có thể bấm "Xuất File Hợp Đồng Đã Trừ (.xlsx)" ngay.'
+    );
+  };
+
   const summaryStats = useMemo(() => {
     const active = proposals.filter((p) => !p.skip && p.matchedGroupId);
     const totalKg = Math.round(
@@ -936,6 +970,12 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
     const dupCount = active.filter((p) => Boolean(p.possibleDuplicateWarning)).length;
     const warnCount = active.filter((p) => p.riskLevel === 'warn').length;
     const dangerCount = active.filter((p) => p.riskLevel === 'danger').length;
+    const doneCount = proposals.filter((p) => classifyProposalBucket(p) === 'done').length;
+    const attentionCount = proposals.filter((p) => classifyProposalBucket(p) === 'attention').length;
+    const pendingCount = proposals.filter((p) => classifyProposalBucket(p) === 'pending').length;
+    const pendingUncheckedCount = proposals.filter(
+      (p) => classifyProposalBucket(p) === 'pending' && p.skip
+    ).length;
     return {
       activeCount: active.length,
       totalKg,
@@ -945,13 +985,24 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       dupCount,
       warnCount,
       dangerCount,
+      doneCount,
+      attentionCount,
+      pendingCount,
+      pendingUncheckedCount,
     };
   }, [proposals]);
 
   const displayedProposals = useMemo(() => {
-    if (!onlyEarlyFilter) return proposals;
-    return proposals.filter((p) => p.isEarlyDelivery);
-  }, [proposals, onlyEarlyFilter]);
+    return proposals.filter((p) => {
+      if (statusFilter !== 'all' && classifyProposalBucket(p) !== statusFilter) {
+        return false;
+      }
+      if (onlyEarlyFilter && !p.isEarlyDelivery) {
+        return false;
+      }
+      return true;
+    });
+  }, [proposals, statusFilter, onlyEarlyFilter]);
 
   const openContractOptions = useMemo(() => {
     return contractGroups
@@ -974,7 +1025,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
               Trừ Hợp Đồng Tự Động Từ File Lúa Tươi &amp; Lúa Khô
             </h1>
             <p className="mt-1 text-base/6 sm:text-sm/5 text-slate-600">
-              Bỏ 2 file lúa + File Hợp Đồng theo từng ngày cân. Hệ thống tự lưu bản gốc trước khi trừ, báo rõ các hợp đồng <strong>Nhận sớm</strong> để bạn sửa ngày dự kiến trực tiếp rồi mới xuất file chuẩn Excel.
+              Bỏ 2 file lúa + File Hợp Đồng theo từng ngày cân. Hệ thống tự lưu bản gốc trước khi trừ, báo rõ các hợp đồng <strong>Nhận sớm</strong> và luôn giữ nguyên cột <strong>Ngày dự kiến</strong> trên hợp đồng gốc trước khi xuất file chuẩn Excel.
             </p>
           </div>
 
@@ -1534,55 +1585,126 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       {/* Bước 2: Bảng đối chiếu & Cảnh báo Nhận Sớm */}
       {(riceExtraction || proposals.length > 0) && (
         <section className="space-y-4">
-          {/* KPI Summary Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-900/8 shadow-xs">
-              <div className="text-xs font-semibold text-slate-500">HĐ sẽ trừ</div>
-              <div className="mt-1 text-xl font-black text-slate-900">
-                {summaryStats.activeCount} / {proposals.length}
+          {/* Bảng tóm tắt dễ hiểu: Đã trừ rồi / Chưa điền / Cần kiểm tra + Nút Tự điền */}
+          <div className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-slate-900/10 shadow-xs space-y-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <h2 className="text-base font-black text-slate-900">
+                  Kết quả đối chiếu ngày {formatIsoToDmy(targetDateIso)} ({proposals.length} nhóm phiếu)
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Bấm vào từng ô bên dưới để lọc xem phiếu <strong>đã trừ rồi</strong>, phiếu <strong>chưa điền</strong> hoặc phiếu <strong>cần kiểm tra</strong>.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoSelectPending}
+                  disabled={summaryStats.pendingCount === 0}
+                  className="rounded-xl bg-blue-700 px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-45 cursor-pointer"
+                >
+                  ⚡ Tự điền phiếu chưa trừ ({summaryStats.pendingCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenExportConfirm}
+                  disabled={!contractBuffer || summaryStats.activeCount === 0 || isExporting}
+                  className="rounded-xl bg-emerald-700 px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-45 cursor-pointer"
+                >
+                  {isExporting
+                    ? 'Đang kiểm tra & xuất...'
+                    : `Xuất File HĐ (${summaryStats.activeCount} mục · ${formatNumberVi(summaryStats.totalKg)} kg)`}
+                </button>
               </div>
             </div>
-            <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-900/8 shadow-xs">
-              <div className="text-xs font-semibold text-slate-500">Tổng lượng thực nhận</div>
-              <div className="mt-1 text-xl font-black text-emerald-800">
-                {formatNumberVi(summaryStats.totalKg)} kg
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-900/8 shadow-xs">
-              <div className="text-xs font-semibold text-slate-500">Tổng trừ cọc</div>
-              <div className="mt-1 text-xl font-black text-blue-800">
-                {formatNumberVi(summaryStats.totalDeposit)} đ
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setOnlyEarlyFilter((v) => !v)}
-              className={`rounded-2xl p-3.5 text-left ring-1 shadow-xs transition-colors cursor-pointer ${
-                onlyEarlyFilter
-                  ? 'bg-amber-100 ring-amber-400'
-                  : summaryStats.earlyCount > 0
-                    ? 'bg-amber-50 ring-amber-300 hover:bg-amber-100'
-                    : 'bg-white ring-slate-900/8'
-              }`}
-            >
-              <div className="text-xs font-bold text-amber-900">
-                Nhận sớm {onlyEarlyFilter ? '(Đang lọc)' : '(Bấm để lọc)'}
-              </div>
-              <div className="mt-1 text-xl font-black text-amber-800">
-                {summaryStats.earlyCount} HĐ
-              </div>
-            </button>
-            <div
-              className={`rounded-2xl p-3.5 ring-1 shadow-xs ${
-                summaryStats.unmatchedCount > 0
-                  ? 'bg-rose-50 ring-rose-300'
-                  : 'bg-white ring-slate-900/8'
-              }`}
-            >
-              <div className="text-xs font-semibold text-rose-900">Chưa khớp / Cần gán</div>
-              <div className="mt-1 text-xl font-black text-rose-800">
-                {summaryStats.unmatchedCount} mục
-              </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => setStatusFilter((f) => (f === 'done' ? 'all' : 'done'))}
+                className={`rounded-xl p-3 text-left ring-1 transition-colors cursor-pointer ${
+                  statusFilter === 'done'
+                    ? 'bg-emerald-100 ring-emerald-500'
+                    : 'bg-emerald-50/70 ring-emerald-200 hover:bg-emerald-100/70'
+                }`}
+              >
+                <div className="text-xs font-bold text-emerald-900">
+                  ✅ Đã trừ cọc rồi {statusFilter === 'done' ? '(Đang lọc)' : ''}
+                </div>
+                <div className="mt-1 text-xl font-black text-emerald-800">
+                  {summaryStats.doneCount} mục
+                </div>
+                <div className="text-[11px] text-emerald-700 mt-0.5">
+                  Đã có trong File HĐ / sổ
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter((f) => (f === 'pending' ? 'all' : 'pending'))}
+                className={`rounded-xl p-3 text-left ring-1 transition-colors cursor-pointer ${
+                  statusFilter === 'pending'
+                    ? 'bg-blue-100 ring-blue-500'
+                    : 'bg-blue-50/70 ring-blue-200 hover:bg-blue-100/70'
+                }`}
+              >
+                <div className="text-xs font-bold text-blue-900">
+                  📝 Chưa điền (tự điền được) {statusFilter === 'pending' ? '(Đang lọc)' : ''}
+                </div>
+                <div className="mt-1 text-xl font-black text-blue-800">
+                  {summaryStats.pendingCount} mục
+                </div>
+                <div className="text-[11px] text-blue-700 mt-0.5">
+                  {summaryStats.pendingUncheckedCount > 0
+                    ? `Còn ${summaryStats.pendingUncheckedCount} mục chưa tích`
+                    : 'Đã tích sẵn để xuất'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter((f) => (f === 'attention' ? 'all' : 'attention'))}
+                className={`rounded-xl p-3 text-left ring-1 transition-colors cursor-pointer ${
+                  statusFilter === 'attention'
+                    ? 'bg-amber-100 ring-amber-500'
+                    : summaryStats.attentionCount > 0
+                      ? 'bg-amber-50/80 ring-amber-300 hover:bg-amber-100/80'
+                      : 'bg-slate-50 ring-slate-200'
+                }`}
+              >
+                <div className="text-xs font-bold text-amber-900">
+                  ⚠️ Cần kiểm tra / Chọn tay {statusFilter === 'attention' ? '(Đang lọc)' : ''}
+                </div>
+                <div className="mt-1 text-xl font-black text-amber-800">
+                  {summaryStats.attentionCount} mục
+                </div>
+                <div className="text-[11px] text-amber-800 mt-0.5">
+                  Chưa khớp HĐ hoặc có cảnh báo
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('all');
+                  setOnlyEarlyFilter(false);
+                }}
+                className={`rounded-xl p-3 text-left ring-1 transition-colors cursor-pointer ${
+                  statusFilter === 'all' && !onlyEarlyFilter
+                    ? 'bg-slate-100 ring-slate-400'
+                    : 'bg-slate-50 ring-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <div className="text-xs font-bold text-slate-700">
+                  📦 Sẽ điền vào File HĐ
+                </div>
+                <div className="mt-1 text-lg font-black text-slate-900">
+                  {formatNumberVi(summaryStats.totalKg)} kg
+                </div>
+                <div className="text-[11px] font-semibold text-blue-800 mt-0.5">
+                  Trừ cọc: {formatNumberVi(summaryStats.totalDeposit)} đ ({summaryStats.activeCount} mục)
+                </div>
+              </button>
             </div>
           </div>
 
@@ -1651,7 +1773,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                           )}
                           {prop.isEarlyDelivery && (
                             <span className="rounded-lg bg-amber-500 px-2.5 py-0.5 text-xs font-black text-white">
-                              NHẬN SỚM — CẦN SỬA LỊCH DỰ KIẾN
+                              NHẬN SỚM (GIỮ NGUYÊN NGÀY DỰ KIẾN)
                             </span>
                           )}
                           {!matchedGroup && (
@@ -1999,32 +2121,16 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                                       {formatNumberVi(rs.existingReceivedKg)} kg &bull;{' '}
                                       {formatNumberVi(rs.existingDeductedDeposit)} đ
                                     </td>
-                                    <td className="px-3 py-2">
+                                    <td className="px-3 py-2 whitespace-nowrap">
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <input
-                                          type="date"
-                                          aria-label={`Ngày dự kiến dòng ${rs.rowNumber}`}
-                                          value={rs.newExpectedDateIso}
-                                          onChange={(e) =>
-                                            handleUpdateRowState(prop.id, rs.rowNumber, {
-                                              newExpectedDateIso: e.target.value,
-                                            })
-                                          }
-                                          className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-900"
-                                        />
-                                        {rs.newExpectedDateIso !== prop.targetDateIso && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              handleUpdateRowState(prop.id, rs.rowNumber, {
-                                                newExpectedDateIso: prop.targetDateIso,
-                                              })
-                                            }
-                                            className="rounded bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200 cursor-pointer"
-                                          >
-                                            Đổi → {formatIsoToDmy(prop.targetDateIso)}
-                                          </button>
-                                        )}
+                                        <span className="text-xs font-semibold text-slate-800">
+                                          {rs.originalExpectedDateIso
+                                            ? formatIsoToDmy(rs.originalExpectedDateIso)
+                                            : '(trống)'}
+                                        </span>
+                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                                          Giữ nguyên
+                                        </span>
                                       </div>
                                     </td>
                                     <td className="px-3 py-2">
