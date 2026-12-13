@@ -88,6 +88,20 @@ export interface ContractRowEditableState {
 
 export type MatchConfidence = 'exact' | 'fuzzy' | 'manual' | 'unmatched';
 
+export type RiskLevel = 'ok' | 'warn' | 'danger';
+
+export interface RiskFlag {
+  code: string;
+  level: RiskLevel;
+  message: string;
+}
+
+export interface LedgerBlockedSlip {
+  slip: RiceSlipCandidate;
+  fingerprint: string;
+  committedDateLabel: string;
+}
+
 export interface DeductionProposal {
   id: string;
   source: RiceSourceKind;
@@ -120,6 +134,18 @@ export interface DeductionProposal {
   possibleDuplicateWarning: string;
   /** none = not deducted yet; partial = some matches on same date; full = already deducted (skip by default) */
   deductionState: 'none' | 'partial' | 'full';
+
+  /** Mức độ rủi ro khi ghép HĐ / trừ vượt (Phase 2 & 3) */
+  riskLevel?: RiskLevel;
+  riskFlags?: RiskFlag[];
+  candidateGroups?: Array<{
+    groupId: string;
+    supplier: string;
+    contractNo: string;
+    riceCategory: string;
+  }>;
+  /** Các phiếu đã có trong sổ đã trừ trước đó */
+  blockedByLedgerSlips?: LedgerBlockedSlip[];
 
   skip: boolean;
 }

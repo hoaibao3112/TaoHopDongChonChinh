@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { UserRole } from '@/lib/auth';
 import {
   addDaysIso,
   formatIsoToDmy,
@@ -27,12 +28,21 @@ import {
   getYesterdayVietnamIso,
 } from '@/lib/contract-deduction/rice-extractor';
 import {
+  computeHighestRiskLevel,
+  evaluateProposalRiskFlags,
+} from '@/lib/contract-deduction/risk-checks';
+import { buildSlipFingerprintMap } from '@/lib/contract-deduction/slip-fingerprint';
+import {
   ContractBackupMetadata,
   ContractGroup,
   DeductionProposal,
   RiceExtractionResult,
   RiceSlipCandidate,
 } from '@/lib/contract-deduction/types';
+import {
+  verifyPatchedWorkbook,
+  VerifyPatchedError,
+} from '@/lib/contract-deduction/verify-patched';
 
 function formatNumberVi(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '0';
@@ -102,18 +112,32 @@ function parseManualNumber(raw: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+interface LedgerEntryView {
+  id: string;
+  slip_key: string;
+  source: string;
+  supplier: string;
+  contract_no: string;
+  matched_group_name: string;
+  kg: number;
+  deposit: number;
+  committed_by: string;
+  committed_at: string;
+}
+
 function buildManualProposals(
   slips: RiceSlipCandidate[],
   groups: ContractGroup[],
-  dateIso: string
+  dateIso: string,
+  ledgerKeys?: Set<string>
 ): DeductionProposal[] {
   return slips.map((slip) => {
-    const [built] = buildDeductionProposals([slip], groups, dateIso);
+    const [built] = buildDeductionProposals([slip], groups, dateIso, ledgerKeys);
     return { ...built, id: slip.id };
   });
 }
 
-export default function ContractDeductionView() {
+export default function ContractDeductionView({ userRole }: { userRole?: UserRole | null }) {
   const todayIso = useMemo(() => getTodayVietnamIso(), []);
   const yesterdayIso = useMemo(() => getYesterdayVietnamIso(), []);
   const twoDaysAgoIso = useMemo(() => addDaysIso(todayIso, -2), [todayIso]);
@@ -148,6 +172,19 @@ export default function ContractDeductionView() {
   const [previewReport, setPreviewReport] = useState<GeneratedContractExcelReport | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntryView[]>([]);
+  const [ledgerKeys, setLedgerKeys] = useState<Set<string>>(() => new Set());
+  const ledgerKeysRef = useRef<Set<string>>(new Set());
+  const [ledgerLoadError, setLedgerLoadError] = useState<string | null>(null);
+  const [isLoadingLedger, setIsLoadingLedger] = useState<boolean>(false);
+  const [revertingLedgerId, setRevertingLedgerId] = useState<string | null>(null);
+  const [showLedgerSection, setShowLedgerSection] = useState<boolean>(true);
+
+  const [showExportConfirmModal, setShowExportConfirmModal] = useState<boolean>(false);
+  const [dangerConfirmed, setDangerConfirmed] = useState<boolean>(false);
+  const [ledgerErrorConfirmed, setLedgerErrorConfirmed] = useState<boolean>(false);
+  const [verifyErrors, setVerifyErrors] = useState<VerifyPatchedError[]>([]);
 
   const freshInputRef = useRef<HTMLInputElement | null>(null);
   const dryInputRef = useRef<HTMLInputElement | null>(null);
@@ -188,9 +225,12 @@ export default function ContractDeductionView() {
       nextFreshBuf: ArrayBuffer | null,
       nextDryBuf: ArrayBuffer | null,
       nextContractGroups: ContractGroup[],
-      nextDateIso: string
+      nextDateIso: string,
+      overrideLedgerKeys?: Set<string>
     ) => {
       setPreviewReport(null);
+      setVerifyErrors([]);
+      const activeLedger = overrideLedgerKeys ?? ledgerKeysRef.current;
       const extracted =
         nextFreshBuf || nextDryBuf
           ? extractRiceIntakeForDate(nextFreshBuf, nextDryBuf, nextDateIso)
@@ -204,17 +244,105 @@ export default function ContractDeductionView() {
       const built = buildDeductionProposals(
         extracted ? extracted.contractSlips : [],
         nextContractGroups,
-        nextDateIso
+        nextDateIso,
+        activeLedger
       );
       const manual = buildManualProposals(
         manualSlipsRef.current.filter((s) => s.ngayCanIso === nextDateIso),
         nextContractGroups,
-        nextDateIso
+        nextDateIso,
+        activeLedger
       );
       setProposals([...built, ...manual]);
     },
     []
   );
+
+  const fetchLedgerForDate = useCallback(
+    async (
+      dateIso: string,
+      currentFreshBuf: ArrayBuffer | null,
+      currentDryBuf: ArrayBuffer | null,
+      currentGroups: ContractGroup[]
+    ) => {
+      setIsLoadingLedger(true);
+      setLedgerErrorConfirmed(false);
+      try {
+        const res = await fetch(
+          `/api/contract-deduction/ledger?date=${encodeURIComponent(dateIso)}`,
+          { cache: 'no-store' }
+        );
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          throw new Error(
+            data?.error || 'Không thể đọc sổ phiếu đã trừ từ máy chủ.'
+          );
+        }
+        const entries: LedgerEntryView[] = Array.isArray(data.entries)
+          ? data.entries
+          : [];
+        const keys = new Set<string>(
+          Array.isArray(data.slipKeys)
+            ? data.slipKeys
+            : entries.map((e) => e.slip_key)
+        );
+        ledgerKeysRef.current = keys;
+        setLedgerEntries(entries);
+        setLedgerKeys(keys);
+        setLedgerLoadError(null);
+        if (currentGroups.length > 0) {
+          recomputeMatching(
+            currentFreshBuf,
+            currentDryBuf,
+            currentGroups,
+            dateIso,
+            keys
+          );
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể kết nối sổ phiếu đã trừ.';
+        setLedgerLoadError(msg);
+      } finally {
+        setIsLoadingLedger(false);
+      }
+    },
+    [recomputeMatching]
+  );
+
+  useEffect(() => {
+    void fetchLedgerForDate(targetDateIso, freshBuffer, dryBuffer, contractGroups);
+    // Chỉ chạy khi targetDateIso thay đổi hoặc mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetDateIso]);
+
+  const handleRevertLedgerEntry = async (entry: LedgerEntryView) => {
+    if (userRole !== 'admin') return;
+    setRevertingLedgerId(entry.id);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(
+        `/api/contract-deduction/ledger?id=${encodeURIComponent(entry.id)}`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Không thể gỡ phiếu khỏi sổ');
+      }
+      setStatusMessage(
+        `Đã gỡ phiếu "${entry.supplier} (HĐ ${entry.contract_no})" khỏi sổ ngày ${formatIsoToDmy(targetDateIso)}.`
+      );
+      await fetchLedgerForDate(targetDateIso, freshBuffer, dryBuffer, contractGroups);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Lỗi khi gỡ phiếu khỏi sổ'
+      );
+    } finally {
+      setRevertingLedgerId(null);
+    }
+  };
 
   const readBrowserExcelFile = async (file: File): Promise<ArrayBuffer> => {
     try {
@@ -423,7 +551,7 @@ export default function ContractDeductionView() {
     setPreviewReport(null);
     setProposals((prev) => [
       ...prev,
-      ...buildManualProposals([slip], contractGroups, targetDateIso),
+      ...buildManualProposals([slip], contractGroups, targetDateIso, ledgerKeysRef.current),
     ]);
     setManualForm((prev) => ({ ...EMPTY_MANUAL_FORM, loai: prev.loai }));
     setStatusMessage(
@@ -501,6 +629,12 @@ export default function ContractDeductionView() {
         addedKg,
         addedDep
       );
+      const crossFlags = evaluateProposalRiskFlags(group, {
+        totalAddedKg: addedKg,
+        totalAddedDeposit: addedDep,
+        riceVarietyFromRice: p.riceVarietyFromRice,
+      });
+      const riskLevel = computeHighestRiskLevel(crossFlags);
       return {
         ...p,
         matchedGroupId: group.groupId,
@@ -513,6 +647,8 @@ export default function ContractDeductionView() {
         skip: dup.state === 'full',
         deductionState: dup.state,
         possibleDuplicateWarning: dup.text,
+        riskFlags: crossFlags,
+        riskLevel,
       };
     });
   };
@@ -570,6 +706,20 @@ export default function ContractDeductionView() {
         nextDep
       );
       const dup = buildDuplicateCheck(group, p.targetDateIso, p.slips, nextKg, nextDep);
+      const crossFlags = evaluateProposalRiskFlags(group, {
+        totalAddedKg: nextKg,
+        totalAddedDeposit: nextDep,
+        riceVarietyFromRice: p.riceVarietyFromRice,
+      });
+      const matchOnlyFlags = (p.riskFlags || []).filter(
+        (f) =>
+          f.code !== 'OVER_KG' &&
+          f.code !== 'OVER_DEPOSIT' &&
+          f.code !== 'DEPOSIT_RATIO_MISMATCH' &&
+          f.code !== 'VARIETY_MISMATCH'
+      );
+      const nextFlags = [...matchOnlyFlags, ...crossFlags];
+      const nextRiskLevel = computeHighestRiskLevel(nextFlags);
       return {
         ...p,
         overrideAddedKg: nextKg,
@@ -579,6 +729,8 @@ export default function ContractDeductionView() {
         earlyReasons: stateInfo.earlyReasons,
         deductionState: dup.state,
         possibleDuplicateWarning: dup.text,
+        riskFlags: nextFlags,
+        riskLevel: nextRiskLevel,
         skip: dup.state === 'full',
       };
     });
@@ -638,22 +790,130 @@ export default function ContractDeductionView() {
     }
   };
 
-  const handleExportPatchedWorkbook = () => {
+  const handleOpenExportConfirm = () => {
     if (isExporting) return;
+    setErrorMessage(null);
+    setVerifyErrors([]);
+    if (!contractBuffer) {
+      setErrorMessage('Vui lòng chọn File Hợp Đồng trước.');
+      return;
+    }
+    const instructions = buildPatchInstructionsFromProposals(proposals, contractGroups);
+    if (instructions.length === 0) {
+      setErrorMessage('Chưa có thay đổi nào được chọn để xuất vào File Hợp Đồng.');
+      return;
+    }
+    setDangerConfirmed(false);
+    setLedgerErrorConfirmed(false);
+    setShowExportConfirmModal(true);
+  };
+
+  const handleConfirmAndExport = async () => {
+    if (isExporting || !contractBuffer) return;
+    if (summaryStats.dangerCount > 0 && !dangerConfirmed) return;
+    if (ledgerLoadError && !ledgerErrorConfirmed) return;
+
     setIsExporting(true);
     setErrorMessage(null);
+    setVerifyErrors([]);
+
     try {
-      const patchedBytes = buildPatchedWorkbookBytes();
+      const instructions = buildPatchInstructionsFromProposals(proposals, contractGroups);
+      if (instructions.length === 0) {
+        throw new Error('Chưa có thay đổi nào được chọn để xuất vào File Hợp Đồng.');
+      }
+
+      const patchedBytes = applyContractDeductionPatchesToWorkbook(
+        contractBuffer,
+        contractSheetName,
+        instructions
+      );
+
+      // Phase 4: Xác minh file sau khi vá trước khi cho phép tải & ghi sổ
+      const verifyRes = verifyPatchedWorkbook(
+        contractBuffer,
+        patchedBytes,
+        contractSheetName,
+        instructions
+      );
+      if (!verifyRes.ok) {
+        setVerifyErrors(verifyRes.errors);
+        setShowExportConfirmModal(false);
+        setErrorMessage(
+          `Phát hiện ${verifyRes.errors.length} sai lệch khi kiểm tra file sau khi vá. Đã chặn tải file để bảo vệ dữ liệu!`
+        );
+        return;
+      }
+
       const copyBuffer = new Uint8Array(patchedBytes).buffer;
+      let sha256Hex = '';
+      if (typeof crypto !== 'undefined' && crypto.subtle) {
+        const digest = await crypto.subtle.digest('SHA-256', copyBuffer);
+        sha256Hex = Array.from(new Uint8Array(digest))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+      }
+
       const blob = new Blob([copyBuffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
       const baseName = contractFileName.replace(/\.(xlsx|xlsm|xls)$/i, '') || 'HOP_DONG_LUA';
       const outFileName = `${baseName}_DA_TRU_${targetDateIso}.xlsx`;
       downloadBlob(blob, outFileName);
-      setStatusMessage(
-        `Xuất thành công "${outFileName}". Bản gốc của bạn vẫn được giữ nguyên trong danh sách Sao lưu.`
-      );
+      setShowExportConfirmModal(false);
+
+      // Ghi sổ phiếu đã trừ (POST ledger)
+      const allDaySlips: RiceSlipCandidate[] = [
+        ...(riceExtraction?.contractSlips || []),
+        ...manualSlipsRef.current.filter((s) => s.ngayCanIso === targetDateIso),
+      ];
+      const fpMap = buildSlipFingerprintMap(allDaySlips);
+      const activeProps = proposals.filter((p) => !p.skip && p.matchedGroupId);
+      const groupById = new Map(contractGroups.map((g) => [g.groupId, g]));
+
+      const ledgerPayloadEntries = activeProps.flatMap((p) => {
+        const g = groupById.get(p.matchedGroupId || '');
+        const groupLabel = g ? `${g.supplier} (${g.contractNo})` : p.supplierFromRice;
+        return p.slips.map((s) => ({
+          slipKey: fpMap.get(s.id) || s.id,
+          source: s.source,
+          supplier: s.nhaCungCap,
+          contractNo: s.soHd,
+          matchedGroupName: groupLabel,
+          kg: Math.round(s.soLuongKg || 0),
+          deposit: Math.round(s.truCoc || 0),
+        }));
+      });
+
+      if (ledgerPayloadEntries.length > 0) {
+        try {
+          const postRes = await fetch('/api/contract-deduction/ledger', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              targetDateIso,
+              exportSha256: sha256Hex,
+              entries: ledgerPayloadEntries,
+            }),
+          });
+          const postData = await postRes.json().catch(() => null);
+          if (!postRes.ok || !postData?.success) {
+            throw new Error(postData?.error || 'Không thể ghi sổ phiếu đã trừ');
+          }
+          setStatusMessage(
+            `Xuất thành công "${outFileName}" và đã ghi nhớ ${ledgerPayloadEntries.length} phiếu vào sổ ngày ${formatIsoToDmy(targetDateIso)}.`
+          );
+          await fetchLedgerForDate(targetDateIso, freshBuffer, dryBuffer, contractGroups);
+        } catch (ledgerErr) {
+          setErrorMessage(
+            `File "${outFileName}" đã tải về, NHƯNG ghi sổ phiếu đã trừ thất bại (${ledgerErr instanceof Error ? ledgerErr.message : 'lỗi CSDL'}). Ngày ${formatIsoToDmy(targetDateIso)} chưa được ghi nhớ, vui lòng cẩn thận không trừ trùng lại!`
+          );
+        }
+      } else {
+        setStatusMessage(
+          `Xuất thành công "${outFileName}". Bản gốc của bạn vẫn được giữ nguyên trong danh sách Sao lưu.`
+        );
+      }
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Lỗi xuất File Hợp Đồng.'
@@ -674,6 +934,8 @@ export default function ContractDeductionView() {
     const earlyCount = active.filter((p) => p.isEarlyDelivery).length;
     const unmatchedCount = proposals.filter((p) => !p.matchedGroupId).length;
     const dupCount = active.filter((p) => Boolean(p.possibleDuplicateWarning)).length;
+    const warnCount = active.filter((p) => p.riskLevel === 'warn').length;
+    const dangerCount = active.filter((p) => p.riskLevel === 'danger').length;
     return {
       activeCount: active.length,
       totalKg,
@@ -681,6 +943,8 @@ export default function ContractDeductionView() {
       earlyCount,
       unmatchedCount,
       dupCount,
+      warnCount,
+      dangerCount,
     };
   }, [proposals]);
 
@@ -725,7 +989,7 @@ export default function ContractDeductionView() {
             </button>
             <button
               type="button"
-              onClick={handleExportPatchedWorkbook}
+              onClick={handleOpenExportConfirm}
               disabled={!contractBuffer || summaryStats.activeCount === 0 || isExporting}
               className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white ring-1 ring-emerald-700 hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50 cursor-pointer"
             >
@@ -748,6 +1012,44 @@ export default function ContractDeductionView() {
             className="mt-3 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-900 ring-1 ring-rose-200"
           >
             {errorMessage}
+          </div>
+        )}
+        {ledgerLoadError && (
+          <div
+            role="alert"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-900 ring-1 ring-rose-300"
+          >
+            <span>
+              ⚠️ Không đọc được sổ phiếu đã trừ ngày {formatIsoToDmy(targetDateIso)}: {ledgerLoadError}. Hệ thống sẽ yêu cầu bạn xác nhận trước khi xuất để tránh trừ trùng.
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void fetchLedgerForDate(targetDateIso, freshBuffer, dryBuffer, contractGroups)
+              }
+              disabled={isLoadingLedger}
+              className="rounded-lg bg-rose-700 px-3 py-1 text-xs font-bold text-white hover:bg-rose-800 cursor-pointer"
+            >
+              {isLoadingLedger ? 'Đang thử lại...' : 'Thử nạp lại sổ'}
+            </button>
+          </div>
+        )}
+        {verifyErrors.length > 0 && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl bg-rose-50 p-3.5 text-xs text-rose-950 ring-2 ring-rose-400 space-y-1.5"
+          >
+            <div className="font-black text-sm">
+              ⛔ Kiểm tra file sau khi vá phát hiện {verifyErrors.length} ô sai lệch (đã chặn tải file):
+            </div>
+            <ul className="list-disc pl-5 space-y-0.5">
+              {verifyErrors.slice(0, 15).map((ve, i) => (
+                <li key={i}>
+                  Dòng {ve.rowNumber || 'Tổng'} — <strong>{ve.field}</strong>: kỳ vọng{' '}
+                  <code>{ve.expected}</code> nhưng thực tế <code>{ve.actual}</code>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </section>
@@ -998,7 +1300,7 @@ export default function ContractDeductionView() {
                         <div className="text-[11px] text-slate-500">
                           {formatIsoTimestampVn(bk.createdAt)} &bull;{' '}
                           {formatBytesVi(bk.fileSizeBytes)}
-                          {bk.sourceNote ? ` &bull; ${bk.sourceNote}` : ''}
+                          {bk.sourceNote ? ` • ${bk.sourceNote}` : ''}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1357,9 +1659,66 @@ export default function ContractDeductionView() {
                               CHƯA KHỚP HỢP ĐỒNG
                             </span>
                           )}
+                          {prop.riskLevel === 'ok' && matchedGroup && !prop.blockedByLedgerSlips?.length && (
+                            <span className="rounded-lg bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-900">
+                              ✓ Sạch (tự trừ)
+                            </span>
+                          )}
+                          {prop.riskLevel === 'warn' && (
+                            <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900 ring-1 ring-amber-300">
+                              ⚠ Cảnh báo
+                            </span>
+                          )}
+                          {prop.riskLevel === 'danger' && (
+                            <span className="rounded-lg bg-rose-600 px-2.5 py-0.5 text-xs font-black text-white">
+                              ⛔ Nguy hiểm (trừ vượt)
+                            </span>
+                          )}
                         </div>
 
                         <p className="text-xs font-medium text-slate-600">{prop.matchNote}</p>
+
+                        {prop.riskFlags && prop.riskFlags.length > 0 && (
+                          <div
+                            className={`rounded-xl p-2.5 text-xs font-semibold ring-1 space-y-1 ${
+                              prop.riskLevel === 'danger'
+                                ? 'bg-rose-50 text-rose-950 ring-rose-300'
+                                : 'bg-amber-50 text-amber-950 ring-amber-300'
+                            }`}
+                          >
+                            {prop.riskFlags.map((flag, fIdx) => (
+                              <div key={fIdx}>
+                                {flag.level === 'danger' ? '⛔' : '⚠️'} {flag.message}
+                              </div>
+                            ))}
+                            {prop.candidateGroups && prop.candidateGroups.length > 1 && (
+                              <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-bold text-slate-700">
+                                  Chọn nhanh ứng viên:
+                                </span>
+                                {prop.candidateGroups.map((cg) => (
+                                  <button
+                                    key={cg.groupId}
+                                    type="button"
+                                    onClick={() =>
+                                      handleChangeProposalGroup(prop.id, cg.groupId)
+                                    }
+                                    className="rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-800 ring-1 ring-slate-300 hover:bg-emerald-50 cursor-pointer"
+                                  >
+                                    {cg.contractNo} ({cg.riceCategory || 'không rõ'})
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {prop.blockedByLedgerSlips && prop.blockedByLedgerSlips.length > 0 && (
+                          <div className="rounded-xl bg-slate-100 p-2.5 text-xs font-semibold text-slate-800 ring-1 ring-slate-300">
+                            🔒 Có {prop.blockedByLedgerSlips.length} phiếu đã trừ trước đó trong sổ (ngày{' '}
+                            {prop.blockedByLedgerSlips[0].committedDateLabel}) nên đã được loại khỏi phần cộng trừ.
+                          </div>
+                        )}
 
                         {prop.earlyReasons.length > 0 && (
                           <div className="rounded-xl bg-amber-50 p-2.5 text-xs font-semibold text-amber-950 ring-1 ring-amber-300 space-y-1">
@@ -1779,6 +2138,182 @@ export default function ContractDeductionView() {
             {previewReport.reportText}
           </pre>
         </section>
+      )}
+
+      {/* Sổ phiếu đã trừ trước đó (ngày dd/mm) */}
+      {ledgerEntries.length > 0 && (
+        <section className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-slate-200 shadow-xs space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowLedgerSection((v) => !v)}
+            className="flex w-full items-center justify-between text-left cursor-pointer"
+          >
+            <span className="text-sm font-bold text-slate-800">
+              🔒 Phiếu đã trừ trước đó trong sổ (ngày {formatIsoToDmy(targetDateIso)} —{' '}
+              {ledgerEntries.length} phiếu)
+            </span>
+            <span className="text-xs font-bold text-blue-700">
+              {showLedgerSection ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
+            </span>
+          </button>
+
+          {showLedgerSection && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-2.5 py-1.5">Nguồn</th>
+                    <th className="px-2.5 py-1.5">Nhà cung cấp</th>
+                    <th className="px-2.5 py-1.5">Số HĐ</th>
+                    <th className="px-2.5 py-1.5">HĐ đã ghép</th>
+                    <th className="px-2.5 py-1.5 text-right">Số kg</th>
+                    <th className="px-2.5 py-1.5 text-right">Trừ cọc</th>
+                    <th className="px-2.5 py-1.5">Người ghi</th>
+                    {userRole === 'admin' && <th className="px-2.5 py-1.5 text-right">Thao tác</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ledgerEntries.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="px-2.5 py-1.5 font-bold">
+                        {entry.source === 'fresh' ? 'Tươi' : entry.source === 'dry' ? 'Khô' : entry.source}
+                      </td>
+                      <td className="px-2.5 py-1.5 font-semibold">{entry.supplier}</td>
+                      <td className="px-2.5 py-1.5">{entry.contract_no}</td>
+                      <td className="px-2.5 py-1.5 text-slate-600">{entry.matched_group_name}</td>
+                      <td className="px-2.5 py-1.5 text-right font-bold">
+                        {formatNumberVi(entry.kg)} kg
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-bold">
+                        {formatNumberVi(entry.deposit)} đ
+                      </td>
+                      <td className="px-2.5 py-1.5 text-slate-500">{entry.committed_by}</td>
+                      {userRole === 'admin' && (
+                        <td className="px-2.5 py-1.5 text-right">
+                          <button
+                            type="button"
+                            disabled={revertingLedgerId === entry.id}
+                            onClick={() => void handleRevertLedgerEntry(entry)}
+                            className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                          >
+                            {revertingLedgerId === entry.id ? 'Đang gỡ...' : 'Gỡ khỏi sổ'}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Hộp xác nhận trước khi xuất */}
+      {showExportConfirmModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white p-5 sm:p-6 shadow-xl ring-1 ring-slate-200 space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-base sm:text-lg font-black text-slate-900">
+                Xác nhận xuất File Hợp Đồng Đã Trừ
+              </h3>
+              <p className="text-xs text-slate-600">
+                Hệ thống sẽ kiểm tra đối chiếu từng ô sau khi vá trước khi cho tải file và ghi nhớ vào sổ ngày{' '}
+                <strong>{formatIsoToDmy(targetDateIso)}</strong>.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-slate-50 p-3.5 text-xs ring-1 ring-slate-200">
+              <div>
+                <div className="text-slate-500">Số hợp đồng sẽ trừ</div>
+                <div className="text-base font-black text-slate-900">
+                  {summaryStats.activeCount} HĐ
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Tổng lượng thực nhận</div>
+                <div className="text-base font-black text-emerald-800">
+                  {formatNumberVi(summaryStats.totalKg)} kg
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Tổng trừ cọc</div>
+                <div className="text-base font-black text-blue-800">
+                  {formatNumberVi(summaryStats.totalDeposit)} đ
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Đề xuất có cảnh báo đã tích</div>
+                <div className="text-base font-black text-amber-700">
+                  {summaryStats.warnCount} cảnh báo · {summaryStats.dangerCount} nguy hiểm
+                </div>
+              </div>
+            </div>
+
+            {ledgerLoadError && (
+              <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-950 ring-1 ring-rose-300 space-y-2">
+                <div className="font-bold">
+                  ⚠️ Không đọc được sổ phiếu đã trừ: {ledgerLoadError}
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={ledgerErrorConfirmed}
+                    onChange={(e) => setLedgerErrorConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 accent-rose-700"
+                  />
+                  <span>
+                    Tôi xác nhận không đọc được sổ phiếu đã trừ và tự kiểm tra để tránh trừ trùng.
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {summaryStats.dangerCount > 0 && (
+              <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-950 ring-2 ring-rose-400 space-y-2">
+                <div className="font-black">
+                  ⛔ Có {summaryStats.dangerCount} đề xuất đang bị gắn cờ NGUY HIỂM (trừ vượt sản lượng hoặc vượt tổng cọc).
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={dangerConfirmed}
+                    onChange={(e) => setDangerConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 accent-rose-700"
+                  />
+                  <span>Tôi xác nhận vẫn trừ vượt</span>
+                </label>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowExportConfirmModal(false)}
+                disabled={isExporting}
+                className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmAndExport()}
+                disabled={
+                  isExporting ||
+                  (summaryStats.dangerCount > 0 && !dangerConfirmed) ||
+                  (Boolean(ledgerLoadError) && !ledgerErrorConfirmed)
+                }
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+              >
+                {isExporting ? 'Đang kiểm tra & xuất...' : 'Xác nhận xuất & ghi sổ'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

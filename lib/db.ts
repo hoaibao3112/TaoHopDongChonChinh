@@ -166,6 +166,28 @@ export async function ensureTables(): Promise<void> {
         file_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS contract_deduction_ledger (
+        id VARCHAR(80) PRIMARY KEY,
+        slip_key TEXT NOT NULL,
+        target_date_iso VARCHAR(20) NOT NULL,
+        source VARCHAR(20) NOT NULL DEFAULT '',
+        supplier VARCHAR(255) NOT NULL DEFAULT '',
+        contract_no VARCHAR(80) NOT NULL DEFAULT '',
+        matched_group_name VARCHAR(255) NOT NULL DEFAULT '',
+        kg NUMERIC NOT NULL DEFAULT 0,
+        deposit NUMERIC NOT NULL DEFAULT 0,
+        export_batch_id VARCHAR(80) NOT NULL DEFAULT '',
+        export_sha256 VARCHAR(64) NOT NULL DEFAULT '',
+        committed_by VARCHAR(64) NOT NULL DEFAULT '',
+        status VARCHAR(20) NOT NULL DEFAULT 'committed',
+        committed_at TIMESTAMPTZ DEFAULT NOW(),
+        reverted_at TIMESTAMPTZ,
+        reverted_by VARCHAR(64) NOT NULL DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS idx_contract_deduction_ledger_date_status
+        ON contract_deduction_ledger (target_date_iso, status);
+      CREATE INDEX IF NOT EXISTS idx_contract_deduction_ledger_slip_key
+        ON contract_deduction_ledger (slip_key, status);
     `);
     tablesEnsured = true;
   } catch (err) {
@@ -1357,6 +1379,150 @@ export async function upsertActiveContractWorkbookToDb(record: {
     return true;
   } catch (err) {
     console.error('Lỗi ghi file hợp đồng đang dùng vào DB:', err);
+    return false;
+  }
+}
+
+export interface DbContractDeductionLedgerRow {
+  id: string;
+  slip_key: string;
+  target_date_iso: string;
+  source: string;
+  supplier: string;
+  contract_no: string;
+  matched_group_name: string;
+  kg: number;
+  deposit: number;
+  export_batch_id: string;
+  export_sha256: string;
+  committed_by: string;
+  status: 'committed' | 'reverted' | string;
+  committed_at: string;
+  reverted_at: string | null;
+  reverted_by: string;
+}
+
+export async function listCommittedLedgerByDateFromDb(
+  targetDateIso: string
+): Promise<DbContractDeductionLedgerRow[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT id, slip_key, target_date_iso, source, supplier, contract_no,
+              matched_group_name, kg, deposit, export_batch_id, export_sha256,
+              committed_by, status, committed_at, reverted_at, reverted_by
+       FROM contract_deduction_ledger
+       WHERE target_date_iso = $1 AND status = 'committed'
+       ORDER BY committed_at DESC`,
+      [targetDateIso]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      slip_key: String(r.slip_key),
+      target_date_iso: String(r.target_date_iso),
+      source: String(r.source || ''),
+      supplier: String(r.supplier || ''),
+      contract_no: String(r.contract_no || ''),
+      matched_group_name: String(r.matched_group_name || ''),
+      kg: Number(r.kg || 0),
+      deposit: Number(r.deposit || 0),
+      export_batch_id: String(r.export_batch_id || ''),
+      export_sha256: String(r.export_sha256 || ''),
+      committed_by: String(r.committed_by || ''),
+      status: String(r.status || 'committed'),
+      committed_at: r.committed_at ? new Date(r.committed_at).toISOString() : new Date().toISOString(),
+      reverted_at: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
+      reverted_by: String(r.reverted_by || ''),
+    }));
+  } catch (err) {
+    console.warn('[DB listCommittedLedgerByDate Warning]:', err);
+    return null;
+  }
+}
+
+export interface ContractLedgerInsertInput {
+  id: string;
+  slipKey: string;
+  targetDateIso: string;
+  source: string;
+  supplier: string;
+  contractNo: string;
+  matchedGroupName: string;
+  kg: number;
+  deposit: number;
+  exportBatchId: string;
+  exportSha256: string;
+  committedBy: string;
+}
+
+export async function insertLedgerEntriesToDb(
+  entries: ContractLedgerInsertInput[]
+): Promise<number | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  if (entries.length === 0) return 0;
+  try {
+    await ensureTables();
+    let inserted = 0;
+    for (const e of entries) {
+      const existing = await db.query(
+        `SELECT id FROM contract_deduction_ledger
+         WHERE slip_key = $1 AND status = 'committed'
+         LIMIT 1`,
+        [e.slipKey]
+      );
+      if (existing.rows.length > 0) continue;
+
+      await db.query(
+        `INSERT INTO contract_deduction_ledger
+          (id, slip_key, target_date_iso, source, supplier, contract_no,
+           matched_group_name, kg, deposit, export_batch_id, export_sha256,
+           committed_by, status, committed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'committed', NOW())`,
+        [
+          e.id,
+          e.slipKey,
+          e.targetDateIso,
+          e.source,
+          e.supplier,
+          e.contractNo,
+          e.matchedGroupName,
+          e.kg,
+          e.deposit,
+          e.exportBatchId,
+          e.exportSha256,
+          e.committedBy,
+        ]
+      );
+      inserted++;
+    }
+    return inserted;
+  } catch (err) {
+    console.warn('[DB insertLedgerEntries Warning]:', err);
+    return null;
+  }
+}
+
+export async function revertLedgerEntryInDb(
+  idOrSlipKey: string,
+  revertedBy: string
+): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `UPDATE contract_deduction_ledger
+       SET status = 'reverted', reverted_at = NOW(), reverted_by = $2
+       WHERE (id = $1 OR slip_key = $1) AND status = 'committed'
+       RETURNING id`,
+      [idOrSlipKey, revertedBy]
+    );
+    return (res.rowCount ?? 0) > 0;
+  } catch (err) {
+    console.warn('[DB revertLedgerEntry Warning]:', err);
     return false;
   }
 }

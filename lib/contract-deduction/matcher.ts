@@ -4,14 +4,22 @@ import {
   normalizeSupplierKey,
 } from './contract-parser';
 import {
+  computeHighestRiskLevel,
+  evaluateProposalRiskFlags,
+} from './risk-checks';
+import { buildSlipFingerprintMap } from './slip-fingerprint';
+import {
   CellPatchInstruction,
   ContractGroup,
   ContractRowEditableState,
   ContractSheetRow,
   DeductionProposal,
+  LedgerBlockedSlip,
   MatchConfidence,
   RiceSlipCandidate,
   RiceSourceKind,
+  RiskFlag,
+  RiskLevel,
 } from './types';
 
 function formatIsoDmy(iso: string): string {
@@ -39,28 +47,46 @@ function levenshtein(a: string, b: string): number {
   return prev[b.length];
 }
 
+interface MatchResult {
+  group: ContractGroup | null;
+  confidence: MatchConfidence;
+  note: string;
+  riskLevel: RiskLevel;
+  riskFlags: RiskFlag[];
+  candidateGroups?: DeductionProposal['candidateGroups'];
+}
+
+function toCandidateSummary(g: ContractGroup) {
+  return {
+    groupId: g.groupId,
+    supplier: g.supplier,
+    contractNo: g.contractNo,
+    riceCategory: g.riceCategory,
+  };
+}
+
 function findBestMatchingGroup(
   supplierRaw: string,
   contractNoRaw: string,
   source: RiceSourceKind,
   groups: ContractGroup[]
-): {
-  group: ContractGroup | null;
-  confidence: MatchConfidence;
-  note: string;
-} {
+): MatchResult {
   // "01+02", "01, 02", "01 và 02": một dòng phiếu cho nhiều hợp đồng -> không tự đoán
   if (/[+,;&]|\s(và|va)\s/i.test(contractNoRaw || '')) {
+    const msg = `Số HĐ trên file lúa ghi nhiều hợp đồng ("${contractNoRaw}"). Hãy chọn HĐ đúng bằng tay, hoặc nhập phiếu này thành 2 dòng riêng cho từng HĐ.`;
     return {
       group: null,
       confidence: 'unmatched',
-      note: `Số HĐ trên file lúa ghi nhiều hợp đồng ("${contractNoRaw}"). Hãy chọn HĐ đúng bằng tay, hoặc nhập phiếu này thành 2 dòng riêng cho từng HĐ.`,
+      note: msg,
+      riskLevel: 'warn',
+      riskFlags: [{ code: 'MULTI_CONTRACT_NO', level: 'warn', message: msg }],
     };
   }
 
   const sNorm = normalizeSupplierKey(supplierRaw);
   const cNorm = normalizeContractNoKey(contractNoRaw);
   const expectedCat = source === 'fresh' ? 'TUOI' : 'KHO';
+  const expectedCatLabel = source === 'fresh' ? 'Lúa Tươi' : 'Lúa Khô';
 
   const openGroups = groups.filter((g) => !g.isFullyClosed);
 
@@ -68,49 +94,111 @@ function findBestMatchingGroup(
     (g) => g.supplierNorm === sNorm && g.contractNoNorm === cNorm
   );
   if (exactOpen.length > 0) {
-    const byCat = exactOpen.find(
+    const byCat = exactOpen.filter(
       (g) => normalizeRiceCategoryKey(g.riceCategory) === expectedCat
     );
-    const chosen = byCat || exactOpen[0];
+
+    if (byCat.length === 1) {
+      return {
+        group: byCat[0],
+        confidence: 'exact',
+        note: 'Khớp chính xác NCC + Số HĐ',
+        riskLevel: 'ok',
+        riskFlags: [],
+      };
+    }
+
+    if (byCat.length > 1) {
+      const listLabel = byCat
+        .map((g) => `${g.contractNo} (${g.riceCategory || 'không rõ loại'})`)
+        .join(', ');
+      const msg = `Có ${byCat.length} HĐ mở trùng NCC & Số HĐ (${listLabel}) — vui lòng kiểm tra và chọn đúng HĐ`;
+      return {
+        group: byCat[0],
+        confidence: 'exact',
+        note: msg,
+        riskLevel: 'warn',
+        riskFlags: [{ code: 'MULTIPLE_OPEN_CONTRACTS', level: 'warn', message: msg }],
+        candidateGroups: byCat.map(toCandidateSummary),
+      };
+    }
+
+    // byCat.length === 0
+    if (exactOpen.length > 1) {
+      const listLabel = exactOpen
+        .map((g) => `${g.contractNo} (${g.riceCategory || 'không rõ loại'})`)
+        .join(', ');
+      const msg = `Có ${exactOpen.length} HĐ mở trùng (${listLabel}) — vui lòng kiểm tra và chọn đúng HĐ`;
+      return {
+        group: exactOpen[0],
+        confidence: 'exact',
+        note: msg,
+        riskLevel: 'warn',
+        riskFlags: [{ code: 'MULTIPLE_OPEN_CONTRACTS', level: 'warn', message: msg }],
+        candidateGroups: exactOpen.map(toCandidateSummary),
+      };
+    }
+
+    const only = exactOpen[0];
+    const gCat = normalizeRiceCategoryKey(only.riceCategory);
+    if (gCat !== 'OTHER' && gCat !== expectedCat) {
+      const msg = `Đúng số HĐ nhưng sai loại lúa: phiếu ${expectedCatLabel} ≠ HĐ "${only.riceCategory}"`;
+      return {
+        group: only,
+        confidence: 'exact',
+        note: msg,
+        riskLevel: 'warn',
+        riskFlags: [{ code: 'CATEGORY_MISMATCH', level: 'warn', message: msg }],
+      };
+    }
+
     return {
-      group: chosen,
+      group: only,
       confidence: 'exact',
-      note:
-        exactOpen.length > 1 && !byCat
-          ? `Khớp chính xác (${exactOpen.length} HĐ mở cùng số — vui lòng kiểm tra lại đúng HĐ)`
-          : 'Khớp chính xác NCC + Số HĐ',
+      note: 'Khớp chính xác NCC + Số HĐ',
+      riskLevel: 'ok',
+      riskFlags: [],
     };
   }
 
-  // Fuzzy nhẹ trên tên NCC (VD: "TRẦN BẠC LIÊU" <-> "TRẬN BẠC LIÊU")
+  // Fuzzy nhẹ trên tên NCC: chỉ cho phép lệch <= 8% độ dài tên, và LUÔN warn + bỏ tích
   let bestFuzzy: ContractGroup | null = null;
   let bestDist = Infinity;
   for (const g of openGroups) {
     if (g.contractNoNorm !== cNorm) continue;
+    const maxLen = Math.max(sNorm.length, g.supplierNorm.length);
+    const maxDist = Math.floor(maxLen * 0.08);
+    if (maxDist < 1) continue;
     const dist = levenshtein(sNorm, g.supplierNorm);
     const sameCategoryBonus =
       normalizeRiceCategoryKey(g.riceCategory) === expectedCat ? 0 : 0.5;
-    if (dist <= 2 && dist + sameCategoryBonus < bestDist) {
+    if (dist <= maxDist && dist + sameCategoryBonus < bestDist) {
       bestDist = dist + sameCategoryBonus;
       bestFuzzy = g;
     }
   }
   if (bestFuzzy) {
+    const msg = `Khớp gần đúng NCC ("${supplierRaw}" ↔ "${bestFuzzy.supplier}") + Số HĐ ${bestFuzzy.contractNo}`;
     return {
       group: bestFuzzy,
       confidence: 'fuzzy',
-      note: `Khớp gần đúng NCC ("${supplierRaw}" ↔ "${bestFuzzy.supplier}") + Số HĐ ${bestFuzzy.contractNo}`,
+      note: msg,
+      riskLevel: 'warn',
+      riskFlags: [{ code: 'FUZZY_SUPPLIER', level: 'warn', message: msg }],
     };
   }
 
-  // Fallback: chỉ khớp tên NCC (trường hợp ghi nhầm hoặc ghép số HĐ như "01+02")
+  // Fallback: chỉ khớp tên NCC (số HĐ khác -> warn + bỏ tích)
   const sameSupplierOpen = openGroups.filter((g) => g.supplierNorm === sNorm);
   if (sameSupplierOpen.length === 1) {
     const only = sameSupplierOpen[0];
+    const msg = `Số HĐ phiếu "${contractNoRaw}" ≠ hợp đồng "${only.contractNo}"`;
     return {
       group: only,
       confidence: 'fuzzy',
-      note: `Khớp NCC (chỉ có 1 HĐ mở: ${only.contractNo}; số HĐ trên file lúa là "${contractNoRaw}")`,
+      note: `Khớp NCC nhưng ${msg}`,
+      riskLevel: 'warn',
+      riskFlags: [{ code: 'CONTRACT_NO_MISMATCH', level: 'warn', message: msg }],
     };
   }
 
@@ -119,17 +207,23 @@ function findBestMatchingGroup(
     (g) => g.isFullyClosed && g.supplierNorm === sNorm && g.contractNoNorm === cNorm
   );
   if (closedMatch) {
+    const msg = `HĐ ${closedMatch.supplier} (${closedMatch.contractNo}) trong file Hợp Đồng đã ở trạng thái HẾT HĐ.`;
     return {
       group: closedMatch,
       confidence: 'fuzzy',
-      note: `Cảnh báo: HĐ ${closedMatch.supplier} (${closedMatch.contractNo}) trong file Hợp Đồng đã ở trạng thái HẾT HĐ.`,
+      note: `Cảnh báo: ${msg}`,
+      riskLevel: 'warn',
+      riskFlags: [{ code: 'CONTRACT_CLOSED', level: 'warn', message: msg }],
     };
   }
 
+  const unmatchedMsg = `Không tìm thấy hợp đồng mở khớp "${supplierRaw}" (HĐ ${contractNoRaw}) trong sheet CHI TIẾT HĐ 2026.`;
   return {
     group: null,
     confidence: 'unmatched',
-    note: `Không tìm thấy hợp đồng mở khớp "${supplierRaw}" (HĐ ${contractNoRaw}) trong sheet CHI TIẾT HĐ 2026.`,
+    note: unmatchedMsg,
+    riskLevel: 'warn',
+    riskFlags: [{ code: 'UNMATCHED', level: 'warn', message: unmatchedMsg }],
   };
 }
 
@@ -360,8 +454,12 @@ export function buildDuplicateCheck(
 export function buildDeductionProposals(
   slips: RiceSlipCandidate[],
   groups: ContractGroup[],
-  targetDateIso: string
+  targetDateIso: string,
+  ledgerKeys?: Set<string>
 ): DeductionProposal[] {
+  const fingerprintById = buildSlipFingerprintMap(slips);
+  const dateLabel = formatIsoDmy(targetDateIso).slice(0, 5);
+
   // Gom nhóm các chuyến trong ngày theo (nhà cung cấp chuẩn, số HĐ chuẩn, tươi/khô)
   const bucketMap = new Map<string, RiceSlipCandidate[]>();
   for (const slip of slips) {
@@ -377,10 +475,27 @@ export function buildDeductionProposals(
   let idx = 1;
 
   for (const [, bucketSlips] of bucketMap.entries()) {
-    const first = bucketSlips[0];
-    const totalAddedKg = Math.round(bucketSlips.reduce((s, x) => s + x.soLuongKg, 0));
-    const totalAddedDeposit = Math.round(bucketSlips.reduce((s, x) => s + x.truCoc, 0));
-    const vehiclesText = bucketSlips
+    const blockedByLedgerSlips: LedgerBlockedSlip[] = [];
+    const activeSlips: RiceSlipCandidate[] = [];
+
+    for (const s of bucketSlips) {
+      const fp = fingerprintById.get(s.id) || '';
+      if (ledgerKeys && fp && ledgerKeys.has(fp)) {
+        blockedByLedgerSlips.push({
+          slip: s,
+          fingerprint: fp,
+          committedDateLabel: dateLabel,
+        });
+      } else {
+        activeSlips.push(s);
+      }
+    }
+
+    const first = activeSlips[0] || bucketSlips[0];
+    const allBlockedByLedger = activeSlips.length === 0;
+    const totalAddedKg = Math.round(activeSlips.reduce((s, x) => s + x.soLuongKg, 0));
+    const totalAddedDeposit = Math.round(activeSlips.reduce((s, x) => s + x.truCoc, 0));
+    const vehiclesText = activeSlips
       .map((x) => x.phuongTien.trim())
       .filter(Boolean)
       .join('\n');
@@ -400,7 +515,10 @@ export function buildDeductionProposals(
     let deductionState: DeductionProposal['deductionState'] = 'none';
     const isClosedOnlyMatch = Boolean(matched.group?.isFullyClosed);
 
-    if (matched.group) {
+    if (allBlockedByLedger) {
+      deductionState = 'full';
+      possibleDuplicateWarning = `Đã trừ trước đó trong sổ (ngày ${dateLabel})`;
+    } else if (matched.group) {
       const chosenRow = chooseTargetRow(matched.group, targetDateIso);
       targetRowNumber = chosenRow ? chosenRow.rowNumber : null;
       const stateInfo = buildRowStatesForProposal(
@@ -416,7 +534,7 @@ export function buildDeductionProposals(
       const dup = buildDuplicateCheck(
         matched.group,
         targetDateIso,
-        bucketSlips,
+        activeSlips,
         totalAddedKg,
         totalAddedDeposit
       );
@@ -424,16 +542,41 @@ export function buildDeductionProposals(
       deductionState = dup.state;
     }
 
+    const riceVarietyFromRice = Array.from(
+      new Set(
+        (activeSlips.length > 0 ? activeSlips : bucketSlips)
+          .map((s) => s.loaiLua)
+          .filter(Boolean)
+      )
+    ).join(', ');
+
+    const crossFlags =
+      !allBlockedByLedger && matched.group
+        ? evaluateProposalRiskFlags(matched.group, {
+            totalAddedKg,
+            totalAddedDeposit,
+            riceVarietyFromRice,
+          })
+        : [];
+    const riskFlags: RiskFlag[] = allBlockedByLedger
+      ? []
+      : [...matched.riskFlags, ...crossFlags];
+    const riskLevel: RiskLevel = allBlockedByLedger
+      ? 'ok'
+      : computeHighestRiskLevel(riskFlags);
+
+    const shouldSkipByRisk =
+      matched.riskLevel !== 'ok' ||
+      crossFlags.some((f) => f.level === 'danger' || f.code === 'VARIETY_MISMATCH');
+
     proposals.push({
       id: `prop-${idx++}-${first.source}`,
       source: first.source,
       supplierFromRice: first.nhaCungCap,
       contractNoFromRice: first.soHd,
-      riceVarietyFromRice: Array.from(
-        new Set(bucketSlips.map((s) => s.loaiLua).filter(Boolean))
-      ).join(', '),
+      riceVarietyFromRice,
       targetDateIso,
-      slips: bucketSlips,
+      slips: activeSlips,
       totalAddedKg,
       totalAddedDeposit,
       vehiclesText,
@@ -446,12 +589,18 @@ export function buildDeductionProposals(
       rowStates,
       possibleDuplicateWarning,
       deductionState,
-      // Đã trừ đủ rồi thì mặc định KHÔNG xuất lại; người dùng có thể tích lại bằng tay
+      riskLevel,
+      riskFlags,
+      candidateGroups: matched.candidateGroups,
+      blockedByLedgerSlips: blockedByLedgerSlips.length > 0 ? blockedByLedgerSlips : undefined,
+      // Chỉ tự động tích khi sạch hoàn toàn; mọi cảnh báo ghép HĐ / trừ vượt / sai giống đều mặc định bỏ tích
       skip:
+        allBlockedByLedger ||
         !matched.group ||
         isClosedOnlyMatch ||
         deductionState === 'full' ||
-        bucketSlips.some((s) => s.phuongTienLoai !== 'GHE'),
+        shouldSkipByRisk ||
+        activeSlips.some((s) => s.phuongTienLoai !== 'GHE'),
     });
   }
 
