@@ -718,29 +718,53 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
           ? `tháng ${effectiveMonthKey}`
           : `năm ${effectiveYear}`;
 
+  const hasNoPlanFile = rawPlanDays.length === 0;
   const shortLines: string[] = [];
-  shortLines.push(`Dạ em gửi, TỔNG HỢP TIẾN ĐỘ NHẬN HÀNG ${periodLabel}:`);
-  shortLines.push(`- Kế hoạch nhận dự kiến: ${formatTonsVN(totals.planTotalKg)} tấn`);
-  shortLines.push(
-    `  + Theo HĐ: ${formatTonsVN(totals.planContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.planOutsideKg)} tấn`
-  );
-  shortLines.push(
-    `- Thực tế nhận tổng lượng: ${formatTonsVN(totals.actualTotalKg)} tấn => Đạt ${formatPct(totals.pctTotal)}`
-  );
-  shortLines.push(
-    `  + Theo HĐ: ${formatTonsVN(totals.actualContractKg)} tấn => Đạt ${formatPct(totals.pctContract)}`
-  );
-  shortLines.push(
-    `  + Ngoài HĐ: ${formatTonsVN(totals.actualOutsideKg)} tấn => Đạt ${formatPct(totals.pctOutside)}`
-  );
-  if (dailyRows.length > 1 && dailyRows.length <= 31) {
-    const daySummaries = dailyRows
-      .filter((r) => r.planTotalKg > 0 || r.actualTotalKg > 0)
-      .map((r) => `${r.dateDmy.slice(0, 5)} đạt ${formatPct(r.pctTotal)}`)
-      .join(', ');
-    if (daySummaries) {
-      shortLines.push('');
-      shortLines.push(`Theo từng ngày: ${daySummaries}.`);
+  if (hasNoPlanFile) {
+    shortLines.push(`Dạ em gửi, TỔNG HỢP LƯỢNG LÚA THỰC NHẬN ${periodLabel}:`);
+    shortLines.push(`- Tổng thực nhận: ${formatTonsVN(totals.actualTotalKg)} tấn`);
+    shortLines.push(`  + Trong hợp đồng: ${formatTonsVN(totals.actualContractKg)} tấn`);
+    shortLines.push(`  + Ngoài hợp đồng: ${formatTonsVN(totals.actualOutsideKg)} tấn`);
+    shortLines.push(
+      `- Cơ cấu: Lúa tươi ${formatTonsVN(totals.actualTuoiKg)} tấn | Lúa khô ${formatTonsVN(totals.actualKhoKg)} tấn`
+    );
+    if (dailyRows.length > 1 && dailyRows.length <= 31) {
+      const daySummaries = dailyRows
+        .filter((r) => r.actualTotalKg > 0)
+        .map(
+          (r) =>
+            `${r.dateDmy.slice(0, 5)}: ${formatTonsVN(r.actualTotalKg)} tấn (HĐ ${formatTonsVN(r.actualContractKg)} - Ngoài ${formatTonsVN(r.actualOutsideKg)})`
+        )
+        .join(', ');
+      if (daySummaries) {
+        shortLines.push('');
+        shortLines.push(`Theo từng ngày: ${daySummaries}.`);
+      }
+    }
+  } else {
+    shortLines.push(`Dạ em gửi, TỔNG HỢP TIẾN ĐỘ NHẬN HÀNG ${periodLabel}:`);
+    shortLines.push(`- Kế hoạch nhận dự kiến: ${formatTonsVN(totals.planTotalKg)} tấn`);
+    shortLines.push(
+      `  + Theo HĐ: ${formatTonsVN(totals.planContractKg)} tấn | Ngoài HĐ: ${formatTonsVN(totals.planOutsideKg)} tấn`
+    );
+    shortLines.push(
+      `- Thực tế nhận tổng lượng: ${formatTonsVN(totals.actualTotalKg)} tấn => Đạt ${formatPct(totals.pctTotal)}`
+    );
+    shortLines.push(
+      `  + Theo HĐ: ${formatTonsVN(totals.actualContractKg)} tấn => Đạt ${formatPct(totals.pctContract)}`
+    );
+    shortLines.push(
+      `  + Ngoài HĐ: ${formatTonsVN(totals.actualOutsideKg)} tấn => Đạt ${formatPct(totals.pctOutside)}`
+    );
+    if (dailyRows.length > 1 && dailyRows.length <= 31) {
+      const daySummaries = dailyRows
+        .filter((r) => r.planTotalKg > 0 || r.actualTotalKg > 0)
+        .map((r) => `${r.dateDmy.slice(0, 5)} đạt ${formatPct(r.pctTotal)}`)
+        .join(', ');
+      if (daySummaries) {
+        shortLines.push('');
+        shortLines.push(`Theo từng ngày: ${daySummaries}.`);
+      }
     }
   }
 
@@ -793,7 +817,7 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
     }
   }
 
-  if (missingPlanDatesDmy.length > 0) {
+  if (!hasNoPlanFile && missingPlanDatesDmy.length > 0) {
     shortLines.push(`* Lưu ý: chưa có tab kế hoạch ngày ${missingPlanDatesDmy.join(', ')}.`);
   }
   if (carryoverNote) {
@@ -801,10 +825,23 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
   }
 
   const detailLines: string[] = [];
-  detailLines.push(`🌾 🌾 Dạ, em gửi Báo cáo Tổng hợp Thu Mua & Tiến độ ${periodLabel}:`);
-  detailLines.push(`Tổng thực nhận: ${formatKgVN(totals.actualTotalKg)} kg / KH ${formatKgVN(totals.planTotalKg)} kg (Đạt ${formatPct(totals.pctTotal)})`);
-  detailLines.push(`- Theo hợp đồng: ${formatKgVN(totals.actualContractKg)} kg / KH ${formatKgVN(totals.planContractKg)} kg (${formatPct(totals.pctContract)})`);
-  detailLines.push(`- Ngoài hợp đồng ('00): ${formatKgVN(totals.actualOutsideKg)} kg / KH ${formatKgVN(totals.planOutsideKg)} kg (${formatPct(totals.pctOutside)})`);
+  if (hasNoPlanFile) {
+    detailLines.push(`🌾 🌾 Dạ, em gửi Báo cáo Tổng hợp Thu Mua thực tế ${periodLabel}:`);
+    detailLines.push(
+      `Tổng thực nhận: ${formatKgVN(totals.actualTotalKg)} kg (${formatTonsVN(totals.actualTotalKg)} tấn)`
+    );
+    detailLines.push(
+      `- Trong hợp đồng: ${formatKgVN(totals.actualContractKg)} kg (${formatTonsVN(totals.actualContractKg)} tấn)`
+    );
+    detailLines.push(
+      `- Ngoài hợp đồng ('00): ${formatKgVN(totals.actualOutsideKg)} kg (${formatTonsVN(totals.actualOutsideKg)} tấn)`
+    );
+  } else {
+    detailLines.push(`🌾 🌾 Dạ, em gửi Báo cáo Tổng hợp Thu Mua & Tiến độ ${periodLabel}:`);
+    detailLines.push(`Tổng thực nhận: ${formatKgVN(totals.actualTotalKg)} kg / KH ${formatKgVN(totals.planTotalKg)} kg (Đạt ${formatPct(totals.pctTotal)})`);
+    detailLines.push(`- Theo hợp đồng: ${formatKgVN(totals.actualContractKg)} kg / KH ${formatKgVN(totals.planContractKg)} kg (${formatPct(totals.pctContract)})`);
+    detailLines.push(`- Ngoài hợp đồng ('00): ${formatKgVN(totals.actualOutsideKg)} kg / KH ${formatKgVN(totals.planOutsideKg)} kg (${formatPct(totals.pctOutside)})`);
+  }
   detailLines.push('');
   detailLines.push(`* Cơ cấu thực nhập: Lúa tươi ${formatKgVN(totals.actualTuoiKg)} kg | Lúa khô ${formatKgVN(totals.actualKhoKg)} kg`);
   if (totals.contractFilePlanKg > 0) {
@@ -818,7 +855,7 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
   if (pendingVehiclesCount > 0) {
     detailLines.push(`* Ghi chú: hiện còn ${String(pendingVehiclesCount).padStart(2, '0')} phương tiện lúa khô chưa về, chờ thanh toán.`);
   }
-  if (missingPlanDatesDmy.length > 0) {
+  if (!hasNoPlanFile && missingPlanDatesDmy.length > 0) {
     detailLines.push(`* Thiếu tab kế hoạch ngày: ${missingPlanDatesDmy.join(', ')}.`);
   }
 

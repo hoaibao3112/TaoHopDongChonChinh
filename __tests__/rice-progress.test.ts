@@ -409,4 +409,66 @@ describe('rice-progress parser and aggregator', () => {
     expect(dec8?.outsideKg).toBe(35000);
     expect(dec8?.totalKg).toBe(415000);
   });
+
+  it('tính và xuất báo cáo Trong HĐ / Ngoài HĐ sạch đẹp khi không nạp File Kế Hoạch Ngày', () => {
+    const noPlanReport = buildProgressReport({
+      planDays: [],
+      tuoiRows: [
+        {
+          rowIndex: 1,
+          ngayCan: '13/12/2026',
+          kcs: 'ĐẠT',
+          khachHang: 'ANH A',
+          loaiLua: 'OM18',
+          hd: '01/HT',
+          slKg: 120000,
+          gia: 7000,
+          tien: 840000000,
+          isHomePaddy: false,
+        },
+        {
+          rowIndex: 2,
+          ngayCan: '13/12/2026',
+          kcs: 'MINH',
+          khachHang: 'MUA NGOÀI B',
+          loaiLua: 'ĐT8',
+          hd: '00',
+          slKg: 50000,
+          gia: 7000,
+          tien: 350000000,
+          isHomePaddy: false,
+        },
+      ],
+      khoRows: [
+        {
+          rowIndex: 1,
+          ngayCan: '13/12/2026',
+          kcs: 'NHÂN',
+          khachHang: 'ANH C',
+          phuongTien: 'GHE 1',
+          loaiLua: 'OM18',
+          hd: '02/HT',
+          slKg: 80000,
+          gia: 8500,
+          tien: 680000000,
+          isPendingVehicle: false,
+          isHomePaddy: false,
+        },
+      ],
+      mode: 'day',
+      dateIso: '2026-12-13',
+    });
+
+    expect(noPlanReport.totals.actualTotalKg).toBe(250000);
+    expect(noPlanReport.totals.actualContractKg).toBe(200000);
+    expect(noPlanReport.totals.actualOutsideKg).toBe(50000);
+    expect(noPlanReport.zaloShortText).toContain('TỔNG HỢP LƯỢNG LÚA THỰC NHẬN ngày 13/12/2026:');
+    expect(noPlanReport.zaloShortText).toContain('- Tổng thực nhận: 250 tấn');
+    expect(noPlanReport.zaloShortText).toContain('+ Trong hợp đồng: 200 tấn');
+    expect(noPlanReport.zaloShortText).toContain('+ Ngoài hợp đồng: 50 tấn');
+    expect(noPlanReport.zaloShortText).not.toContain('Kế hoạch nhận dự kiến: 0 tấn');
+    expect(noPlanReport.zaloShortText).not.toContain('chưa có tab kế hoạch');
+    expect(noPlanReport.zaloDetailText).toContain('Trong hợp đồng: 200.000 kg (200 tấn)');
+    expect(noPlanReport.zaloDetailText).toContain("Ngoài hợp đồng ('00): 50.000 kg (50 tấn)");
+  });
 });
