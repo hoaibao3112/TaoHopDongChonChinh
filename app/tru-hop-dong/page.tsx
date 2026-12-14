@@ -34,7 +34,7 @@ export default async function TruHopDongPage() {
       <AppHeader />
 
       <main className="mx-auto max-w-[1600px] px-3 pt-5 sm:px-6">
-        <ContractDeductionView />
+        <ContractDeductionView userRole={role} />
       </main>
     </div>
   );
