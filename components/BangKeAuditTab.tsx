@@ -72,9 +72,19 @@ export default function BangKeAuditTab() {
     }
   }, []);
 
-  // Hỗ trợ Ctrl+V dán ảnh trực tiếp từ Zalo / Clipboard khi đang mở tab này
+  // Hỗ trợ Ctrl+V dán ảnh trực tiếp từ Zalo / Clipboard khi đang mở trang này
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0) {
+        const imgFile = Array.from(files).find((f) => f.type.startsWith('image/'));
+        if (imgFile) {
+          e.preventDefault();
+          void scanImageFile(imgFile);
+          return;
+        }
+      }
+
       const items = e.clipboardData?.items;
       if (!items) return;
       for (const item of Array.from(items)) {
@@ -91,6 +101,43 @@ export default function BangKeAuditTab() {
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
   }, [scanImageFile]);
+
+  const handlePasteButtonClick = async () => {
+    setErrorMessage(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.clipboard ||
+      typeof navigator.clipboard.read !== 'function'
+    ) {
+      setErrorMessage(
+        'Trình duyệt không hỗ trợ nút dán tự động. Bạn chỉ cần bấm phím Ctrl + V trên trang là quét được ngay.'
+      );
+      return;
+    }
+
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((t) => t.startsWith('image/'));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          const ext = imageType.split('/')[1] || 'png';
+          const file = new File([blob], `zalo-clipboard.${ext}`, {
+            type: imageType,
+          });
+          await scanImageFile(file);
+          return;
+        }
+      }
+      setErrorMessage(
+        'Chưa thấy ảnh trong Clipboard. Hãy chuột phải vào ảnh trên Zalo chọn "Copy" (hoặc Ctrl+C) rồi bấm lại nút này hoặc bấm Ctrl + V.'
+      );
+    } catch {
+      setErrorMessage(
+        'Trình duyệt chưa cấp quyền đọc Clipboard qua nút bấm. Bạn chỉ cần bấm phím Ctrl + V trực tiếp trên trang là quét ngay!'
+      );
+    }
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -169,10 +216,18 @@ export default function BangKeAuditTab() {
             <button
               type="button"
               disabled={isScanning}
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-black text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+              onClick={handlePasteButtonClick}
+              className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-black text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer shadow-xs"
             >
-              {isScanning ? '⏳ Đang quét ảnh...' : '📷 Chọn ảnh Phiếu Kê'}
+              {isScanning ? '⏳ Đang quét ảnh...' : '📋 Dán ảnh từ Zalo (Ctrl + V)'}
+            </button>
+            <button
+              type="button"
+              disabled={isScanning}
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+            >
+              📷 Chọn file ảnh
             </button>
           </div>
         </div>
