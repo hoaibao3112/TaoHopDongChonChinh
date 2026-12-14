@@ -33,6 +33,7 @@ export default function AppHeader() {
   const isTruHopDong = pathname.startsWith('/tru-hop-dong');
   const isBangKe = pathname.startsWith('/bang-ke');
   const isKiemTraPhieuKe = pathname.startsWith('/kiem-tra-phieu-ke');
+  const isKiemTraHopDong = pathname.startsWith('/kiem-tra-hop-dong');
   const isPayroll = pathname.startsWith('/tinh-luong');
   const isNhapSay = pathname === '/nhap-say';
   const isNhapSayCS1 = pathname.startsWith('/nhap-say-cs1');
@@ -449,6 +450,23 @@ export default function AppHeader() {
             >
               <span className="text-sm sm:text-base">🔍</span>
               <span>Kiểm Tra Phiếu Kê</span>
+              <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+
+          {canAccessBangKe && (
+            <Link
+              href="/kiem-tra-hop-dong"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isKiemTraHopDong
+                  ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">📜</span>
+              <span>Kiểm Tra Hợp Đồng</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>

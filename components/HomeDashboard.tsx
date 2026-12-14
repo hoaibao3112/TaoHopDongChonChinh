@@ -51,13 +51,28 @@ const DASHBOARD_MODULES: DashboardModule[] = [
     href: '/bang-ke',
   },
   {
-    key: 'kiem-tra-phieu-ke',
-    label: 'Kiểm Tra Phiếu Kê',
+    key: 'kiem-tra-dau-vao',
+    label: 'Kiểm Tra Thông Tin Đầu Vào',
     icon: '🔍',
     circleBg: 'bg-emerald-700',
     textColor: 'text-slate-800',
     borderColor: 'border-slate-200/80 hover:border-emerald-300',
-    href: '/kiem-tra-phieu-ke',
+    subTabs: [
+      {
+        label: 'Kiểm Tra Phiếu Kê (Bảng Kê Mua Hàng)',
+        href: '/kiem-tra-phieu-ke',
+        icon: '🧾',
+        description:
+          'Dán ảnh phiếu kê KCS (Ctrl+V), tự động tính lại và báo lỗi lệch từ 1.000đ trở lên',
+      },
+      {
+        label: 'Kiểm Tra Hợp Đồng',
+        href: '/kiem-tra-hop-dong',
+        icon: '📜',
+        description:
+          'Dán ảnh hợp đồng KCS đưa lên để đối chiếu với mẫu hợp đồng lúa tươi chuẩn, báo ngay nếu bị sửa/thiếu',
+      },
+    ],
   },
   {
     key: 'phuong-tien',
