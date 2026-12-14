@@ -41,6 +41,8 @@ describe('parseContractWorkbookForSchedule', () => {
       ['NHÀN', '01/12/2026', '05/HT', 'CỐ ĐỊNH', 'CHỜ DUYỆT', 'LÚA TƯƠI', 'OM18', '15/12/2026', 100000, 7500, 'AG', 0, 100000, 'CHỜ DUYỆT', ''],
       ['NHÀN', '01/12/2026', '06/HT', 'CỐ ĐỊNH', 'HỦY', 'LÚA TƯƠI', 'OM18', '15/12/2026', 100000, 7500, 'AG', 0, 100000, 'HỦY HĐ', ''],
       ['NHÀN', '01/12/2026', '07/HT', 'CỐ ĐỊNH', 'TRỐNG TRẠNG THÁI', 'LÚA TƯƠI', 'OM18', '15/12/2026', 100000, 7500, 'AG', 0, 100000, '', ''],
+      ['NHÀN', '01/12/2026', '08/HT', 'CỐ ĐỊNH', 'HẾT LƯỢNG CÒN LẠI', 'LÚA TƯƠI', 'OM18', '15/12/2026', 100000, 7500, 'AG', 0, 0, 'MỚI', ''],
+      ['NHÀN', '01/12/2026', '09/HT', 'CỐ ĐỊNH', 'ĐÃ NHẬN ĐỦ', 'LÚA TƯƠI', 'OM18', '15/12/2026', 100000, 7500, 'AG', 100000, 0, 'ĐANG NHẬN', ''],
     ]);
 
     const parsed = parseContractWorkbookForSchedule(buffer);

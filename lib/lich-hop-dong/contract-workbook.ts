@@ -191,12 +191,21 @@ export function parseContractWorkbookForSchedule(
       cols.actualReceivedKg >= 0 ? parseNumber(row[cols.actualReceivedKg]) : 0;
     const remainingKg = cols.remainingKg >= 0 ? parseNumber(row[cols.remainingKg]) : 0;
 
-    const planKg =
-      actualReceivedKg > 0 && cols.remainingKg >= 0
-        ? remainingKg
-        : quantityKg > 0
-          ? quantityKg
-          : remainingKg;
+    const rawRemainingCell = cols.remainingKg >= 0 ? row[cols.remainingKg] : null;
+    const hasRemainingCell =
+      rawRemainingCell !== null &&
+      rawRemainingCell !== undefined &&
+      String(rawRemainingCell).trim() !== '';
+
+    // Loại bỏ nếu đã hết số lượng còn lại hoặc đã nhận đủ theo HĐ
+    if (hasRemainingCell && remainingKg <= 0) continue;
+    if (quantityKg > 0 && actualReceivedKg >= quantityKg) continue;
+
+    const planKg = hasRemainingCell
+      ? remainingKg
+      : quantityKg > 0
+        ? quantityKg
+        : remainingKg;
     if (planKg <= 0) continue;
 
     const expectedDate =
