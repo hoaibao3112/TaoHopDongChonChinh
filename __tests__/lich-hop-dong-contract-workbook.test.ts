@@ -1,8 +1,11 @@
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import {
+  autoFillRowsFromContracts,
   buildContractRowDedupeKey,
   contractEntryToLichRow,
+  createMissingKcsRows,
+  findBestContractMatchForRow,
   parseContractWorkbookForSchedule,
 } from '../lib/lich-hop-dong/contract-workbook';
 
@@ -77,5 +80,140 @@ describe('parseContractWorkbookForSchedule', () => {
     expect(otherDay?.contractStatus).toBe('ĐANG NHẬN');
 
     expect(buildContractRowDedupeKey(row1)).toBe('SANG THẠNH HÓA__02__LÚA TƯƠI OM18__50000');
+  });
+
+  it('thêm đủ các KCS còn thiếu trong 8 KCS nhận cố định', () => {
+    const existing = [
+      {
+        id: '1',
+        kcs: 'ĐẠT',
+        receivingKcs: 'ĐẠT',
+        supplier: 'NCC A',
+        contractNo: '01',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA TƯƠI OM18',
+        quantityKg: 50000,
+        pricePerKg: 7000,
+        location: 'AG',
+        note: '',
+        receiveVehicle: '',
+      },
+      {
+        id: '2',
+        kcs: 'NHÂN',
+        receivingKcs: 'NHÂN',
+        supplier: 'NCC B',
+        contractNo: '02',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA KHÔ OM18',
+        quantityKg: 100000,
+        pricePerKg: 8500,
+        location: 'AG',
+        note: '',
+        receiveVehicle: '',
+      },
+    ];
+
+    const missing = createMissingKcsRows(existing);
+    expect(missing.map((m) => m.receivingKcs)).toEqual([
+      'MINH',
+      'ĐÔ',
+      'THUẬN',
+      'NHƠN',
+      'KHÁNH',
+      'HÌNH',
+    ]);
+    expect(missing.every((m) => m.supplier === '' && m.quantityKg === 0 && m.note === '')).toBe(true);
+  });
+
+  it('tự động điền Giá, Địa điểm cân và KCS chốt theo NCC (ưu tiên NCC + Số HĐ + Loại lúa, không ghi đè KCS nhận)', () => {
+    const entries = [
+      {
+        entryId: 'e1',
+        expectedDate: '2026-12-15',
+        expectedDateDisplay: '15/12/2026',
+        contractStatus: 'MỚI' as const,
+        kcs: 'ĐẠT',
+        supplier: 'THÊM VĨNH ĐẠI',
+        contractNo: '01',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA TƯƠI OM18',
+        quantityKg: 150000,
+        pricePerKg: 7600,
+        location: 'VĨNH ĐẠI, LONG AN',
+        note: '',
+        receiveVehicle: '',
+      },
+      {
+        entryId: 'e2',
+        expectedDate: '2026-12-16',
+        expectedDateDisplay: '16/12/2026',
+        contractStatus: 'ĐANG NHẬN' as const,
+        kcs: 'NHÂN',
+        supplier: 'HẢI GIỒNG RIỀNG',
+        contractNo: '02',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA KHÔ OM18',
+        quantityKg: 200000,
+        pricePerKg: 8630,
+        location: 'THỐT NỐT, CẦN THƠ',
+        note: '',
+        receiveVehicle: '',
+      },
+    ];
+
+    const rows = [
+      {
+        id: 'r6',
+        kcs: '',
+        receivingKcs: 'MINH',
+        supplier: 'THÊM VĨNH ĐẠI',
+        contractNo: '01',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA TƯƠI OM18',
+        quantityKg: 150000,
+        pricePerKg: 0,
+        location: '',
+        note: '',
+        receiveVehicle: '',
+      },
+      {
+        id: 'r7',
+        kcs: 'NHÂN',
+        receivingKcs: '',
+        supplier: 'HẢI GIỒNG RIỀNG',
+        contractNo: '02',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA KHÔ OM18',
+        quantityKg: 200000,
+        pricePerKg: 9000, // đã có giá -> không ghi đè khi overwriteExisting = false
+        location: 'ĐỊA ĐIỂM CŨ',
+        note: '',
+        receiveVehicle: '',
+      },
+    ];
+
+    expect(findBestContractMatchForRow(rows[0], entries)?.entryId).toBe('e1');
+
+    const resSingle = autoFillRowsFromContracts(rows, entries, {
+      onlySupplier: 'THÊM VĨNH ĐẠI',
+    });
+    expect(resSingle.updatedCount).toBe(1);
+    expect(resSingle.nextRows[0].pricePerKg).toBe(7600);
+    expect(resSingle.nextRows[0].location).toBe('VĨNH ĐẠI, LONG AN');
+    expect(resSingle.nextRows[0].kcs).toBe('ĐẠT');
+    expect(resSingle.nextRows[0].receivingKcs).toBe('MINH'); // không đụng KCS nhận
+    expect(resSingle.nextRows[1].pricePerKg).toBe(9000); // chưa chạm dòng khác
+
+    const resAllNoOverwrite = autoFillRowsFromContracts(rows, entries);
+    expect(resAllNoOverwrite.updatedCount).toBe(1);
+    expect(resAllNoOverwrite.nextRows[1].pricePerKg).toBe(9000);
+
+    const resAllOverwrite = autoFillRowsFromContracts(rows, entries, {
+      overwriteExisting: true,
+    });
+    expect(resAllOverwrite.updatedCount).toBe(2);
+    expect(resAllOverwrite.nextRows[1].pricePerKg).toBe(8630);
+    expect(resAllOverwrite.nextRows[1].location).toBe('THỐT NỐT, CẦN THƠ');
   });
 });

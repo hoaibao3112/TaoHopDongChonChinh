@@ -18,3 +18,19 @@ export const LICH_KCS_OPTIONS: readonly string[] = [
   'QUÂN',
   'LÂM',
 ];
+
+export const RECEIVING_KCS_OPTIONS: readonly string[] = [
+  'MINH',
+  'ĐẠT',
+  'ĐÔ',
+  'THUẬN',
+  'NHÂN',
+  'NHƠN',
+  'KHÁNH',
+  'HÌNH',
+];
+
+export const SCHEDULE_NOTE_OPTIONS: readonly string[] = [
+  'CHỐT LÚA',
+  'TRỐNG',
+];

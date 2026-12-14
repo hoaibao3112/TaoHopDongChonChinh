@@ -11,11 +11,18 @@ import {
 import { sortByPaddyType } from '@/lib/lich-hop-dong/row-order';
 import { LichHopDongRow } from '@/lib/lich-hop-dong/types';
 import {
+  autoFillRowsFromContracts,
   buildContractRowDedupeKey,
   ContractWorkbookEntry,
   contractEntryToLichRow,
+  createMissingKcsRows,
   parseContractWorkbookForSchedule,
 } from '@/lib/lich-hop-dong/contract-workbook';
+import ContractAutoFillTab from './ContractAutoFillTab';
+import {
+  RECEIVING_KCS_OPTIONS,
+  SCHEDULE_NOTE_OPTIONS,
+} from '@/lib/lich-hop-dong/kcs-options';
 import ContractSupplierCombobox from './ContractSupplierCombobox';
 
 type Banner = { type: 'success' | 'error'; text: string } | null;
@@ -59,6 +66,7 @@ export default function LichHopDongView() {
   const [contractEntries, setContractEntries] = useState<ContractWorkbookEntry[]>([]);
   const [contractFileName, setContractFileName] = useState<string>('');
   const [isLoadingContractFile, setIsLoadingContractFile] = useState(false);
+  const [activeHelperTab, setActiveHelperTab] = useState<'add_supplier' | 'auto_fill'>('auto_fill');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const contractFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -312,6 +320,65 @@ export default function LichHopDongView() {
     });
   };
 
+  const handleAddMissingEightKcs = () => {
+    if (!editable) return;
+    const missing = createMissingKcsRows(rows);
+    if (missing.length === 0) {
+      setBanner({
+        type: 'success',
+        text: 'Tất cả 8 KCS (MINH, ĐẠT, ĐÔ, THUẬN, NHÂN, NHƠN, KHÁNH, HÌNH) đã có trong bảng.',
+      });
+      return;
+    }
+    setRows((prev) => [...prev, ...missing]);
+    setDirty(true);
+    setBanner({
+      type: 'success',
+      text: `Đã thêm ${missing.length} KCS còn thiếu (${missing.map((m) => m.receivingKcs).join(', ')}). Chọn ghi chú CHỐT LÚA hoặc TRỐNG ở cột Ghi chú.`,
+    });
+  };
+
+  const handleClearAllReceivingKcs = () => {
+    if (!editable) return;
+    setRows((prev) => prev.map((r) => ({ ...r, receivingKcs: '' })));
+    setDirty(true);
+    setBanner({
+      type: 'success',
+      text: 'Đã xóa trắng toàn bộ cột KCS nhận để bạn chọn lại.',
+    });
+  };
+
+  const handleAutoFillRows = (onlySupplier?: string, overwriteExisting = false) => {
+    if (!editable || contractEntries.length === 0) return;
+    const { nextRows, updatedCount, unmatchedSuppliers } = autoFillRowsFromContracts(
+      rows,
+      contractEntries,
+      { onlySupplier, overwriteExisting }
+    );
+
+    if (updatedCount > 0) {
+      setRows(nextRows);
+      setDirty(true);
+      const scopeLabel = onlySupplier ? `cho ${onlySupplier}` : 'cho bảng';
+      setBanner({
+        type: 'success',
+        text: `Đã tự động điền Giá hết phí / Thành tiền / Địa điểm cân ${scopeLabel} (${updatedCount} dòng).${
+          unmatchedSuppliers.length > 0
+            ? ` Chưa khớp: ${unmatchedSuppliers.join(', ')}.`
+            : ''
+        }`,
+      });
+    } else {
+      setBanner({
+        type: 'error',
+        text:
+          unmatchedSuppliers.length > 0
+            ? `Không tìm thấy hợp đồng MỚI / ĐANG NHẬN khớp với: ${unmatchedSuppliers.join(', ')}.`
+            : 'Các dòng được chọn đã có đầy đủ Giá và Địa điểm (hoặc không có dữ liệu mới để điền).',
+      });
+    }
+  };
+
   const handleExport = async () => {
     setIsExporting(true);
     setBanner(null);
@@ -489,20 +556,97 @@ export default function LichHopDongView() {
               🔄 Lọc ngày {formatDmyVi(date)}
             </button>
           )}
+          {editable && (
+            <button
+              type="button"
+              onClick={handleAddMissingEightKcs}
+              title="Thêm các KCS chưa có trong cột KCS nhận (MINH, ĐẠT, ĐÔ, THUẬN, NHÂN, NHƠN, KHÁNH, HÌNH)"
+              className="rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-black text-violet-900 hover:bg-violet-100 cursor-pointer"
+            >
+              👷 Thêm đủ 8 KCS
+            </button>
+          )}
+          {editable && rows.some((r) => Boolean(r.receivingKcs?.trim())) && (
+            <button
+              type="button"
+              onClick={handleClearAllReceivingKcs}
+              title="Xóa toàn bộ cột KCS nhận để tự chọn lại"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 cursor-pointer"
+            >
+              🧹 Xóa KCS nhận
+            </button>
+          )}
           {dirty && editable && (
             <span className="text-xs font-bold text-amber-700">● Có thay đổi chưa lưu</span>
           )}
         </div>
       </div>
 
-      {contractEntries.length > 0 && (
-        <ContractSupplierCombobox
-          entries={contractEntries}
-          currentDate={date}
-          disabled={!editable}
-          onAddEntry={handleAddFromCombobox}
-        />
-      )}
+      <div className="rounded-3xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2.5">
+          <button
+            type="button"
+            onClick={() => setActiveHelperTab('auto_fill')}
+            className={`rounded-xl px-3.5 py-2 text-xs font-black transition-colors cursor-pointer ${
+              activeHelperTab === 'auto_fill'
+                ? 'bg-emerald-700 text-white'
+                : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            ⚡ Lọc NCC & Tự điền Giá / Địa điểm
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveHelperTab('add_supplier')}
+            className={`rounded-xl px-3.5 py-2 text-xs font-black transition-colors cursor-pointer ${
+              activeHelperTab === 'add_supplier'
+                ? 'bg-indigo-600 text-white'
+                : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            ➕ Thêm NCC ngoài ngày ({contractEntries.length})
+          </button>
+        </div>
+
+        {activeHelperTab === 'auto_fill' ? (
+          <ContractAutoFillTab
+            rows={rows}
+            entries={contractEntries}
+            disabled={!editable}
+            onRequestUploadContractFile={() => contractFileInputRef.current?.click()}
+            onAutoFillAll={(overwrite) => handleAutoFillRows(undefined, overwrite)}
+            onAutoFillSupplier={(supplier, overwrite) =>
+              handleAutoFillRows(supplier, overwrite)
+            }
+          />
+        ) : contractEntries.length > 0 ? (
+          <ContractSupplierCombobox
+            entries={contractEntries}
+            currentDate={date}
+            disabled={!editable}
+            onAddEntry={handleAddFromCombobox}
+          />
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5">
+            <div className="text-xs font-semibold text-indigo-900">
+              Nạp file Hợp Đồng (.xlsx) để tìm và thêm các nhà cung cấp không nhận trong ngày {formatDmyVi(date)}.
+            </div>
+            <button
+              type="button"
+              onClick={() => contractFileInputRef.current?.click()}
+              className="shrink-0 rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-black text-sky-900 hover:bg-sky-100 cursor-pointer"
+            >
+              📑 Nạp file Hợp Đồng (.xlsx)
+            </button>
+          </div>
+        )}
+      </div>
+
+      <datalist id="note-options">
+        {SCHEDULE_NOTE_OPTIONS.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
 
       <datalist id="kcs-options">
         {kcsOptions.map((k) => (
@@ -594,13 +738,25 @@ export default function LichHopDongView() {
                     />
                   </td>
                   <td className="px-2 py-2">
-                    <input
-                      list="kcs-options"
-                      className={`${INPUT_CLS} uppercase font-bold`}
+                    <select
+                      className={`${INPUT_CLS} uppercase font-bold px-1.5`}
                       disabled={!editable}
-                      value={r.receivingKcs ?? ''}
-                      onChange={(e) => updateRow(r.id, { receivingKcs: e.target.value.toUpperCase() })}
-                    />
+                      value={(r.receivingKcs ?? '').toUpperCase()}
+                      onChange={(e) => updateRow(r.id, { receivingKcs: e.target.value })}
+                    >
+                      <option value="">-- Chọn --</option>
+                      {RECEIVING_KCS_OPTIONS.map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                      {r.receivingKcs &&
+                        !RECEIVING_KCS_OPTIONS.includes(r.receivingKcs.toUpperCase()) && (
+                          <option value={r.receivingKcs.toUpperCase()}>
+                            {r.receivingKcs.toUpperCase()}
+                          </option>
+                        )}
+                    </select>
                   </td>
                   <td className="px-2 py-2">
                     <input
@@ -675,12 +831,34 @@ export default function LichHopDongView() {
                     />
                   </td>
                   <td className="px-2 py-2">
-                    <input
-                      className={`${INPUT_CLS} font-bold text-rose-700`}
-                      disabled={!editable}
-                      value={r.note}
-                      onChange={(e) => updateRow(r.id, { note: e.target.value })}
-                    />
+                    <div className="space-y-1">
+                      <input
+                        list="note-options"
+                        placeholder="CHỐT LÚA / TRỐNG..."
+                        className={`${INPUT_CLS} font-bold text-rose-700`}
+                        disabled={!editable}
+                        value={r.note}
+                        onChange={(e) => updateRow(r.id, { note: e.target.value })}
+                      />
+                      {editable && (
+                        <div className="flex flex-wrap gap-1">
+                          {SCHEDULE_NOTE_OPTIONS.map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => updateRow(r.id, { note: opt })}
+                              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${
+                                r.note.trim().toUpperCase() === opt
+                                  ? 'border-rose-400 bg-rose-100 text-rose-800'
+                                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </td>
                   <td className="px-2 py-2">
                     <input

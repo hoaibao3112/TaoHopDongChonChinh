@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { RECEIVING_KCS_OPTIONS } from './kcs-options';
 import { LichHopDongRow } from './types';
 
 export interface ContractWorkbookEntry {
@@ -281,4 +282,148 @@ export function buildContractRowDedupeKey(
     row.riceType.trim().toUpperCase(),
     Math.round(row.quantityKg),
   ].join('__');
+}
+
+/**
+ * Tạo các dòng KCS còn thiếu (trong 8 KCS nhận cố định) để thêm vào bảng lịch,
+ * giúp người dùng gán ghi chú như "CHỐT LÚA" hoặc "TRỐNG".
+ */
+export function createMissingKcsRows(
+  existingRows: LichHopDongRow[],
+  kcsList: readonly string[] = RECEIVING_KCS_OPTIONS
+): LichHopDongRow[] {
+  const assigned = new Set(
+    existingRows
+      .map((r) => (r.receivingKcs ?? '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  return kcsList
+    .filter((name) => !assigned.has(name.toUpperCase()))
+    .map((name, idx) => ({
+      id: `r-kcs-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      kcs: '',
+      receivingKcs: name,
+      supplier: '',
+      contractNo: '',
+      season: '',
+      riceType: '',
+      quantityKg: 0,
+      pricePerKg: 0,
+      location: '',
+      note: '',
+      receiveVehicle: '',
+    }));
+}
+
+function normMatchText(val: string): string {
+  return val.trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+/**
+ * Tìm hợp đồng khớp nhất cho 1 dòng trong bảng theo thứ tự ưu tiên:
+ * 1) NCC + Số HĐ + Loại lúa
+ * 2) NCC + Số HĐ
+ * 3) NCC + Loại lúa
+ * 4) NCC (ưu tiên dòng có đầy đủ giá & địa điểm)
+ */
+export function findBestContractMatchForRow(
+  row: Pick<LichHopDongRow, 'supplier' | 'contractNo' | 'riceType'>,
+  entries: ContractWorkbookEntry[]
+): ContractWorkbookEntry | null {
+  const sup = normMatchText(row.supplier);
+  if (!sup) return null;
+
+  const bySupplier = entries.filter((e) => normMatchText(e.supplier) === sup);
+  if (bySupplier.length === 0) return null;
+
+  const hd = normMatchText(row.contractNo);
+  const rice = normMatchText(row.riceType);
+
+  if (hd && rice) {
+    const exactBoth = bySupplier.find(
+      (e) => normMatchText(e.contractNo) === hd && normMatchText(e.riceType) === rice
+    );
+    if (exactBoth) return exactBoth;
+  }
+
+  if (hd) {
+    const byHd = bySupplier.find((e) => normMatchText(e.contractNo) === hd);
+    if (byHd) return byHd;
+  }
+
+  if (rice) {
+    const byRice = bySupplier.find((e) => normMatchText(e.riceType) === rice);
+    if (byRice) return byRice;
+  }
+
+  return (
+    bySupplier.find((e) => e.pricePerKg > 0 && e.location.trim() !== '') ||
+    bySupplier[0]
+  );
+}
+
+export interface AutoFillResult {
+  nextRows: LichHopDongRow[];
+  updatedCount: number;
+  unmatchedSuppliers: string[];
+}
+
+/**
+ * Tự động điền Giá hết phí, Địa điểm cân và KCS chốt (nếu trống) từ file Hợp đồng.
+ * Không bao giờ ghi đè `receivingKcs` (KCS nhận).
+ */
+export function autoFillRowsFromContracts(
+  rows: LichHopDongRow[],
+  entries: ContractWorkbookEntry[],
+  options?: { onlySupplier?: string; overwriteExisting?: boolean }
+): AutoFillResult {
+  const onlySup = options?.onlySupplier ? normMatchText(options.onlySupplier) : '';
+  const overwrite = Boolean(options?.overwriteExisting);
+  let updatedCount = 0;
+  const unmatchedSet = new Set<string>();
+
+  const nextRows = rows.map((r) => {
+    const sup = normMatchText(r.supplier);
+    if (!sup) return r;
+    if (onlySup && sup !== onlySup) return r;
+
+    const match = findBestContractMatchForRow(r, entries);
+    if (!match) {
+      unmatchedSet.add(r.supplier.trim());
+      return r;
+    }
+
+    const nextPrice =
+      (overwrite || r.pricePerKg <= 0) && match.pricePerKg > 0
+        ? match.pricePerKg
+        : r.pricePerKg;
+    const nextLocation =
+      (overwrite || !r.location.trim()) && match.location.trim()
+        ? match.location
+        : r.location;
+    const nextKcs =
+      (overwrite || !r.kcs.trim()) && match.kcs.trim() ? match.kcs : r.kcs;
+
+    if (
+      nextPrice !== r.pricePerKg ||
+      nextLocation !== r.location ||
+      nextKcs !== r.kcs
+    ) {
+      updatedCount += 1;
+      return {
+        ...r,
+        pricePerKg: nextPrice,
+        location: nextLocation,
+        kcs: nextKcs,
+      };
+    }
+    return r;
+  });
+
+  return {
+    nextRows,
+    updatedCount,
+    unmatchedSuppliers: Array.from(unmatchedSet),
+  };
 }
