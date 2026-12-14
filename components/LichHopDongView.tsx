@@ -11,6 +11,7 @@ import {
 import { sortByPaddyType } from '@/lib/lich-hop-dong/row-order';
 import { LichHopDongRow } from '@/lib/lich-hop-dong/types';
 import {
+  autoFillRowOnSupplierSelect,
   autoFillRowsFromContracts,
   buildContractRowDedupeKey,
   ContractWorkbookEntry,
@@ -80,6 +81,24 @@ export default function LichHopDongView() {
         }
       })
       .catch(() => undefined);
+
+    // Tự động nạp sẵn file Hợp Đồng trên server để hỗ trợ tự điền NCC / Giá / Địa điểm
+    let cancelled = false;
+    fetch(`/api/bao-cao-hop-dong/sample?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((buffer) => {
+        if (cancelled || !buffer) return;
+        const parsed = parseContractWorkbookForSchedule(buffer);
+        if (parsed.entries.length > 0) {
+          setContractEntries((prev) => (prev.length > 0 ? prev : parsed.entries));
+          setContractFileName((prev) => prev || 'HỢP ĐỒNG LÚA NĂM 2026.xlsx');
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const editable = isEditableDate(date, todayIso);
@@ -654,7 +673,12 @@ export default function LichHopDongView() {
         ))}
       </datalist>
       <datalist id="supplier-options">
-        {supplierOptions.map((s) => (
+        {Array.from(
+          new Set([
+            ...contractEntries.map((e) => e.supplier),
+            ...supplierOptions,
+          ])
+        ).map((s) => (
           <option key={s} value={s} />
         ))}
       </datalist>
@@ -764,7 +788,14 @@ export default function LichHopDongView() {
                       className={`${INPUT_CLS} uppercase font-bold`}
                       disabled={!editable}
                       value={r.supplier}
-                      onChange={(e) => updateRow(r.id, { supplier: e.target.value.toUpperCase() })}
+                      onChange={(e) => {
+                        const filled = autoFillRowOnSupplierSelect(
+                          r,
+                          e.target.value,
+                          contractEntries
+                        );
+                        updateRow(r.id, filled);
+                      }}
                     />
                   </td>
                   <td className="px-2 py-2 space-y-1">

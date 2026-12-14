@@ -394,6 +394,22 @@ export function autoFillRowsFromContracts(
       return r;
     }
 
+    const nextContractNo =
+      (overwrite || !r.contractNo.trim()) && match.contractNo.trim()
+        ? match.contractNo
+        : r.contractNo;
+    const nextSeason =
+      (overwrite || !r.season.trim() || !r.contractNo.trim()) && match.season.trim()
+        ? match.season
+        : r.season;
+    const nextRiceType =
+      (overwrite || !r.riceType.trim() || !r.contractNo.trim()) && match.riceType.trim()
+        ? match.riceType
+        : r.riceType;
+    const nextQuantityKg =
+      (overwrite || r.quantityKg <= 0) && match.quantityKg > 0
+        ? match.quantityKg
+        : r.quantityKg;
     const nextPrice =
       (overwrite || r.pricePerKg <= 0) && match.pricePerKg > 0
         ? match.pricePerKg
@@ -406,6 +422,10 @@ export function autoFillRowsFromContracts(
       (overwrite || !r.kcs.trim()) && match.kcs.trim() ? match.kcs : r.kcs;
 
     if (
+      nextContractNo !== r.contractNo ||
+      nextSeason !== r.season ||
+      nextRiceType !== r.riceType ||
+      nextQuantityKg !== r.quantityKg ||
       nextPrice !== r.pricePerKg ||
       nextLocation !== r.location ||
       nextKcs !== r.kcs
@@ -413,6 +433,10 @@ export function autoFillRowsFromContracts(
       updatedCount += 1;
       return {
         ...r,
+        contractNo: nextContractNo,
+        season: nextSeason,
+        riceType: nextRiceType,
+        quantityKg: nextQuantityKg,
         pricePerKg: nextPrice,
         location: nextLocation,
         kcs: nextKcs,
@@ -426,4 +450,28 @@ export function autoFillRowsFromContracts(
     updatedCount,
     unmatchedSuppliers: Array.from(unmatchedSet),
   };
+}
+
+/**
+ * Khi người dùng chọn/gõ tên Nhà cung cấp ngay trên bảng:
+ * nếu khớp NCC trong file Hợp đồng thì tự điền Số HĐ, Vụ, Loại lúa, Số lượng, Giá, Địa điểm và KCS chốt.
+ */
+export function autoFillRowOnSupplierSelect(
+  row: LichHopDongRow,
+  supplierInput: string,
+  entries: ContractWorkbookEntry[]
+): LichHopDongRow {
+  const upperSupplier = supplierInput.toUpperCase();
+  const updatedRow: LichHopDongRow = { ...row, supplier: upperSupplier };
+  if (entries.length === 0) return updatedRow;
+
+  const supNorm = normMatchText(upperSupplier);
+  if (!supNorm) return updatedRow;
+  const hasExactSupplier = entries.some((e) => normMatchText(e.supplier) === supNorm);
+  if (!hasExactSupplier) return updatedRow;
+
+  const { nextRows } = autoFillRowsFromContracts([updatedRow], entries, {
+    overwriteExisting: false,
+  });
+  return nextRows[0] ?? updatedRow;
 }

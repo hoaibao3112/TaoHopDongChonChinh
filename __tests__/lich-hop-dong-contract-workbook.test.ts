@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import {
+  autoFillRowOnSupplierSelect,
   autoFillRowsFromContracts,
   buildContractRowDedupeKey,
   contractEntryToLichRow,
@@ -215,5 +216,30 @@ describe('parseContractWorkbookForSchedule', () => {
     expect(resAllOverwrite.updatedCount).toBe(2);
     expect(resAllOverwrite.nextRows[1].pricePerKg).toBe(8630);
     expect(resAllOverwrite.nextRows[1].location).toBe('THỐT NỐT, CẦN THƠ');
+
+    // Khi chọn NCC trên một dòng trống (vd dòng của 8 KCS), tự điền đầy đủ HĐ, loại lúa, lượng, giá, địa điểm
+    const emptyKcsRow = {
+      id: 'kcs-1',
+      kcs: '',
+      receivingKcs: 'MINH',
+      supplier: '',
+      contractNo: '',
+      season: '',
+      riceType: '',
+      quantityKg: 0,
+      pricePerKg: 0,
+      location: '',
+      note: '',
+      receiveVehicle: '',
+    };
+    const autoFilled = autoFillRowOnSupplierSelect(emptyKcsRow, 'THÊM VĨNH ĐẠI', entries);
+    expect(autoFilled.receivingKcs).toBe('MINH');
+    expect(autoFilled.kcs).toBe('ĐẠT');
+    expect(autoFilled.contractNo).toBe('01');
+    expect(autoFilled.season).toBe('Vụ Hè Thu');
+    expect(autoFilled.riceType).toBe('LÚA TƯƠI OM18');
+    expect(autoFilled.quantityKg).toBe(150000);
+    expect(autoFilled.pricePerKg).toBe(7600);
+    expect(autoFilled.location).toBe('VĨNH ĐẠI, LONG AN');
   });
 });
