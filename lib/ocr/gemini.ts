@@ -6,7 +6,7 @@ import { WeighingSlipOcr, WeighingSlipOcrSchema } from '../husk/types';
  * Thu thập toàn bộ danh sách API Keys có sẵn từ biến môi trường
  * và danh sách dự phòng, loại bỏ trùng lặp.
  */
-function getAvailableGeminiKeys(explicitKey?: string): string[] {
+export function getAvailableGeminiKeys(explicitKey?: string): string[] {
   const keys: string[] = [];
 
   if (explicitKey) {
