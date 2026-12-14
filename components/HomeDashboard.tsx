@@ -51,6 +51,15 @@ const DASHBOARD_MODULES: DashboardModule[] = [
     href: '/bang-ke',
   },
   {
+    key: 'kiem-tra-phieu-ke',
+    label: 'Kiểm Tra Phiếu Kê',
+    icon: '🔍',
+    circleBg: 'bg-emerald-700',
+    textColor: 'text-slate-800',
+    borderColor: 'border-slate-200/80 hover:border-emerald-300',
+    href: '/kiem-tra-phieu-ke',
+  },
+  {
     key: 'phuong-tien',
     label: 'Phương Tiện',
     icon: '🚢',

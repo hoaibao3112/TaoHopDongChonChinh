@@ -20,14 +20,12 @@ import {
   renderBangKeToCanvas,
 } from '@/lib/bang-ke/canvas-renderer';
 import { BangKeRowInput, BangKeVoucherDraft, PaymentMethod } from '@/lib/bang-ke/types';
-import BangKeAuditTab from './BangKeAuditTab';
 
 const CURRENT_DRAFT_STORAGE_KEY = 'bang_ke_mua_hang_draft_v1';
 const HISTORY_STORAGE_KEY = 'bang_ke_mua_hang_history_v1';
 const MAX_SAVED_HISTORY = 12;
 
 export default function BangKeView() {
-  const [activeTab, setActiveTab] = useState<'create' | 'audit'>('create');
   const [draft, setDraft] = useState<BangKeVoucherDraft>(() => createInitialBangKeDraft());
   const [history, setHistory] = useState<BangKeVoucherDraft[]>([]);
   const [customerSuggestions, setCustomerSuggestions] = useState<string[]>(() =>
@@ -399,36 +397,6 @@ export default function BangKeView() {
 
   return (
     <div className="space-y-5 pb-24 sm:pb-10">
-      {/* Thanh chuyển Tab trong Phiếu Kê */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-2 ring-1 ring-slate-900/8 shadow-xs">
-        <button
-          type="button"
-          onClick={() => setActiveTab('create')}
-          className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-black transition-colors cursor-pointer ${
-            activeTab === 'create'
-              ? 'bg-emerald-700 text-white shadow-xs'
-              : 'text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          📝 Tạo Bảng Kê
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('audit')}
-          className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-black transition-colors cursor-pointer ${
-            activeTab === 'audit'
-              ? 'bg-emerald-700 text-white shadow-xs'
-              : 'text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          🔍 Quét Ảnh Kiểm Tra Phiếu Kê
-        </button>
-      </div>
-
-      {activeTab === 'audit' ? (
-        <BangKeAuditTab />
-      ) : (
-        <>
       {/* Banner tiêu đề + công cụ nhanh */}
       <section className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-slate-900/8 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1397,8 +1365,6 @@ export default function BangKeView() {
           </button>
         </div>
       </div>
-        </>
-      )}
     </div>
   );
 }
