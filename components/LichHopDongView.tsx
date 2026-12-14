@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDaysIso,
   formatDmyVi,
@@ -19,6 +19,10 @@ import {
   createMissingKcsRows,
   parseContractWorkbookForSchedule,
 } from '@/lib/lich-hop-dong/contract-workbook';
+import {
+  ScannedScheduleRow,
+  scannedScheduleToLichRows,
+} from '@/lib/lich-hop-dong/scan-image';
 import ContractAutoFillTab from './ContractAutoFillTab';
 import {
   RECEIVING_KCS_OPTIONS,
@@ -67,9 +71,11 @@ export default function LichHopDongView() {
   const [contractEntries, setContractEntries] = useState<ContractWorkbookEntry[]>([]);
   const [contractFileName, setContractFileName] = useState<string>('');
   const [isLoadingContractFile, setIsLoadingContractFile] = useState(false);
+  const [isScanningImage, setIsScanningImage] = useState(false);
   const [activeHelperTab, setActiveHelperTab] = useState<'add_supplier' | 'auto_fill'>('auto_fill');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const contractFileInputRef = useRef<HTMLInputElement>(null);
+  const scheduleImageInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch('/api/lich-hop-dong/options', { cache: 'no-store' })
@@ -367,6 +373,130 @@ export default function LichHopDongView() {
     });
   };
 
+  const scanScheduleImageFile = useCallback(
+    async (file: File) => {
+      if (!editable) {
+        setBanner({
+          type: 'error',
+          text: `Ngày ${formatDmyVi(date)} đã qua, không thể chỉnh sửa bảng.`,
+        });
+        return;
+      }
+      setIsScanningImage(true);
+      setBanner(null);
+      try {
+        const formData = new FormData();
+        formData.append('image', file);
+        const res = await fetch('/api/lich-hop-dong/scan-image', {
+          method: 'POST',
+          body: formData,
+        });
+        const json = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          error?: string;
+          data?: { dateIso: string; rows: ScannedScheduleRow[] };
+        } | null;
+
+        if (!res.ok || !json?.success || !json.data?.rows) {
+          throw new Error(json?.error || `Lỗi quét ảnh (HTTP ${res.status})`);
+        }
+
+        const mapped = scannedScheduleToLichRows(json.data.rows, contractEntries);
+        setRows((prev) => {
+          if (prev.length === 0) return mapped;
+          const shouldReplace = window.confirm(
+            `Đã đọc ${mapped.length} dòng từ ảnh.\nBấm OK để THAY THẾ toàn bộ bảng hiện tại, hoặc Cancel để THÊM NỐI TIẾP vào cuối bảng.`
+          );
+          return shouldReplace ? mapped : [...prev, ...mapped];
+        });
+        setDirty(true);
+        const dateNote =
+          json.data.dateIso && json.data.dateIso !== date
+            ? ` (lưu ý tiêu đề trên ảnh là ngày ${formatDmyVi(json.data.dateIso)})`
+            : '';
+        setBanner({
+          type: 'success',
+          text: `Đã trích xuất và ghi ${mapped.length} dòng từ ảnh vào bảng${dateNote}.`,
+        });
+      } catch (err) {
+        setBanner({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Không thể đọc dữ liệu từ ảnh.',
+        });
+      } finally {
+        setIsScanningImage(false);
+      }
+    },
+    [contractEntries, date, editable]
+  );
+
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      if (!editable || isScanningImage) return;
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0) {
+        const img = Array.from(files).find((f) => f.type.startsWith('image/'));
+        if (img) {
+          e.preventDefault();
+          void scanScheduleImageFile(img);
+          return;
+        }
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            void scanScheduleImageFile(blob);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [editable, isScanningImage, scanScheduleImageFile]);
+
+  const handlePasteScheduleImage = async () => {
+    if (!editable) return;
+    setBanner(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.clipboard ||
+      typeof navigator.clipboard.read !== 'function'
+    ) {
+      setBanner({
+        type: 'error',
+        text: 'Trình duyệt không hỗ trợ nút dán tự động. Bạn chỉ cần bấm Ctrl + V trực tiếp trên trang!',
+      });
+      return;
+    }
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((t) => t.startsWith('image/'));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          const ext = imageType.split('/')[1] || 'png';
+          const file = new File([blob], `lich-anh.${ext}`, { type: imageType });
+          await scanScheduleImageFile(file);
+          return;
+        }
+      }
+      setBanner({
+        type: 'error',
+        text: 'Chưa thấy ảnh trong Clipboard. Hãy copy ảnh bảng lịch rồi bấm lại hoặc bấm Ctrl + V.',
+      });
+    } catch {
+      setBanner({
+        type: 'error',
+        text: 'Trình duyệt chưa cấp quyền đọc Clipboard qua nút. Bạn hãy bấm Ctrl + V trực tiếp trên trang là quét ngay!',
+      });
+    }
+  };
+
   const handleAutoFillRows = (onlySupplier?: string, overwriteExisting = false) => {
     if (!editable || contractEntries.length === 0) return;
     const { nextRows, updatedCount, unmatchedSuppliers } = autoFillRowsFromContracts(
@@ -574,6 +704,39 @@ export default function LichHopDongView() {
             >
               🔄 Lọc ngày {formatDmyVi(date)}
             </button>
+          )}
+          {editable && (
+            <>
+              <input
+                ref={scheduleImageInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void scanScheduleImageFile(f);
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isScanningImage}
+                onClick={handlePasteScheduleImage}
+                title="Dán ảnh bảng Kế Hoạch Nhận Hàng từ Zalo (Ctrl + V) để tự điền vào bảng"
+                className="rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-black text-teal-900 hover:bg-teal-100 disabled:opacity-40 cursor-pointer"
+              >
+                {isScanningImage ? '⏳ Đang quét ảnh...' : '📋 Dán ảnh vào bảng (Ctrl+V)'}
+              </button>
+              <button
+                type="button"
+                disabled={isScanningImage}
+                onClick={() => scheduleImageInputRef.current?.click()}
+                title="Chọn ảnh bảng Kế Hoạch Nhận Hàng từ máy"
+                className="rounded-xl border border-teal-200 bg-white px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-50 disabled:opacity-40 cursor-pointer"
+              >
+                📷 Chọn ảnh
+              </button>
+            </>
           )}
           {editable && (
             <button

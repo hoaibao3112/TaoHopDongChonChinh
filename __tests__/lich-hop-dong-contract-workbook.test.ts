@@ -9,6 +9,7 @@ import {
   findBestContractMatchForRow,
   parseContractWorkbookForSchedule,
 } from '../lib/lich-hop-dong/contract-workbook';
+import { scannedScheduleToLichRows } from '../lib/lich-hop-dong/scan-image';
 
 function makeWorkbookBuffer(rows: unknown[][], sheetName = 'CHI TIẾT HĐ 2026'): ArrayBuffer {
   const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -241,5 +242,65 @@ describe('parseContractWorkbookForSchedule', () => {
     expect(autoFilled.quantityKg).toBe(150000);
     expect(autoFilled.pricePerKg).toBe(7600);
     expect(autoFilled.location).toBe('VĨNH ĐẠI, LONG AN');
+  });
+
+  it('chuyển đổi dữ liệu quét từ ảnh bảng Kế hoạch nhận hàng sang các dòng của Lên Lịch Hợp Đồng', () => {
+    const entries = [
+      {
+        entryId: 'e1',
+        expectedDate: '2026-12-15',
+        expectedDateDisplay: '15/12/2026',
+        contractStatus: 'MỚI' as const,
+        kcs: 'NHÂN',
+        supplier: 'HẢI GIỒNG RIỀNG',
+        contractNo: '02',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA KHÔ OM18',
+        quantityKg: 200000,
+        pricePerKg: 8630,
+        location: 'KÊNH SÁNG, THỐT NỐT, THẠNH HƯNG, AN GIANG',
+        note: '',
+        receiveVehicle: '',
+      },
+    ];
+
+    const scanned = [
+      {
+        kcs: 'NHƠN',
+        supplier: 'HẢI GIỒNG RIỀNG',
+        contractNo: '02',
+        season: 'Vụ Hè Thu',
+        riceType: 'LÚA KHÔ OM18',
+        quantityKg: 200000,
+        pricePerKg: 8630,
+        location: 'KÊNH SÁNG, THỐT NỐT, THẠNH HƯNG, AN GIANG',
+        note: '',
+        receiveVehicle: '1. CÙ NGUYÊN NGUYÊN 13\n2. NGUYÊN NGUYÊN 12',
+      },
+      {
+        kcs: 'ĐẠT',
+        supplier: '',
+        contractNo: '',
+        season: '',
+        riceType: '',
+        quantityKg: 0,
+        pricePerKg: 0,
+        location: '',
+        note: 'CHỐT LÚA',
+        receiveVehicle: '',
+      },
+    ];
+
+    const rows = scannedScheduleToLichRows(scanned, entries);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].receivingKcs).toBe('NHƠN');
+    expect(rows[0].kcs).toBe('NHÂN'); // tự đối chiếu KCS chốt từ file HĐ
+    expect(rows[0].supplier).toBe('HẢI GIỒNG RIỀNG');
+    expect(rows[0].quantityKg).toBe(200000);
+    expect(rows[0].pricePerKg).toBe(8630);
+    expect(rows[0].receiveVehicle).toContain('CÙ NGUYÊN NGUYÊN 13');
+    expect(rows[1].receivingKcs).toBe('ĐẠT');
+    expect(rows[1].note).toBe('CHỐT LÚA');
+    expect(rows[1].quantityKg).toBe(0);
   });
 });
