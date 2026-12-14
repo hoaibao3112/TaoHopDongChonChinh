@@ -10,6 +10,13 @@ import {
 } from '@/lib/lich-hop-dong/date-utils';
 import { sortByPaddyType } from '@/lib/lich-hop-dong/row-order';
 import { LichHopDongRow } from '@/lib/lich-hop-dong/types';
+import {
+  buildContractRowDedupeKey,
+  ContractWorkbookEntry,
+  contractEntryToLichRow,
+  parseContractWorkbookForSchedule,
+} from '@/lib/lich-hop-dong/contract-workbook';
+import ContractSupplierCombobox from './ContractSupplierCombobox';
 
 type Banner = { type: 'success' | 'error'; text: string } | null;
 
@@ -49,7 +56,11 @@ export default function LichHopDongView() {
   const [banner, setBanner] = useState<Banner>(null);
   const [supplierOptions, setSupplierOptions] = useState<string[]>([]);
   const [kcsOptions, setKcsOptions] = useState<string[]>([]);
+  const [contractEntries, setContractEntries] = useState<ContractWorkbookEntry[]>([]);
+  const [contractFileName, setContractFileName] = useState<string>('');
+  const [isLoadingContractFile, setIsLoadingContractFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const contractFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch('/api/lich-hop-dong/options', { cache: 'no-store' })
@@ -210,6 +221,97 @@ export default function LichHopDongView() {
     }
   };
 
+  const applyContractEntriesForDate = (
+    entriesToFilter: ContractWorkbookEntry[],
+    targetDate: string,
+    sourceLabel: string
+  ) => {
+    const matched = entriesToFilter.filter((en) => en.expectedDate === targetDate);
+    if (matched.length === 0) {
+      setBanner({
+        type: 'success',
+        text: `Đã nạp ${sourceLabel} (${entriesToFilter.length} HĐ MỚI / ĐANG NHẬN). Không có dòng nào có ngày nhận dự kiến ${formatDmyVi(targetDate)} — bạn có thể chọn thêm nhà cung cấp ở ô bên dưới.`,
+      });
+      return;
+    }
+
+    const existingKeys = new Set(rows.map((r) => buildContractRowDedupeKey(r)));
+    const newRows: LichHopDongRow[] = [];
+    let skipped = 0;
+
+    for (const entry of matched) {
+      const candidate = contractEntryToLichRow(entry);
+      const key = buildContractRowDedupeKey(candidate);
+      if (existingKeys.has(key)) {
+        skipped += 1;
+        continue;
+      }
+      existingKeys.add(key);
+      newRows.push(candidate);
+    }
+
+    if (newRows.length > 0) {
+      setRows((prev) => [...prev, ...newRows]);
+      setDirty(true);
+    }
+
+    const skipNote = skipped > 0 ? `, bỏ qua ${skipped} dòng đã có` : '';
+    setBanner({
+      type: 'success',
+      text: `Đã nạp ${sourceLabel} (${entriesToFilter.length} HĐ MỚI / ĐANG NHẬN): thêm ${newRows.length} dòng ngày ${formatDmyVi(targetDate)}${skipNote}. KCS nhận đang để trống để bạn nhập.`,
+    });
+  };
+
+  const handleContractFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setIsLoadingContractFile(true);
+    setBanner(null);
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = parseContractWorkbookForSchedule(buffer);
+      if (parsed.warnings.length > 0) {
+        throw new Error(parsed.warnings[0]);
+      }
+      if (parsed.entries.length === 0) {
+        throw new Error(
+          `Không tìm thấy hợp đồng nào ở trạng thái MỚI hoặc ĐANG NHẬN trong "${file.name}".`
+        );
+      }
+
+      setContractEntries(parsed.entries);
+      setContractFileName(file.name);
+      if (editable) {
+        applyContractEntriesForDate(parsed.entries, date, `"${file.name}"`);
+      } else {
+        setBanner({
+          type: 'success',
+          text: `Đã nạp "${file.name}" (${parsed.entries.length} HĐ MỚI / ĐANG NHẬN). Ngày ${formatDmyVi(date)} đã qua nên không thể thêm vào bảng.`,
+        });
+      }
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Không đọc được file hợp đồng.',
+      });
+    } finally {
+      setIsLoadingContractFile(false);
+    }
+  };
+
+  const handleAddFromCombobox = (entry: ContractWorkbookEntry) => {
+    if (!editable) return;
+    const row = contractEntryToLichRow(entry);
+    setRows((prev) => [...prev, row]);
+    setDirty(true);
+    setBanner({
+      type: 'success',
+      text: `Đã thêm ${entry.supplier} (${entry.riceType} — ${formatNumberVi(entry.quantityKg)} kg) vào lịch ngày ${formatDmyVi(date)}. Vui lòng nhập KCS nhận.`,
+    });
+  };
+
   const handleExport = async () => {
     setIsExporting(true);
     setBanner(null);
@@ -357,11 +459,50 @@ export default function LichHopDongView() {
           >
             {isExporting ? 'Đang xuất...' : '📤 Xuất Excel'}
           </button>
+          <input
+            ref={contractFileInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            onChange={handleContractFileUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isLoadingContractFile}
+            onClick={() => contractFileInputRef.current?.click()}
+            className="rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-black text-sky-900 hover:bg-sky-100 disabled:opacity-40 cursor-pointer"
+          >
+            {isLoadingContractFile ? 'Đang đọc file HĐ...' : '📑 Nạp file Hợp Đồng (.xlsx)'}
+          </button>
+          {contractEntries.length > 0 && editable && (
+            <button
+              type="button"
+              onClick={() =>
+                applyContractEntriesForDate(
+                  contractEntries,
+                  date,
+                  contractFileName ? `"${contractFileName}"` : 'file Hợp Đồng'
+                )
+              }
+              className="rounded-xl border border-sky-200 bg-white px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-50 cursor-pointer"
+            >
+              🔄 Lọc ngày {formatDmyVi(date)}
+            </button>
+          )}
           {dirty && editable && (
             <span className="text-xs font-bold text-amber-700">● Có thay đổi chưa lưu</span>
           )}
         </div>
       </div>
+
+      {contractEntries.length > 0 && (
+        <ContractSupplierCombobox
+          entries={contractEntries}
+          currentDate={date}
+          disabled={!editable}
+          onAddEntry={handleAddFromCombobox}
+        />
+      )}
 
       <datalist id="kcs-options">
         {kcsOptions.map((k) => (
