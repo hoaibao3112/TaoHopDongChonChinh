@@ -267,7 +267,8 @@ function styleBulletDetailLine(line: string): StyledSegment[] {
   const colonIdx = line.indexOf(':');
   let body = line;
 
-  if (colonIdx !== -1 && colonIdx <= 60) {
+  const maxLabelLen = /^[-+]\s/.test(line) ? 120 : 60;
+  if (colonIdx !== -1 && colonIdx <= maxLabelLen) {
     const beforeColon = line.slice(0, colonIdx + 1);
     if (!beforeColon.includes('(')) {
       segments.push({ text: beforeColon, color: 'dark', bold: true });
@@ -347,7 +348,8 @@ function styleNoteDetailLine(line: string): StyledSegment[] {
   const colonIdx = line.indexOf(':');
   let body = line;
 
-  if (colonIdx !== -1 && colonIdx <= 60) {
+  const maxLabelLen = /^[-+]\s/.test(line) ? 120 : 60;
+  if (colonIdx !== -1 && colonIdx <= maxLabelLen) {
     const labelPart = line.slice(0, colonIdx + 1);
     body = line.slice(colonIdx + 1);
     segments.push({ text: labelPart, color: 'dark', bold: true });

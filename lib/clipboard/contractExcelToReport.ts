@@ -284,17 +284,45 @@ export function formatVietnameseDateRanges(sortedIsoDates: string[]): string {
   return `${phrases.slice(0, -1).join(', ')} và ${phrases[phrases.length - 1]}`;
 }
 
-function formatScheduledRunPhrase(
-  daysInRun: ContractReportDay[],
-  shortRangeStart = true
+/**
+ * Định dạng danh sách ngày YYYY-MM-DD thành dạng rút gọn cho mục GHI CHÚ:
+ * vd ["2026-12-15", "2026-12-16", "2026-12-28"] -> "15-16/12, 28/12/2026"
+ */
+export function formatCompactDateRanges(
+  sortedIsoDates: string[],
+  includeYearOnLast = true
 ): string {
-  const first = daysInRun[0];
-  const last = daysInRun[daysInRun.length - 1];
-  if (daysInRun.length === 1) {
-    return `Ngày ${first.dateDisplay}`;
+  if (sortedIsoDates.length === 0) return '';
+  const unique = Array.from(new Set(sortedIsoDates)).sort();
+  const runs: Array<{ start: string; end: string }> = [];
+
+  for (const iso of unique) {
+    const last = runs[runs.length - 1];
+    if (last && diffDaysIso(last.end, iso) === 1) {
+      last.end = iso;
+    } else {
+      runs.push({ start: iso, end: iso });
+    }
   }
-  const startStr = shortRangeStart ? formatIsoToDm(first.dateIso) : first.dateDisplay;
-  return `Từ ngày ${startStr} đến ${last.dateDisplay}`;
+
+  return runs
+    .map((run, idx) => {
+      const isLast = idx === runs.length - 1;
+      const showYear = isLast && includeYearOnLast;
+      if (run.start === run.end) {
+        return showYear ? formatIsoToDmy(run.start) : formatIsoToDm(run.start);
+      }
+      const [y1, m1, d1] = run.start.split('-');
+      const [y2, m2, d2] = run.end.split('-');
+      if (y1 === y2 && m1 === m2) {
+        return `${d1}-${d2}/${m2}${showYear ? `/${y2}` : ''}`;
+      }
+      if (y1 === y2) {
+        return `${d1}/${m1}-${d2}/${m2}${showYear ? `/${y2}` : ''}`;
+      }
+      return `${d1}/${m1}/${y1}-${d2}/${m2}/${y2}`;
+    })
+    .join(', ');
 }
 
 function formatTonsLabel(kg: number): string {
@@ -308,13 +336,16 @@ function formatTonsLabel(kg: number): string {
 function buildNotesSection(days: ContractReportDay[]): string[] {
   if (days.length === 0) return [];
 
-  const noteLines: string[] = ['GHI CHÚ:'];
-  let idx = 0;
+  const confirmedDates: string[] = [];
+  const projectedDates: string[] = [];
+  const mixedGroups = new Map<string, string[]>();
 
-  while (idx < days.length) {
-    const cur = days[idx];
-
-    if (cur.status === 'mixed') {
+  for (const cur of days) {
+    if (cur.status === 'confirmed') {
+      confirmedDates.push(cur.dateIso);
+    } else if (cur.status === 'projected') {
+      projectedDates.push(cur.dateIso);
+    } else {
       const projectedItems = cur.items.filter((it) => it.isProjected);
       const itemSummary =
         projectedItems.length > 0
@@ -322,32 +353,36 @@ function buildNotesSection(days: ContractReportDay[]): string[] {
               .map((it) => `${it.label.toLowerCase()} (${formatTonsLabel(it.kg)})`)
               .join(', ')
           : 'một phần lượng nhận';
-      noteLines.push(
-        `- Ngày ${cur.dateDisplay}: chỉ ${itemSummary} là lượng dự kiến (các loại còn lại đã chốt).`
-      );
-      idx++;
-      continue;
+      const dates = mixedGroups.get(itemSummary) || [];
+      dates.push(cur.dateIso);
+      mixedGroups.set(itemSummary, dates);
     }
+  }
 
-    const runStatus = cur.status;
-    const run: ContractReportDay[] = [cur];
-    while (idx + 1 < days.length && days[idx + 1].status === runStatus) {
-      idx++;
-      run.push(days[idx]);
+  const noteLines: string[] = ['GHI CHÚ:'];
+
+  if (confirmedDates.length > 0) {
+    noteLines.push(
+      `- Ngày ${formatCompactDateRanges(confirmedDates, true)}: lượng nhận đã chốt.`
+    );
+  }
+
+  if (projectedDates.length > 0) {
+    noteLines.push(
+      `- Ngày ${formatCompactDateRanges(projectedDates, true)}: toàn bộ lượng nhận là lượng dự kiến.`
+    );
+  }
+
+  if (mixedGroups.size === 1) {
+    const [[summary, dates]] = Array.from(mixedGroups.entries());
+    noteLines.push(
+      `- Ngày ${formatCompactDateRanges(dates, true)}: chỉ ${summary} là lượng dự kiến (còn lại đã chốt).`
+    );
+  } else if (mixedGroups.size > 1) {
+    noteLines.push('- Lượng dự kiến riêng (các loại còn lại đã chốt):');
+    for (const [summary, dates] of mixedGroups.entries()) {
+      noteLines.push(`+ ${formatCompactDateRanges(dates, false)}: ${summary}`);
     }
-
-    const prefix = formatScheduledRunPhrase(run, true);
-    if (runStatus === 'projected') {
-      noteLines.push(
-        `- ${prefix}: toàn bộ lượng nhận là lượng dự kiến.`
-      );
-    } else {
-      noteLines.push(
-        `- ${prefix}: lượng nhận đã chốt.`
-      );
-    }
-
-    idx++;
   }
 
   return noteLines;

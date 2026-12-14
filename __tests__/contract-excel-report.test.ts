@@ -163,4 +163,67 @@ describe('contractExcelToReport', () => {
     expect(res.reportText).not.toContain('888.000');
     expect(res.reportText).not.toContain('777.000');
   });
+
+  it('compacts GHI CHÚ by grouping same-status and same-projected-item days across the schedule', () => {
+    const aoa: unknown[][] = [
+      [''],
+      [
+        'KCS KÝ HĐ',
+        'NGÀY KÝ',
+        'SỐ HĐ',
+        'LOẠI HỢP ĐỒNG (GIÁ)',
+        'NHÀ CUNG CẤP',
+        'LOẠI HỢP ĐỒNG (LÚA)',
+        'LOẠI LÚA',
+        'NGÀY NHẬN HÀNG DỰ KIẾN',
+        'SỐ LƯỢNG HĐ KG',
+        'SỐ LƯỢNG THỰC TẾ NHẬN KG',
+        'SỐ LƯỢNG CÒN LẠI KG',
+        'TRẠNG THÁI HĐ',
+        'GHI CHÚ',
+      ],
+      // 15, 16, 28 confirmed
+      ['ĐẠT', '01/12/2026', '01/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '15/12/2026', 50000, 0, 50000, 'MỚI', ''],
+      ['ĐẠT', '01/12/2026', '02/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '16/12/2026', 50000, 0, 50000, 'MỚI', ''],
+      ['ĐẠT', '01/12/2026', '03/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '28/12/2026', 50000, 0, 50000, 'MỚI', ''],
+      // 18, 19, 21 mixed: nếp tươi (50 tấn) dự kiến + lúa tươi om18 đã chốt
+      ['ĐẠT', '01/12/2026', '04/HT', 'CỐ ĐỊNH', 'NCC', 'NẾP TƯƠI', '4625', '18/12/2026', 50000, 0, 50000, 'MỚI', 'LƯỢNG DỰ KIẾN'],
+      ['ĐẠT', '01/12/2026', '05/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '18/12/2026', 50000, 0, 50000, 'MỚI', ''],
+      ['ĐẠT', '01/12/2026', '06/HT', 'CỐ ĐỊNH', 'NCC', 'NẾP TƯƠI', '4625', '19/12/2026', 50000, 0, 50000, 'MỚI', 'LƯỢNG DỰ KIẾN'],
+      ['ĐẠT', '01/12/2026', '07/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '19/12/2026', 50000, 0, 50000, 'MỚI', ''],
+      ['ĐẠT', '01/12/2026', '08/HT', 'CỐ ĐỊNH', 'NCC', 'NẾP TƯƠI', '4625', '21/12/2026', 50000, 0, 50000, 'MỚI', 'LƯỢNG DỰ KIẾN'],
+      ['ĐẠT', '01/12/2026', '09/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '21/12/2026', 50000, 0, 50000, 'MỚI', ''],
+      // 20 mixed: lúa tươi om18 (50 tấn) dự kiến + nếp tươi đã chốt
+      ['ĐẠT', '01/12/2026', '10/HT', 'CỐ ĐỊNH', 'NCC', 'NẾP TƯƠI', '4625', '20/12/2026', 50000, 0, 50000, 'MỚI', ''],
+      ['ĐẠT', '01/12/2026', '11/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '20/12/2026', 50000, 0, 50000, 'MỚI', 'LƯỢNG DỰ KIẾN'],
+      // 31 projected
+      ['ĐẠT', '01/12/2026', '12/HT', 'CỐ ĐỊNH', 'NCC', 'LÚA TƯƠI', 'OM18', '31/12/2026', 100000, 0, 100000, 'MỚI', 'LƯỢNG DỰ KIẾN'],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'CHI TIẾT HĐ 2026');
+    const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    const res = generateContractReportFromExcelBuffer(out, {
+      reportDate: '2026-12-14',
+      fromDate: '2026-12-15',
+    });
+
+    const noteIdx = res.reportText.indexOf('GHI CHÚ:');
+    const noteSection = res.reportText.slice(noteIdx);
+    expect(noteSection).toBe(
+      [
+        'GHI CHÚ:',
+        '- Ngày 15-16/12, 28/12/2026: lượng nhận đã chốt.',
+        '- Ngày 31/12/2026: toàn bộ lượng nhận là lượng dự kiến.',
+        '- Lượng dự kiến riêng (các loại còn lại đã chốt):',
+        '+ 18-19/12, 21/12: nếp tươi (50 tấn)',
+        '+ 20/12: lúa tươi om18 (50 tấn)',
+      ].join('\n')
+    );
+
+    const parsed = parseContractReportText(res.reportText);
+    expect(parsed.html).toContain('<font color="#0f172a"><b>+ 18-19/12, 21/12:</b></font>');
+    expect(parsed.html).toContain('<font color="#db342e"><b><i>50 tấn</i></b></font>');
+  });
 });
