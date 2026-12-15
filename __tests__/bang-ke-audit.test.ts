@@ -4,6 +4,11 @@ import {
   formatBangKeAuditCopyText,
   ScannedBangKeData,
 } from '../lib/bang-ke/audit';
+import {
+  auditWeighingSlip,
+  crossCheckBangKeWithWeighingSlips,
+  ScannedWeighingSlipData,
+} from '../lib/bang-ke/weighing-slip-audit';
 
 describe('auditBangKeData', () => {
   it('phát hiện chính xác lỗi tính tiền tạm ứng dư trên ảnh mẫu (428.040.000 - 450.000.000 = -21.960.000 nhưng KCS ghi 21.926.000)', () => {
@@ -142,5 +147,78 @@ describe('auditBangKeData', () => {
     expect(audit.auditedRows[0].status).toBe('rounded_ok');
     expect(audit.hasError).toBe(false);
     expect(audit.issues).toHaveLength(0);
+  });
+
+  it('cộng đúng 13 hộ trên Phiếu Cân (176.294 kg) và phát hiện nếu lệch số lượng so với Bảng Kê', () => {
+    const slip: ScannedWeighingSlipData = {
+      customerName: 'Đốn Kinh Nhì',
+      kcsName: 'Đô',
+      dateDisplay: '14/12/2026',
+      riceVariety: 'OM18 Tươi',
+      vehicleCode: 'NN 20',
+      rows: [
+        { stt: 1, farmerName: '5 Đông', quantityKg: 7584 },
+        { stt: 2, farmerName: '7 Nhàn', quantityKg: 14315 },
+        { stt: 3, farmerName: '2 Kĩ', quantityKg: 5781 },
+        { stt: 4, farmerName: 'Út Hùng', quantityKg: 6134 },
+        { stt: 5, farmerName: '6 Tí', quantityKg: 21898 },
+        { stt: 6, farmerName: 'Ông 10', quantityKg: 1940 },
+        { stt: 7, farmerName: 'Nhí Anh', quantityKg: 5969 },
+        { stt: 8, farmerName: '9 Lũi', quantityKg: 8615 },
+        { stt: 9, farmerName: 'Út Nghiệp', quantityKg: 11518 },
+        { stt: 10, farmerName: 'Anh Bình', quantityKg: 68837 },
+        { stt: 11, farmerName: 'Bông', quantityKg: 13787 },
+        { stt: 12, farmerName: 'Lành', quantityKg: 2129 },
+        { stt: 13, farmerName: 'Loan', quantityKg: 7787 },
+      ],
+      printedTotalKg: 0,
+      bagCount: 0,
+      bagDeductionKg: 0,
+      impurityDeductionKg: 0,
+      printedRemainingKg: 176294,
+    };
+
+    const slipAudit = auditWeighingSlip(slip);
+    expect(slipAudit.sumRowsKg).toBe(176294);
+    expect(slipAudit.expectedRemainingKg).toBe(176294);
+    expect(slipAudit.hasError).toBe(false);
+
+    const bangKeOk: ScannedBangKeData = {
+      kcsName: 'Đô',
+      dateDisplay: '14/12/2026',
+      sellerName: 'Đốn Kinh Nhì',
+      sellerAddress: '',
+      rows: [
+        {
+          stt: 1,
+          vehicle: 'NN 20',
+          riceVariety: 'OM18 Tươi',
+          quantityKg: 176294,
+          unitPrice: 7000,
+          printedAmount: 1234058000,
+        },
+      ],
+      printedTotalAmount: 1234058000,
+      depositContractNo: '',
+      depositAmount: 0,
+      advanceAmount: 0,
+      bagDeductionAmount: 0,
+      printedRemainingAmount: 1234058000,
+      isAdvanceSurplus: false,
+      amountInWords: '',
+    };
+
+    const matchRes = crossCheckBangKeWithWeighingSlips(bangKeOk, [slip]);
+    expect(matchRes.isMatched).toBe(true);
+    expect(matchRes.diffKg).toBe(0);
+
+    const bangKeMismatch: ScannedBangKeData = {
+      ...bangKeOk,
+      rows: [{ ...bangKeOk.rows[0], quantityKg: 176394 }], // lệch 100 kg
+    };
+    const mismatchRes = crossCheckBangKeWithWeighingSlips(bangKeMismatch, [slip]);
+    expect(mismatchRes.isMatched).toBe(false);
+    expect(mismatchRes.diffKg).toBe(100);
+    expect(mismatchRes.summaryMessage).toContain('LỆCH SỐ LƯỢNG 100 kg');
   });
 });
