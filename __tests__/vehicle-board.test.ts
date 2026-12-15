@@ -247,4 +247,27 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
       'PT NHẬN LÚA TƯƠI: PHƯƠNG TIỆN ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP'
     );
   });
+
+  it('sắp xếp 5 chiếc PT Ngoài ưu tiên lên đầu theo đúng thứ tự: SALAN TRIỆU, GHE TRÌNH, TÀU ĐÔ 49, SALAN ĐÔ, GHE 6 THÂN', () => {
+    const extItems = [
+      { id: '1', name: 'GHE 6 THÂN', group: 'external' as const, columnId: 'pt_trong' as const, order: 0 },
+      { id: '2', name: 'GHE ĐÔ 48', group: 'external' as const, columnId: 'pt_trong' as const, order: 1 },
+      { id: '3', name: 'GHE TRÌNH', group: 'external' as const, columnId: 'pt_trong' as const, order: 2 },
+      { id: '4', name: 'SALAN TRIỆU', group: 'external' as const, columnId: 'pt_trong' as const, order: 3 },
+      { id: '5', name: 'TÀU LỢI', group: 'external' as const, columnId: 'pt_trong' as const, order: 4 },
+      { id: '6', name: 'SALAN ĐÔ', group: 'external' as const, columnId: 'pt_trong' as const, order: 5 },
+      { id: '7', name: 'TÀU ĐÔ 49', group: 'external' as const, columnId: 'pt_trong' as const, order: 6 },
+    ];
+
+    const sorted = sortVehiclesWithLeaveLast(extItems);
+    expect(sorted.map((v) => v.name)).toEqual([
+      'SALAN TRIỆU',
+      'GHE TRÌNH',
+      'TÀU ĐÔ 49',
+      'SALAN ĐÔ',
+      'GHE 6 THÂN',
+      'GHE ĐÔ 48',
+      'TÀU LỢI',
+    ]);
+  });
 });

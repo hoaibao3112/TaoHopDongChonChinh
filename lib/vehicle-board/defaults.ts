@@ -118,10 +118,25 @@ function extractNguyenNguyenNumber(
   return null;
 }
 
+const EXTERNAL_PRIORITY_ORDER = new Map<string, number>([
+  ['SALAN TRIỆU', 0],
+  ['GHE TRÌNH', 1],
+  ['TÀU ĐÔ 49', 2],
+  ['SALAN ĐÔ', 3],
+  ['GHE 6 THÂN', 4],
+]);
+
+function getExternalPriorityRank(item: VehicleItem): number {
+  if (item.group !== 'external') return 999;
+  const normalized = item.name.trim().replace(/\s+/g, ' ').toUpperCase();
+  return EXTERNAL_PRIORITY_ORDER.get(normalized) ?? 999;
+}
+
 /**
  * Đẩy phương tiện sẵn sàng lên trên, phương tiện đang nghỉ/bảo trì xuống cuối nhóm.
- * Riêng đội Nguyên Nguyên luôn tự động sắp theo số thứ tự từ thấp đến cao (1, 2, 3... -> 25)
- * bất kể kéo thả vào vị trí nào trong cột.
+ * - Đội Nguyên Nguyên luôn tự động sắp theo số thứ tự từ thấp đến cao (1, 2, 3... -> 25).
+ * - Nhóm PT Ngoài ưu tiên 5 chiếc nằm đầu theo đúng thứ tự:
+ *   SALAN TRIỆU -> GHE TRÌNH -> TÀU ĐÔ 49 -> SALAN ĐÔ -> GHE 6 THÂN.
  */
 export function sortVehiclesWithLeaveLast(items: VehicleItem[]): VehicleItem[] {
   return [...items].sort((a, b) => {
@@ -133,6 +148,12 @@ export function sortVehiclesWithLeaveLast(items: VehicleItem[]): VehicleItem[] {
     const bNum = extractNguyenNguyenNumber(b);
     if (aNum !== null && bNum !== null && aNum !== bNum) {
       return aNum - bNum;
+    }
+
+    const aPri = getExternalPriorityRank(a);
+    const bPri = getExternalPriorityRank(b);
+    if (aPri !== bPri) {
+      return aPri - bPri;
     }
 
     return a.order - b.order;
