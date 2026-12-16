@@ -67,8 +67,13 @@ function projectMasterSheet(rows: unknown[][]): unknown[][] {
  * Đọc file Excel ngay trên trình duyệt và chỉ trả về phần cần thiết dưới dạng mảng 2 chiều.
  * Lý do: gửi nguyên file lên Vercel vượt giới hạn body ~4.5MB của serverless function.
  */
-export async function extractNeededSheets(file: File): Promise<SheetAoaMap> {
-  const buf = await file.arrayBuffer();
+export async function extractNeededSheets(
+  fileOrBuffer: File | ArrayBuffer
+): Promise<SheetAoaMap> {
+  const buf =
+    fileOrBuffer instanceof ArrayBuffer
+      ? fileOrBuffer
+      : await fileOrBuffer.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array', cellDates: true });
   const out: SheetAoaMap = {};
   for (const name of wb.SheetNames) {

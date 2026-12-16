@@ -127,8 +127,14 @@ function StatCard({
   );
 }
 
+interface CachedFileData {
+  name: string;
+  size: number;
+  buffer: ArrayBuffer;
+}
+
 export default function RiceRecoveryReportView() {
-  const [files, setFiles] = useState<Partial<Record<FileKey, File>>>({});
+  const [files, setFiles] = useState<Partial<Record<FileKey, CachedFileData>>>({});
   const [targetDate, setTargetDate] = useState<string>(() => yesterdayDateKey());
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -161,7 +167,7 @@ export default function RiceRecoveryReportView() {
       if (!f) continue;
       setStage(`Đang đọc file ${label}...`);
       try {
-        payload[field] = await extractNeededSheets(f);
+        payload[field] = await extractNeededSheets(f.buffer);
       } catch (e) {
         throw new Error(
           `Không đọc được file ${label} (${f.name}). Hãy kiểm tra file có phải .xlsx hợp lệ và không bị khóa/hỏng. ${
@@ -272,13 +278,28 @@ export default function RiceRecoveryReportView() {
     }
   }
 
-  function handlePickFile(key: FileKey, file: File | null) {
-    setFiles((prev) => {
-      const next = { ...prev };
-      if (file) next[key] = file;
-      else delete next[key];
-      return next;
-    });
+  async function handlePickFile(key: FileKey, file: File | null) {
+    if (!file) {
+      setFiles((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      return;
+    }
+
+    try {
+      const buffer = await file.arrayBuffer();
+      setError(null);
+      setFiles((prev) => ({
+        ...prev,
+        [key]: { name: file.name, size: file.size, buffer },
+      }));
+    } catch {
+      setError(
+        `Không đọc được file "${file.name}" vì file đang bị Excel khóa hoặc vừa thay đổi trên máy. Hãy bấm Ctrl+S lưu file trong Excel rồi chọn lại.`
+      );
+    }
   }
 
   function handleDrop(key: FileKey, e: React.DragEvent) {
