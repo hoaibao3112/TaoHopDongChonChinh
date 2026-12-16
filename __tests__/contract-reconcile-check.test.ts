@@ -1,4 +1,6 @@
+import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
+import { extractRiceIntakeForDate } from '../lib/contract-deduction/rice-extractor';
 import { buildReconcileReport } from '../lib/contract-deduction/reconcile-check';
 import { ContractGroup, RiceExtractionResult } from '../lib/contract-deduction/types';
 
@@ -179,5 +181,65 @@ describe('buildReconcileReport', () => {
     expect(item.depositMatched).toBe(false);
     expect(item.overallStatus).toBe('mismatch');
     expect(report.closeAlerts).toHaveLength(0);
+  });
+
+  it('vẫn lấy lúa xe vào đối chiếu hợp đồng khi có số hợp đồng (ví dụ TRƯỜNG CÀ MAU HĐ 01)', () => {
+    const wb = XLSX.utils.book_new();
+    const sheetData = [
+      ['SỐ HĐ', 'NGÀY CÂN', 'NHÂN VIÊN THU MUA', 'KHÁCH HÀNG', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'MÃ LÔ', 'SỐ LƯỢNG', 'GIÁ', 'THÀNH TIỀN', 'TRỪ TẠM ỨNG', 'TRỪ CỌC', 'TẠM ỨNG'],
+      ['01', '15/12/2026', 'KHA', 'TRƯỜNG CÀ MAU', 'LÚA XE 69C-12345', 'ST24 VT', 'TCM15122601', 120000, 9200, 1104000000, 0, 20000000, 0],
+      ['00', '15/12/2026', 'KHA', 'KHÁCH NGOÀI', 'XE 69C-99999', 'OM18', 'KN15122601', 15000, 7000, 105000000, 0, 0, 0],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetData), 'LUA TUOI (2)');
+    const freshBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    const extracted = extractRiceIntakeForDate(freshBuf, null, '2026-12-15');
+    expect(extracted.contractSlips).toHaveLength(1);
+    expect(extracted.contractSlips[0].nhaCungCap).toBe('TRƯỜNG CÀ MAU');
+    expect(extracted.contractSlips[0].soHd).toBe('01');
+    expect(extracted.contractSlips[0].phuongTienLoai).toBe('XE');
+    expect(extracted.outsideOrNoContractSlips).toHaveLength(1);
+
+    const group = makeGroup({
+      groupId: 'g-tcm',
+      supplier: 'TRƯỜNG CÀ MAU',
+      supplierNorm: 'truong ca mau',
+      contractNo: '01/TD',
+      contractNoNorm: '1',
+      totalContractKg: 120000,
+      totalDeposit: 20000000,
+      existingDeductedDeposit: 20000000,
+      existingReceivedKg: 120000,
+      rows: [
+        {
+          rowNumber: 30,
+          kcs: 'KHA',
+          signDateIso: '2026-12-01',
+          contractNo: '01/TD',
+          priceType: 'CỐ ĐỊNH',
+          supplier: 'TRƯỜNG CÀ MAU',
+          riceCategory: 'LÚA TƯƠI',
+          variety: 'ST24 VT',
+          expectedDateIso: '2026-12-15',
+          contractKg: 120000,
+          unitPrice: 9200,
+          depositTotal: 20000000,
+          existingDeductedDeposit: 20000000,
+          existingDeductDateIso: '2026-12-15',
+          existingVehicles: 'LÚA XE 69C-12345',
+          existingReceivedKg: 120000,
+          existingRemainingKg: 0,
+          status: 'ĐANG NHẬN',
+          note: '',
+        },
+      ],
+    });
+
+    const report = buildReconcileReport(extracted, [group]);
+    expect(report.items).toHaveLength(1);
+    expect(report.items[0].supplier).toBe('TRƯỜNG CÀ MAU');
+    expect(report.items[0].kgMatched).toBe(true);
+    expect(report.items[0].vehicleMatched).toBe(true);
+    expect(report.items[0].depositMatched).toBe(true);
   });
 });

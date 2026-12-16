@@ -46,7 +46,7 @@ export function classifyVehicle(rawName: string): 'GHE' | 'XE' | 'UNKNOWN' {
 
 function hasContractNumber(soHd: string): boolean {
   const cleaned = (soHd || '').trim().toUpperCase().replace(/\s+/g, '');
-  return !(!cleaned || cleaned === '0' || cleaned === '00' || cleaned === 'KHONG' || cleaned === 'KHÔNG');
+  return !(!cleaned || /^0+$/.test(cleaned) || cleaned === 'KHONG' || cleaned === 'KHÔNG');
 }
 
 
@@ -163,18 +163,14 @@ export function extractRiceIntakeForDate(
 
   for (const slip of forDate) {
     const hasContract = hasContractNumber(slip.soHd);
-    if (slip.phuongTienLoai === 'GHE' && hasContract) {
+    if (hasContract) {
       contractSlips.push(slip);
     } else {
       outsideOrNoContractSlips.push(slip);
     }
 
     const label = `dòng ${slip.rowNumber} · ${slip.nhaCungCap || '(trống)'} · ${slip.phuongTien || '(trống phương tiện)'} · ${Math.round(slip.soLuongKg).toLocaleString('vi-VN')} kg`;
-    if (slip.phuongTienLoai === 'XE' && hasContract) {
-      warnings.push(`XE không trừ: ${label} ghi số HĐ "${slip.soHd}". Nếu đây là ghe/tàu, hãy sửa tên phương tiện trong file lúa.`);
-    } else if (slip.phuongTienLoai === 'UNKNOWN' && hasContract) {
-      warnings.push(`Chưa rõ ghe hay xe nên KHÔNG trừ: ${label} ghi số HĐ "${slip.soHd}". Nếu là ghe/tàu, hãy trừ bằng tay.`);
-    } else if (slip.phuongTienLoai === 'GHE' && !hasContract) {
+    if (slip.phuongTienLoai === 'GHE' && !hasContract) {
       warnings.push(`Ghe/tàu nhận KHÔNG có hợp đồng: ${label}. Không trừ, chỉ báo để bạn kiểm tra.`);
     }
     if (!hasContract && slip.truCoc >= 0.5) {
