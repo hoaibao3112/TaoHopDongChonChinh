@@ -138,6 +138,8 @@ export default function SlipToExcelView() {
   } | null>(null);
   const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
   const [previewModalRow, setPreviewModalRow] = useState<ClientSlipRow | null>(null);
+  const [copyAllStep, setCopyAllStep] = useState<0 | 1 | 2 | 3>(0);
+  const hadWindowBlurRef = useRef(false);
 
   useEffect(() => {
     const tracked = previewUrlsRef.current;
@@ -462,6 +464,76 @@ export default function SlipToExcelView() {
     const code = defaultContractNo.trim() || '00';
     setRows((prev) => prev.map((row) => ({ ...row, soHd: code })));
   };
+
+  const runCopyAllStep = useCallback(
+    async (step: 1 | 2 | 3) => {
+      if (rows.length === 0) return;
+      let text = '';
+      let successMsg = '';
+      if (step === 1) {
+        const payload = buildExcelClipboardPayload(rows, {
+          datePasteFormat,
+          includeHeaders,
+        });
+        text = payload.excelPasteText;
+        successMsg = `✅ Bước 1/3: Đã copy Cột A → I (${payload.rowCount} dòng). Sang Excel dán (Ctrl+V) vào cột A, rồi quay lại đây (hoặc bấm nút) để tự copy tiếp Cột O!`;
+      } else if (step === 2) {
+        text = buildSingleColumnClipboardText(rows, 'O');
+        successMsg = `✅ Bước 2/3: Đã copy Cột O (CHƯA TT). Sang Excel dán (Ctrl+V) vào cột O, rồi quay lại đây (hoặc bấm nút) để tự copy tiếp Cột AK!`;
+      } else {
+        text = buildSingleColumnClipboardText(rows, 'AK');
+        successMsg = `🎉 Hoàn tất 3/3: Đã copy Cột AK (MÃ LAU)! Sang Excel dán (Ctrl+V) vào cột AK là xong toàn bộ.`;
+      }
+
+      const ok = await copyPlainTextToClipboard(text);
+      if (ok) {
+        hadWindowBlurRef.current = false;
+        setCopyAllStep(step);
+        setCopyFeedback({ type: 'success', message: successMsg });
+      } else {
+        setCopyFeedback({
+          type: 'error',
+          message: `Trình duyệt chặn tự copy Bước ${step}/3 — vui lòng bấm trực tiếp nút "Tiếp Bước ${step}/3" bên trên.`,
+        });
+      }
+    },
+    [rows, datePasteFormat, includeHeaders]
+  );
+
+  const handleCopyAllThreeSteps = () => {
+    if (copyAllStep === 1) {
+      void runCopyAllStep(2);
+    } else if (copyAllStep === 2) {
+      void runCopyAllStep(3);
+    } else {
+      void runCopyAllStep(1);
+    }
+  };
+
+  useEffect(() => {
+    if (rows.length === 0) {
+      setCopyAllStep(0);
+    }
+  }, [rows.length]);
+
+  useEffect(() => {
+    if (copyAllStep !== 1 && copyAllStep !== 2) return;
+    const onBlur = () => {
+      hadWindowBlurRef.current = true;
+    };
+    const onFocus = () => {
+      if (!hadWindowBlurRef.current) return;
+      hadWindowBlurRef.current = false;
+      const nextStep = (copyAllStep + 1) as 2 | 3;
+      void runCopyAllStep(nextStep);
+    };
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [copyAllStep, runCopyAllStep]);
 
   const handleCopyAllToExcel = async () => {
     if (rows.length === 0) return;
@@ -1027,10 +1099,41 @@ export default function SlipToExcelView() {
               <button
                 type="button"
                 onClick={handleCopyAllToExcel}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-[0.98] cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs sm:text-sm font-black text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-[0.98] cursor-pointer"
               >
                 <span>📋 Copy Cột A → I ({rows.length} dòng)</span>
               </button>
+
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleCopyAllThreeSteps}
+                  title="Bấm 1 nút để copy lần lượt A→I, Cột O (CHƯA TT) và Cột AK (MÃ LAU) — tự động chuyển bước khi bạn quay lại từ Excel"
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs sm:text-sm font-black text-white shadow-sm transition-all active:scale-[0.98] cursor-pointer ${
+                    copyAllStep === 1 || copyAllStep === 2
+                      ? 'bg-teal-600 hover:bg-teal-700 ring-2 ring-teal-300'
+                      : 'bg-slate-900 hover:bg-slate-800'
+                  }`}
+                >
+                  <span>
+                    {copyAllStep === 1
+                      ? '⏭️ Tiếp Bước 2/3: Copy Cột O'
+                      : copyAllStep === 2
+                        ? '⏭️ Tiếp Bước 3/3: Copy Cột AK'
+                        : `⚡ Copy Tất Cả (A→I · O · AK)`}
+                  </span>
+                </button>
+                {(copyAllStep === 1 || copyAllStep === 2) && (
+                  <button
+                    type="button"
+                    onClick={() => setCopyAllStep(0)}
+                    title="Đặt lại từ Bước 1 (A→I)"
+                    className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    ↺
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
