@@ -50,6 +50,7 @@ export default function AppHeader() {
   const isKeHoachThuMua = pathname.startsWith('/ke-hoach-thu-mua');
   const isBaoCaoLucXay = pathname.startsWith('/bao-cao-luc-xay');
   const isBaoCaoThuHoi = pathname.startsWith('/bao-cao-thu-hoi');
+  const isDanhGiaThuHoi = pathname.startsWith('/danh-gia-thu-hoi');
   const isDangTai = pathname.startsWith('/dang-tai');
   const isNhapPhieuCan = pathname.startsWith('/nhap-phieu-can');
   const isLocFileLua = pathname.startsWith('/loc-file-lua');
@@ -635,6 +636,22 @@ export default function AppHeader() {
               <span className="text-sm sm:text-base">📋</span>
               <span>Báo cáo cho anh Triệu</span>
               <span className="rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+          {canAccessBaoCao && (
+            <Link
+              href="/danh-gia-thu-hoi"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isDanhGiaThuHoi
+                  ? 'bg-white text-teal-800 shadow-sm ring-1 ring-teal-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">📊</span>
+              <span>Đánh Giá Thu Hồi KCS</span>
+              <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
             </Link>

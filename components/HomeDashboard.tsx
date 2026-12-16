@@ -176,6 +176,13 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         description: 'Bảng kê thu hồi lúa tươi/khô theo ngày xay từ 4 file Excel',
       },
       {
+        label: 'Đánh Giá Thu Hồi & Hao Hụt KCS',
+        href: '/danh-gia-thu-hoi',
+        icon: '📊',
+        badge: 'Mới',
+        description: 'Xếp hạng tỷ lệ thu hồi, hao hụt theo KCS, Nhà cung cấp, Vùng lúa & Giống lúa',
+      },
+      {
         label: 'Báo Cáo Chưa Xay',
         href: '/bao-cao-chua-xay',
         icon: '🌾',
