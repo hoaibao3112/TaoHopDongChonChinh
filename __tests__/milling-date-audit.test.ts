@@ -21,18 +21,18 @@ describe('milling-date-audit', () => {
     XLSX.utils.book_append_sheet(
       luc12Wb,
       XLSX.utils.aoa_to_sheet([
-        ['STT', 'Ngày Tháng', 'Mã Xay', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng', 'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô'],
-        [1, '14/12/2026', 'M1-01', 'NN 10', 'Lúa Khô', 'Chơn Chính', 'LOAN KG', 'OM18', 'LKG12122601\r\nSTH14122601'],
-        [2, '14/12/2026', 'M1-02', 'ĐỜI TỈA', 'CƠ SỞ I', 'Chơn Chính', 'TÂM AG', 'ST24', 'TAG13122601'],
-        [3, '14/12/2026', 'M1-03', 'NN 07', 'Lúa Khô', 'Chơn Chính', 'HẢI GR', 'ĐT8', 'NOTFOUND01'],
+        ['STT', 'Ngày Tháng', 'Mã Xay', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng', 'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô', 'Ngày Xay'],
+        [1, '13/12/2026', 'M1-01', 'NN 10', 'Lúa Khô', 'Chơn Chính', 'LOAN KG', 'OM18', 'LKG12122601\r\nSTH14122601', '14/12/2026'],
+        [2, '13/12/2026', 'M1-02', 'ĐỜI TỈA', 'CƠ SỞ I', 'Chơn Chính', 'TÂM AG', 'ST24', 'TAG13122601', '14/12/2026'],
+        [3, '13/12/2026', 'M1-03', 'NN 07', 'Lúa Khô', 'Chơn Chính', 'HẢI GR', 'ĐT8', 'NOTFOUND01', '14/12/2026'],
       ]),
       'LỨC 1'
     );
     XLSX.utils.book_append_sheet(
       luc12Wb,
       XLSX.utils.aoa_to_sheet([
-        ['STT', 'Ngày Tháng', 'Mã Xay', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng', 'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô'],
-        [1, '14/12/2026', 'M2-01', 'NN 04', 'CƠ SỞ I', 'Chơn Chính', 'DỐN KN', 'OM18', 'DKN12122601'],
+        ['STT', 'Ngày Tháng', 'Mã Xay', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng', 'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô', 'Ngày Xay'],
+        [1, '13/12/2026', 'M2-01', 'NN 04', 'CƠ SỞ I', 'Chơn Chính', 'DỐN KN', 'OM18', 'DKN12122601', '14/12/2026'],
       ]),
       'LỨC 2'
     );
@@ -40,8 +40,8 @@ describe('milling-date-audit', () => {
 
     const nsxBuf = toBuf(
       [
-        ['STT', 'Ngày Tháng', 'Mã Xay', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng', 'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô'],
-        [1, '14/12/2026', 'NSX-01', 'NN 05', 'NSX TM', 'Chơn Chính', 'HẢI GR', 'OM18', 'HGR13122601'],
+        ['STT', 'Ngày Tháng', 'Mã Xay', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng', 'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô', 'Ngày Xay'],
+        [1, '13/12/2026', 'NSX-01', 'NN 05', 'NSX TM', 'Chơn Chính', 'HẢI GR', 'OM18', 'HGR13122601', '14/12/2026'],
       ],
       'LỨC NSX'
     );

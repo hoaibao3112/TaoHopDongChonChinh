@@ -152,11 +152,11 @@ export function parseMillingWorkbook(
       header: 1,
       defval: null,
     });
-    const headerIdx = findHeaderRow(rows, ['NGÀY THÁNG', 'MÃ LÔ']);
+    const headerIdx = findHeaderRow(rows, ['MÃ LÔ', 'NGÀY XAY']);
     if (headerIdx === -1) continue;
 
     const headers = (rows[headerIdx] || []).map(normalizeHeader);
-    const cDate = findColIdx(headers, ['NGÀY THÁNG']);
+    const cDate = findColIdx(headers, ['NGÀY XAY', 'NGÀY THÁNG']);
     const cCode = findColIdx(headers, ['MÃ XAY']);
     const cVehicle = findColIdx(headers, ['TÊN PHƯƠNG TIỆN', 'PHƯƠNG TIỆN']);
     const cDrying = findColIdx(headers, ['ĐIỂM SẤY', 'ĐIỂM SẤY']);
@@ -430,9 +430,13 @@ export function auditMillingDates(params: {
 
   // Kiểm tra ngược: lô trong File Lúa có ghi ngày xay thuộc ngày đang lọc nhưng chưa thấy trong File Xay
   const millingKeySet = new Set<string>();
+  const millingDatesByLot = new Map<string, string[]>();
   for (const m of millingEntries) {
     millingKeySet.add(`${m.lotCode}|${m.millingDateIso}|${m.source}`);
     millingKeySet.add(`${m.lotCode}|${m.millingDateIso}|ANY`);
+    const list = millingDatesByLot.get(m.lotCode) || [];
+    list.push(`${getSourceLabel(m.source)} ngày ${m.millingDateDmy}`);
+    millingDatesByLot.set(m.lotCode, list);
   }
 
   const reverseAlerts: ReverseMillingAlert[] = [];
@@ -451,12 +455,17 @@ export function auditMillingDates(params: {
         if (chk.iso !== selectedDateIso) continue;
         const key = `${r.lotCode}|${chk.iso}|${chk.src}`;
         if (!millingKeySet.has(key)) {
+          const otherDates = Array.from(new Set(millingDatesByLot.get(r.lotCode) || []));
+          const detail =
+            otherDates.length > 0
+              ? `bên File Xay đang ghi: ${otherDates.join(', ')} (lệch ngày).`
+              : 'chưa thấy bên File Xay (hoặc chưa nạp đủ File Xay Lứt 1-2 / NSX).';
           reverseAlerts.push({
             rice: r,
             columnLabel: chk.label,
             millingDateIso: chk.iso,
             millingDateDmy: isoToDmy(chk.iso),
-            message: `File ${r.source === 'KHO' ? 'Lúa Khô' : 'Lúa Tươi'} dòng ${r.rowNumber} (${r.lotCode}) ghi ${chk.label} = ${isoToDmy(chk.iso)} nhưng chưa thấy bên File Xay.`,
+            message: `File ${r.source === 'KHO' ? 'Lúa Khô' : 'Lúa Tươi'} dòng ${r.rowNumber} (${r.lotCode}) ghi ${chk.label} = ${isoToDmy(chk.iso)} nhưng ${detail}`,
           });
         }
       }
