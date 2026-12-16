@@ -1,4 +1,7 @@
+import fs from 'fs';
+import path from 'path';
 import { describe, it, expect } from 'vitest';
+import { extractNeededSheets } from '../lib/rice-recovery/slim-upload';
 import { buildRecoveryReport } from '../lib/rice-recovery/engine';
 import { buildRecoveryReportWorkbookBuffer } from '../lib/rice-recovery/export-excel';
 
@@ -144,5 +147,34 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(buf.byteLength).toBeGreaterThan(2000);
     expect(buf[0]).toBe(0x50); // 'P'
     expect(buf[1]).toBe(0x4b); // 'K'
+  });
+
+  it('kiểm tra 4 file Excel thật cho ngày 2026-12-15 (phải có NGUYÊN NGUYÊN 05 ở LỨC NSX)', async () => {
+    const fKho = path.resolve(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
+    const fTuoi = path.resolve(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
+    const fLuc = path.resolve(process.cwd(), '1. FILE XAY_LUC 1 2_ 2026.xlsx');
+    const fNsx = path.resolve(process.cwd(), '1. XAY NONG SAN XANH_2026.xlsx');
+    if (!fs.existsSync(fKho) || !fs.existsSync(fTuoi) || !fs.existsSync(fLuc) || !fs.existsSync(fNsx)) {
+      return;
+    }
+
+    const toArrBuf = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    const [khoSheets, tuoiSheets, xayLucSheets, xayNsxSheets] = await Promise.all([
+      extractNeededSheets(toArrBuf(fs.readFileSync(fKho))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fTuoi))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fLuc))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fNsx))),
+    ]);
+
+    const result = buildRecoveryReport({
+      khoSheets,
+      tuoiSheets,
+      xayLucSheets,
+      xayNsxSheets,
+      targetDateKey: '2026-12-15',
+    });
+
+    console.log('15/12 rows:', result.rows.map((r) => `${r.sheetSource} | ${r.tenPhuongTien} | ${r.maLo} | ${r.nhaCungCap}`));
+    expect(result.rows.some((r) => r.sheetSource === 'LỨC NSX' && r.tenPhuongTien.includes('NGUYÊN NGUYÊN 05'))).toBe(true);
   });
 });
