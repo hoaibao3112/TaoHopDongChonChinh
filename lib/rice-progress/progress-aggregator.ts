@@ -66,6 +66,11 @@ export interface BuildProgressReportInput {
   toIso?: string;
   monthKey?: string;
   year?: string;
+  /** Kế hoạch nhập tay (kg) khi không có File Kế Hoạch Ngày */
+  manualPlan?: {
+    contractKg: number;
+    outsideKg: number;
+  };
 }
 
 export function applyPlanCarryovers(
@@ -718,7 +723,23 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
           ? `tháng ${effectiveMonthKey}`
           : `năm ${effectiveYear}`;
 
-  const hasNoPlanFile = rawPlanDays.length === 0;
+  const hasManualPlan =
+    rawPlanDays.length === 0 &&
+    Boolean(input.manualPlan) &&
+    ((input.manualPlan?.contractKg ?? 0) > 0 || (input.manualPlan?.outsideKg ?? 0) > 0);
+
+  if (hasManualPlan && input.manualPlan) {
+    totals.planContractKg = Math.max(0, Math.round(input.manualPlan.contractKg));
+    totals.planOutsideKg = Math.max(0, Math.round(input.manualPlan.outsideKg));
+    totals.planTotalKg = totals.planContractKg + totals.planOutsideKg;
+    totals.diffTotalKg = totals.actualTotalKg - totals.planTotalKg;
+    totals.pctTotal = calcPct(totals.actualTotalKg, totals.planTotalKg);
+    totals.pctContract = calcPct(totals.actualContractKg, totals.planContractKg);
+    totals.pctOutside = calcPct(totals.actualOutsideKg, totals.planOutsideKg);
+  }
+
+  const hasNoPlanFile = rawPlanDays.length === 0 && !hasManualPlan;
+  const suppressMissingPlanWarning = rawPlanDays.length === 0;
   const shortLines: string[] = [];
   if (hasNoPlanFile) {
     shortLines.push(`Dạ em gửi, TỔNG HỢP LƯỢNG LÚA THỰC NHẬN ${periodLabel}:`);
@@ -817,7 +838,7 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
     }
   }
 
-  if (!hasNoPlanFile && missingPlanDatesDmy.length > 0) {
+  if (!suppressMissingPlanWarning && missingPlanDatesDmy.length > 0) {
     shortLines.push(`* Lưu ý: chưa có tab kế hoạch ngày ${missingPlanDatesDmy.join(', ')}.`);
   }
   if (carryoverNote) {
@@ -855,7 +876,7 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
   if (pendingVehiclesCount > 0) {
     detailLines.push(`* Ghi chú: hiện còn ${String(pendingVehiclesCount).padStart(2, '0')} phương tiện lúa khô chưa về, chờ thanh toán.`);
   }
-  if (!hasNoPlanFile && missingPlanDatesDmy.length > 0) {
+  if (!suppressMissingPlanWarning && missingPlanDatesDmy.length > 0) {
     detailLines.push(`* Thiếu tab kế hoạch ngày: ${missingPlanDatesDmy.join(', ')}.`);
   }
 

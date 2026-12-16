@@ -470,5 +470,50 @@ describe('rice-progress parser and aggregator', () => {
     expect(noPlanReport.zaloShortText).not.toContain('chưa có tab kế hoạch');
     expect(noPlanReport.zaloDetailText).toContain('Trong hợp đồng: 200.000 kg (200 tấn)');
     expect(noPlanReport.zaloDetailText).toContain("Ngoài hợp đồng ('00): 50.000 kg (50 tấn)");
+
+    // Khi nhập tay kế hoạch dự kiến (Trong HĐ 250 tấn, Ngoài HĐ 100 tấn) -> tính đúng % Đạt
+    const manualPlanReport = buildProgressReport({
+      planDays: [],
+      tuoiRows: [
+        {
+          rowIndex: 1,
+          ngayCan: '13/12/2026',
+          kcs: 'ĐẠT',
+          khachHang: 'ANH A',
+          loaiLua: 'OM18',
+          hd: '01/HT',
+          slKg: 200000,
+          gia: 7000,
+          tien: 1400000000,
+          isHomePaddy: false,
+        },
+        {
+          rowIndex: 2,
+          ngayCan: '13/12/2026',
+          kcs: 'MINH',
+          khachHang: 'MUA NGOÀI B',
+          loaiLua: 'ĐT8',
+          hd: '00',
+          slKg: 50000,
+          gia: 7000,
+          tien: 350000000,
+          isHomePaddy: false,
+        },
+      ],
+      khoRows: [],
+      mode: 'day',
+      dateIso: '2026-12-13',
+      manualPlan: {
+        contractKg: 250000,
+        outsideKg: 100000,
+      },
+    });
+
+    expect(manualPlanReport.totals.planTotalKg).toBe(350000);
+    expect(manualPlanReport.totals.pctContract).toBe(80);
+    expect(manualPlanReport.totals.pctOutside).toBe(50);
+    expect(manualPlanReport.zaloShortText).toContain('Kế hoạch nhận dự kiến: 350 tấn');
+    expect(manualPlanReport.zaloShortText).toContain('Theo HĐ: 200 tấn => Đạt 80,0%');
+    expect(manualPlanReport.zaloShortText).toContain('Ngoài HĐ: 50 tấn => Đạt 50,0%');
   });
 });
