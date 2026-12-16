@@ -174,7 +174,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       bad.forEach((i, idx) => {
         const problems = [
           !i.kgMatched ? i.kgNote : '',
-          !i.vehicleMatched ? `Thiếu PT: ${i.missingVehicles.join(', ')}` : '',
+          !i.vehicleMatched ? i.vehicleNote : '',
           !i.depositMatched ? i.depositNote : '',
         ]
           .filter(Boolean)
@@ -579,9 +579,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                             {item.kgMatched ? '✅' : '❌'} {item.kgNote}
                           </div>
                           <div className={item.vehicleMatched ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-bold'}>
-                            {item.vehicleMatched
-                              ? '✅ Khớp đủ phương tiện'
-                              : `❌ Thiếu PT trên HĐ: ${item.missingVehicles.join(', ')}`}
+                            {item.vehicleMatched ? '✅' : '❌'} {item.vehicleNote}
                           </div>
                           <div className={item.depositMatched ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-bold'}>
                             {item.depositMatched ? '✅' : '❌'} {item.depositNote}

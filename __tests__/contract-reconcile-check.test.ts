@@ -242,4 +242,62 @@ describe('buildReconcileReport', () => {
     expect(report.items[0].vehicleMatched).toBe(true);
     expect(report.items[0].depositMatched).toBe(true);
   });
+
+  it('báo lỗi khi File Lúa có 5 phương tiện xe nhưng File Hợp Đồng chỉ ghi 4 phương tiện', () => {
+    const wb = XLSX.utils.book_new();
+    const sheetData = [
+      ['SỐ HĐ', 'NGÀY CÂN', 'NHÂN VIÊN THU MUA', 'KHÁCH HÀNG', 'PHƯƠNG TIỆN', 'LOẠI LÚA', 'MÃ LÔ', 'SỐ LƯỢNG', 'GIÁ', 'THÀNH TIỀN', 'TRỪ TẠM ỨNG', 'TRỪ CỌC', 'TẠM ỨNG'],
+      ['01', '15/12/2026', 'KHA', 'TRƯỜNG CÀ MAU', '69H 03570', 'ST24 VT', 'TCM1', 25000, 9200, 230000000, 0, 0, 0],
+      ['01', '15/12/2026', 'KHA', 'TRƯỜNG CÀ MAU', '94H 00267', 'ST24 VT', 'TCM2', 25000, 9200, 230000000, 0, 0, 0],
+      ['01', '15/12/2026', 'KHA', 'TRƯỜNG CÀ MAU', '94C 02549', 'ST24 VT', 'TCM3', 25000, 9200, 230000000, 0, 0, 0],
+      ['01', '15/12/2026', 'KHA', 'TRƯỜNG CÀ MAU', '69H 04552', 'ST24 VT', 'TCM4', 25000, 9200, 230000000, 0, 0, 0],
+      ['01', '15/12/2026', 'KHA', 'TRƯỜNG CÀ MAU', '68H 06872', 'ST24 VT', 'TCM5', 20000, 9200, 184000000, 0, 0, 0],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheetData), 'LUA TUOI (2)');
+    const freshBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const extracted = extractRiceIntakeForDate(freshBuf, null, '2026-12-15');
+
+    const group = makeGroup({
+      groupId: 'g-tcm-5',
+      supplier: 'TRƯỜNG CÀ MAU',
+      supplierNorm: 'truong ca mau',
+      contractNo: '01/TD',
+      contractNoNorm: '1',
+      totalContractKg: 120000,
+      totalDeposit: 0,
+      existingDeductedDeposit: 0,
+      existingReceivedKg: 120000,
+      rows: [
+        {
+          rowNumber: 31,
+          kcs: 'KHA',
+          signDateIso: '2026-12-01',
+          contractNo: '01/TD',
+          priceType: 'CỐ ĐỊNH',
+          supplier: 'TRƯỜNG CÀ MAU',
+          riceCategory: 'LÚA TƯƠI',
+          variety: 'ST24 VT',
+          expectedDateIso: '2026-12-15',
+          contractKg: 120000,
+          unitPrice: 9200,
+          depositTotal: 0,
+          existingDeductedDeposit: 0,
+          existingDeductDateIso: '2026-12-15',
+          existingVehicles: '69H 03570\n94H 00267\n94C 02549\n69H 04552',
+          existingReceivedKg: 120000,
+          existingRemainingKg: 0,
+          status: 'ĐANG NHẬN',
+          note: '',
+        },
+      ],
+    });
+
+    const report = buildReconcileReport(extracted, [group]);
+    expect(report.items).toHaveLength(1);
+    const item = report.items[0];
+    expect(item.vehicleMatched).toBe(false);
+    expect(item.missingVehicles).toEqual(['68H 06872']);
+    expect(item.vehicleNote).toContain('File Lúa: 5 PT, File HĐ: 4 PT');
+    expect(item.overallStatus).toBe('mismatch');
+  });
 });

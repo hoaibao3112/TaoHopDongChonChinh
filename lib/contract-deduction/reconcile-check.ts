@@ -43,6 +43,8 @@ export interface ReconcileCheckItem {
   kgNote: string;
   vehicleMatched: boolean;
   missingVehicles: string[];
+  extraVehicles: string[];
+  vehicleNote: string;
   depositMatched: boolean;
   depositNote: string;
   needsCloseStatus: boolean;
@@ -117,13 +119,14 @@ function extractVehicleTokens(text: string): string[] {
     .filter(Boolean);
 }
 
-function isVehiclePresentInText(vehicle: string, contractVehiclesText: string): boolean {
-  const vKey = normalizeVehicleKey(vehicle);
-  if (!vKey) return true;
-  const tokens = extractVehicleTokens(contractVehiclesText);
-  if (tokens.some((t) => normalizeVehicleKey(t) === vKey)) return true;
-  const normAll = normalizeVehicleKey(contractVehiclesText);
-  return normAll.includes(vKey);
+function isSingleVehicleMatch(riceVehicle: string, contractToken: string): boolean {
+  const vKey = normalizeVehicleKey(riceVehicle);
+  const cKey = normalizeVehicleKey(contractToken);
+  if (!vKey || !cKey) return false;
+  if (vKey === cKey) return true;
+  if (cKey.length >= 5 && vKey.includes(cKey)) return true;
+  if (vKey.length >= 5 && cKey.includes(vKey)) return true;
+  return false;
 }
 
 export function shouldRecommendCloseContract(group: ContractGroup): {
@@ -235,6 +238,11 @@ export function buildReconcileReport(
         kgNote: 'Không tìm thấy hợp đồng tương ứng trong File Hợp Đồng.',
         vehicleMatched: false,
         missingVehicles: riceVehicles,
+        extraVehicles: [],
+        vehicleNote:
+          riceVehicles.length > 0
+            ? `Thiếu PT trên HĐ: ${riceVehicles.join(', ')}`
+            : 'Không có thông tin PT.',
         depositMatched: riceDeposit === 0,
         depositNote:
           riceDeposit > 0
@@ -282,12 +290,31 @@ export function buildReconcileReport(
       kgNote = `Chưa trừ vào File HĐ (File Lúa có ${riceKg.toLocaleString('vi-VN')} kg, File HĐ ngày này: 0 kg).`;
     }
 
-    // 2. Kiểm tra Phương tiện
-    const vehiclesToCheck = contractDateVehicles || allGroupVehicles;
+    // 2. Kiểm tra Phương tiện (đối chiếu 2 chiều: thiếu trên HĐ hoặc thừa/lệch trên HĐ)
+    const vehiclesToCheck = sameDateRows.length > 0 ? contractDateVehicles : allGroupVehicles;
+    const contractVehicleTokens = extractVehicleTokens(vehiclesToCheck);
     const missingVehicles = riceVehicles.filter(
-      (v) => !isVehiclePresentInText(v, vehiclesToCheck)
+      (v) => !contractVehicleTokens.some((ct) => isSingleVehicleMatch(v, ct))
     );
-    const vehicleMatched = missingVehicles.length === 0;
+    const extraVehicles =
+      sameDateRows.length > 0
+        ? contractVehicleTokens.filter(
+            (ct) => !riceVehicles.some((v) => isSingleVehicleMatch(v, ct))
+          )
+        : [];
+    const vehicleMatched = missingVehicles.length === 0 && extraVehicles.length === 0;
+    const vehicleParts: string[] = [];
+    if (missingVehicles.length > 0) {
+      vehicleParts.push(`Thiếu PT trên HĐ: ${missingVehicles.join(', ')}`);
+    }
+    if (extraVehicles.length > 0) {
+      vehicleParts.push(`Thừa/lệch PT trên HĐ: ${extraVehicles.join(', ')}`);
+    }
+    const vehicleNote = vehicleMatched
+      ? riceVehicles.length > 0
+        ? `Khớp đủ ${riceVehicles.length} phương tiện`
+        : 'Khớp đủ phương tiện'
+      : `${vehicleParts.join(' · ')} (File Lúa: ${riceVehicles.length} PT, File HĐ: ${contractVehicleTokens.length} PT)`;
 
     // 3. Kiểm tra Tiền cọc
     let depositMatched = true;
@@ -348,6 +375,8 @@ export function buildReconcileReport(
       kgNote,
       vehicleMatched,
       missingVehicles,
+      extraVehicles,
+      vehicleNote,
       depositMatched,
       depositNote,
       needsCloseStatus: closeCheck.needed,
