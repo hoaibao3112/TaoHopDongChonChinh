@@ -142,52 +142,68 @@ export default function ContractSupplierCombobox({
                 orderedEntries.slice(0, 80).map((entry) => {
                   const isSameDate = entry.expectedDate === currentDate;
                   return (
-                    <button
+                    <div
                       key={entry.entryId}
-                      type="button"
-                      onClick={() => handleSelect(entry)}
-                      className={`w-full rounded-xl px-3 py-2 text-left transition-colors cursor-pointer flex flex-col gap-0.5 ${
+                      className={`w-full rounded-xl px-3 py-2 text-left transition-colors flex items-center justify-between gap-2 ${
                         selectedId === entry.entryId
                           ? 'bg-indigo-100'
                           : 'hover:bg-slate-100'
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-black text-slate-900">
-                          {entry.supplier}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                              entry.contractStatus === 'ĐANG NHẬN'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {entry.contractStatus}
+                      <button
+                        type="button"
+                        onClick={() => handleSelect(entry)}
+                        className="flex-1 min-w-0 text-left cursor-pointer flex flex-col gap-0.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-black text-slate-900">
+                            {entry.supplier}
                           </span>
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                              isSameDate
-                                ? 'bg-slate-200 text-slate-700'
-                                : 'bg-indigo-100 text-indigo-800'
-                            }`}
-                          >
-                            {entry.expectedDateDisplay
-                              ? `DK: ${entry.expectedDateDisplay}`
-                              : 'Chưa có ngày DK'}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                entry.contractStatus === 'ĐANG NHẬN'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {entry.contractStatus}
+                            </span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                isSameDate
+                                  ? 'bg-slate-200 text-slate-700'
+                                  : 'bg-indigo-100 text-indigo-800'
+                              }`}
+                            >
+                              {entry.expectedDateDisplay
+                                ? `DK: ${entry.expectedDateDisplay}`
+                                : 'Chưa có ngày DK'}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                      <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3">
-                        <span>HĐ: {entry.contractNo || '—'} ({entry.season})</span>
-                        <span>{entry.riceType}</span>
-                        <span className="font-bold text-rose-700">
-                          {formatNumberVi(entry.quantityKg)} kg ({formatTons(entry.quantityKg)})
-                        </span>
-                        {entry.kcs && <span>KCS: {entry.kcs}</span>}
-                      </div>
-                    </button>
+                        <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-3">
+                          <span>HĐ: {entry.contractNo || '—'} ({entry.season})</span>
+                          <span>{entry.riceType}</span>
+                          <span className="font-bold text-rose-700">
+                            {formatNumberVi(entry.quantityKg)} kg ({formatTons(entry.quantityKg)})
+                          </span>
+                          {entry.kcs && <span>KCS: {entry.kcs}</span>}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!disabled) onAddEntry(entry);
+                        }}
+                        className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                        title="Thêm nhanh dòng này vào bảng (giữ danh sách mở để thêm tiếp)"
+                      >
+                        + Thêm
+                      </button>
+                    </div>
                   );
                 })
               )}

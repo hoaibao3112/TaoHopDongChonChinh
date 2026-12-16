@@ -108,6 +108,12 @@ export default function LichHopDongView() {
   }, []);
 
   const editable = isEditableDate(date, todayIso);
+  const day2Iso = addDaysIso(todayIso, 2);
+  const day3Iso = addDaysIso(todayIso, 3);
+  const matchingContractsForDate = useMemo(
+    () => contractEntries.filter((e) => e.expectedDate === date),
+    [contractEntries, date]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -577,24 +583,70 @@ export default function LichHopDongView() {
           <div>
             <h2 className="text-lg sm:text-xl font-black text-slate-900">Lên Lịch Nhận Hàng Theo Hợp Đồng</h2>
             <p className="text-xs text-slate-500">
-              Hôm nay nhập lịch cho ngày mai. Lịch các ngày đã qua được giữ nguyên để tra cứu.
+              Chọn nhanh ngày mai hoặc các ngày tương lai để lên lịch. Lịch các ngày đã qua được giữ nguyên để tra cứu.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => changeDate(addDaysIso(date, -1))}
+              title="Lùi 1 ngày"
+              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              ◀
+            </button>
             <button
               type="button"
               onClick={() => changeDate(todayIso)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className={`rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                date === todayIso
+                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
             >
               Hôm nay
             </button>
             <button
               type="button"
               onClick={() => changeDate(tomorrowIso)}
-              className="rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+              className={`rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                date === tomorrowIso
+                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                  : 'border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+              }`}
             >
               Ngày mai
+            </button>
+            <button
+              type="button"
+              onClick={() => changeDate(day2Iso)}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                date === day2Iso
+                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                  : 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100'
+              }`}
+            >
+              +2 ngày ({formatDmyVi(day2Iso).slice(0, 5)})
+            </button>
+            <button
+              type="button"
+              onClick={() => changeDate(day3Iso)}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                date === day3Iso
+                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                  : 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100'
+              }`}
+            >
+              +3 ngày ({formatDmyVi(day3Iso).slice(0, 5)})
+            </button>
+            <button
+              type="button"
+              onClick={() => changeDate(addDaysIso(date, 1))}
+              title="Tiến 1 ngày"
+              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              ▶
             </button>
             <input
               type="date"
@@ -874,9 +926,30 @@ export default function LichHopDongView() {
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={12} className="px-4 py-10 text-center text-slate-500">
-                  {editable
-                    ? 'Chưa có dòng nào. Bấm “Thêm dòng” hoặc “Đọc lịch 8 ngày” để bắt đầu.'
-                    : 'Ngày này không có lịch nào được lưu.'}
+                  {editable ? (
+                    <div className="flex flex-col items-center gap-3">
+                      <span>
+                        Chưa có dòng nào cho ngày {formatDmyVi(date)}. Bấm “Thêm dòng”, chọn nhanh ở ô tìm NCC phía trên, hoặc nạp trực tiếp từ file Hợp Đồng.
+                      </span>
+                      {matchingContractsForDate.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            applyContractEntriesForDate(
+                              contractEntries,
+                              date,
+                              contractFileName ? `"${contractFileName}"` : 'file Hợp Đồng'
+                            )
+                          }
+                          className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
+                        >
+                          ⚡ Nạp nhanh {matchingContractsForDate.length} dòng dự kiến ngày {formatDmyVi(date)} từ HĐ
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    'Ngày này không có lịch nào được lưu.'
+                  )}
                 </td>
               </tr>
             ) : (
