@@ -229,22 +229,55 @@ export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryR
       const matchedLots = lots.filter((l) => lotLookup.get(l)?.xayDates.has(input.targetDateKey));
       if (matchedLots.length === 0) continue; // không có lô nào xay vào ngày cần lọc
 
-      // Thông tin KSC / NCC / địa điểm cân lấy từ lô đầu tiên tra được (ưu tiên lô khớp ngày xay).
-      const lotInfo = lotLookup.get(matchedLots[0]) ?? lots.map((l) => lotLookup.get(l)).find(Boolean);
+      // Gom thông tin KSC / NCC / địa điểm cân từ TẤT CẢ các lô trong dòng (vd dòng có 2 mã lô -> 2 NCC)
+      const orderedLots = [
+        ...matchedLots,
+        ...lots.filter((l) => !matchedLots.includes(l)),
+      ];
+      const matchedInfos = orderedLots
+        .map((l) => lotLookup.get(l))
+        .filter((info): info is LotInfo => Boolean(info));
+
+      const uniqueJoin = (values: string[]) =>
+        Array.from(
+          new Set(values.map((v) => v.trim()).filter(Boolean))
+        ).join('\n');
+
+      const kscJoined = uniqueJoin(matchedInfos.map((info) => info.ksc));
+      const diaDiemJoined = uniqueJoin(matchedInfos.map((info) => info.diaDiemCan));
+
+      const lookupSuppliers = matchedInfos
+        .map((info) => info.nhaCungCap.trim())
+        .filter(Boolean);
+      const xaySuppliers = e.nhaCungCap
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const nhaCungCapJoined =
+        lookupSuppliers.length >= lots.length
+          ? uniqueJoin(lookupSuppliers)
+          : lookupSuppliers.length > 0
+            ? uniqueJoin(
+                xaySuppliers.length > lookupSuppliers.length
+                  ? [...lookupSuppliers, ...xaySuppliers.slice(lookupSuppliers.length)]
+                  : lookupSuppliers
+              )
+            : uniqueJoin(xaySuppliers);
+
       lots.filter((l) => !lotLookup.has(l)).forEach((l) => notFoundLots.add(l));
 
       rows.push({
-        ksc: lotInfo?.ksc ?? '',
+        ksc: kscJoined,
         ngayThang: e.ngayThang,
         tenPhuongTien: e.tenPhuongTien,
         diemSay: e.diemSay,
-        nhaCungCap: lotInfo?.nhaCungCap || e.nhaCungCap,
+        nhaCungCap: nhaCungCapJoined || e.nhaCungCap,
         loaiLua: e.loaiLua,
         maLo: e.maLo,
         tyLeThuHoiLuaKho: e.tyLe1,
         tlThuHoiDauVao: e.tyLe2,
         chenhLech: e.chenhLech,
-        diaDiemCan: lotInfo?.diaDiemCan ?? '',
+        diaDiemCan: diaDiemJoined,
         sheetSource: plan.label,
         tongLuaKhoForWeight: e.tongLuaKho,
         canDauVaoForWeight: e.canDauVao,

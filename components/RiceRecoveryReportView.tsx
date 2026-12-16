@@ -320,7 +320,7 @@ export default function RiceRecoveryReportView() {
   return (
     <div className="space-y-6">
       {/* ===== Tiêu đề ===== */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 p-6 text-white shadow-lg sm:p-8">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-teal-600 via-teal-500 to-emerald-500 p-6 text-white shadow-lg sm:p-8">
         <div className="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
         <div className="relative flex items-start gap-4">
@@ -565,22 +565,22 @@ export default function RiceRecoveryReportView() {
             <div className="max-h-[70vh] overflow-auto">
               <table className="min-w-full border-separate border-spacing-0 text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-violet-100 text-center text-xs text-violet-900">
-                    <td colSpan={8} className="px-3 py-1.5 text-right font-bold uppercase tracking-wide text-violet-700">
+                  <tr className="bg-teal-100 text-center text-xs text-teal-950">
+                    <td colSpan={8} className="px-3 py-1.5 text-right font-bold uppercase tracking-wide text-teal-800">
                       Trung bình / Tổng
                     </td>
-                    <td className="border-b border-violet-200 py-1.5 font-bold text-red-700">
+                    <td className="border-b border-teal-200 py-1.5 font-bold text-red-700">
                       {fmtNum(summary.avgTyLeThuHoiLuaKho, 2)}
                     </td>
-                    <td className="border-b border-violet-200 py-1.5 font-bold text-red-700">
+                    <td className="border-b border-teal-200 py-1.5 font-bold text-red-700">
                       {fmtNum(summary.avgTlThuHoiDauVao, 2)}
                     </td>
-                    <td className="border-b border-violet-200 py-1.5 font-bold text-red-700">
+                    <td className="border-b border-teal-200 py-1.5 font-bold text-red-700">
                       {fmtChenhLech(summary.totalChenhLech)}
                     </td>
-                    <td className="border-b border-violet-200" />
+                    <td className="border-b border-teal-200" />
                   </tr>
-                  <tr className="bg-[#2F5597] text-center text-xs font-bold text-white">
+                  <tr className="bg-[#0F766E] text-center text-xs font-bold text-white">
                     {[
                       'STT',
                       'KSC',
@@ -595,7 +595,7 @@ export default function RiceRecoveryReportView() {
                       'Chênh Lệch (LK- ĐV)',
                       'Địa điểm cân',
                     ].map((h) => (
-                      <th key={h} className="border-b border-r border-[#2a4c88] px-3 py-2.5 last:border-r-0">
+                      <th key={h} className="border-b border-r border-teal-800 px-3 py-2.5 last:border-r-0">
                         {h}
                       </th>
                     ))}
@@ -605,15 +605,15 @@ export default function RiceRecoveryReportView() {
                   {result.rows.map((r, idx) => (
                     <tr key={idx} className="text-center text-xs odd:bg-white even:bg-slate-50/70 hover:bg-emerald-50/60">
                       <td className="border-b border-slate-100 px-3 py-2 text-slate-400">{idx + 1}</td>
-                      <td className="border-b border-slate-100 px-3 py-2 font-bold text-slate-800">{r.ksc}</td>
+                      <td className="border-b border-slate-100 px-3 py-2 font-bold text-slate-800 whitespace-pre-line">{r.ksc}</td>
                       <td className="border-b border-slate-100 px-3 py-2">{formatDmy(r.ngayThang)}</td>
                       <td className="border-b border-slate-100 px-3 py-2 text-left">{r.tenPhuongTien}</td>
                       <td className="border-b border-slate-100 px-3 py-2">{r.diemSay}</td>
-                      <td className="border-b border-slate-100 px-3 py-2 text-left">{r.nhaCungCap}</td>
+                      <td className="border-b border-slate-100 px-3 py-2 text-left whitespace-pre-line">{r.nhaCungCap}</td>
                       <td className="border-b border-slate-100 px-3 py-2">
                         <span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-sky-700">{r.loaiLua}</span>
                       </td>
-                      <td className="border-b border-slate-100 px-3 py-2 font-medium">{r.maLo}</td>
+                      <td className="border-b border-slate-100 px-3 py-2 font-medium whitespace-pre-line">{r.maLo}</td>
                       <td className="border-b border-slate-100 px-3 py-2 tabular-nums">{fmtNum(r.tyLeThuHoiLuaKho, 2)}</td>
                       <td className="border-b border-slate-100 px-3 py-2 font-bold tabular-nums text-red-700">
                         {fmtNum(r.tlThuHoiDauVao, 2)}

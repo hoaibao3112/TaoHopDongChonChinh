@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildRecoveryReport } from '../lib/rice-recovery/engine';
+import { buildRecoveryReportWorkbookBuffer } from '../lib/rice-recovery/export-excel';
 
 const blank = (n: number) => new Array(n).fill(null);
 
@@ -119,5 +120,29 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
       targetDateKey: '2026-12-10',
     });
     expect(result.summary.rowCount).toBe(0);
+  });
+
+  it('giữ đủ cả 2 Nhà cung cấp khi 1 dòng xay ghép 2 Mã Lô và xuất file Excel thành công', () => {
+    const result = buildRecoveryReport({
+      khoSheets: { 'LUA KHÔ 2026': khoSheet() },
+      tuoiSheets: { 'LUA TUOI (2)': tuoiSheet() },
+      xayLucSheets: {
+        'LỨC 1': [
+          ...header3(),
+          xayRow('2026-12-10', 'LKG08122601\nVUTH08122601', 'LOAN KIÊN GIANG\nVŨ TẤN HỒNG'),
+        ],
+      },
+      targetDateKey: '2026-12-10',
+    });
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].nhaCungCap).toContain('LOAN KIÊN GIANG');
+    expect(result.rows[0].nhaCungCap).toContain('VŨ TÂN HỒNG');
+
+    const buf = buildRecoveryReportWorkbookBuffer(result);
+    expect(buf).toBeInstanceOf(Uint8Array);
+    expect(buf.byteLength).toBeGreaterThan(2000);
+    expect(buf[0]).toBe(0x50); // 'P'
+    expect(buf[1]).toBe(0x4b); // 'K'
   });
 });

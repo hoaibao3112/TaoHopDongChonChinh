@@ -26,8 +26,8 @@ const COL_DIADIEM = 11;
 const THIN = { style: 'thin', color: { rgb: 'B7B7B7' } } as const;
 const BORDER_ALL = { top: THIN, bottom: THIN, left: THIN, right: THIN };
 
-const HEADER_FILL = { patternType: 'solid', fgColor: { rgb: '2F5597' } } as const;
-const SUMMARY_FILL = { patternType: 'solid', fgColor: { rgb: 'D9D2E9' } } as const;
+const HEADER_FILL = { patternType: 'solid', fgColor: { rgb: '0F766E' } } as const;
+const SUMMARY_FILL = { patternType: 'solid', fgColor: { rgb: 'CCFBF1' } } as const;
 const RED = { rgb: 'C00000' };
 
 const CHENH_LECH_FORMAT = '#,##0;"- "#,##0';
@@ -106,7 +106,21 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
     { wch: 26 },
   ];
 
-  ws['!rows'] = [{ hpt: 28 }, { hpt: 22 }, { hpt: 36 }];
+  ws['!rows'] = [
+    { hpt: 28 },
+    { hpt: 22 },
+    { hpt: 36 },
+    ...rows.map((r) => {
+      const lineCount = Math.max(
+        1,
+        r.nhaCungCap.split(/\r?\n/).length,
+        r.maLo.split(/\r?\n/).length,
+        r.diaDiemCan.split(/\r?\n/).length,
+        r.ksc.split(/\r?\n/).length
+      );
+      return { hpt: Math.max(20, lineCount * 16) };
+    }),
+  ];
 
   // --- Dòng 1: tiêu đề ---
   const titleRef = cellRef(0, 0);
@@ -166,6 +180,7 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
         alignment: {
           horizontal: CENTERED_COLS.has(c) ? 'center' : 'left',
           vertical: 'center',
+          wrapText: true,
         },
         border: BORDER_ALL,
       };
@@ -181,6 +196,8 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
 
   const wb = XLSXStyle.utils.book_new();
   XLSXStyle.utils.book_append_sheet(wb, ws, 'ThuHoi');
-  const out = XLSXStyle.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
-  return new Uint8Array(out);
+  const out = XLSXStyle.write(wb, { type: 'array', bookType: 'xlsx' });
+  if (out instanceof Uint8Array) return out;
+  if (Array.isArray(out)) return Uint8Array.from(out);
+  return new Uint8Array(out as ArrayBuffer);
 }
