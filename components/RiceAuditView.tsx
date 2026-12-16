@@ -9,6 +9,7 @@ import {
   RiceAuditResult,
   RiceFileSource,
 } from '@/lib/rice-audit/types';
+import MillingDateAuditTab from './MillingDateAuditTab';
 
 type ViewMode = 'issues' | 'mappings';
 
@@ -61,6 +62,7 @@ const SEVERITY_META: Record<AuditSeverity, { label: string; badgeClass: string; 
 const PAGE_SIZE = 80;
 
 export default function RiceAuditView() {
+  const [auditTab, setAuditTab] = useState<'input_errors' | 'milling_dates'>('milling_dates');
   const [freshFile, setFreshFile] = useState<File | null>(null);
   const [dryFile, setDryFile] = useState<File | null>(null);
   const [contractFile, setContractFile] = useState<File | null>(null);
@@ -228,6 +230,35 @@ export default function RiceAuditView() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-2 border border-slate-200 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setAuditTab('milling_dates')}
+          className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-black transition-colors cursor-pointer ${
+            auditTab === 'milling_dates'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          🌾 Kiểm Tra Cập Nhật Ngày Xay (Lứt 1-2 &amp; NSX)
+        </button>
+        <button
+          type="button"
+          onClick={() => setAuditTab('input_errors')}
+          className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-black transition-colors cursor-pointer ${
+            auditTab === 'input_errors'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          🔍 Kiểm Tra Lỗi Nhập Liệu (Mã lô, Khách, Giá, HĐ)
+        </button>
+      </div>
+
+      {auditTab === 'milling_dates' ? (
+        <MillingDateAuditTab />
+      ) : (
+        <>
       {/* Banner tiêu đề */}
       <div className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -708,6 +739,8 @@ export default function RiceAuditView() {
               </div>
             )}
           </div>
+        </>
+      )}
         </>
       )}
     </div>

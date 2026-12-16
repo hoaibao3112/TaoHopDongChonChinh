@@ -72,6 +72,13 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         description:
           'Dán ảnh hợp đồng KCS đưa lên để đối chiếu với mẫu hợp đồng lúa tươi chuẩn, báo ngay nếu bị sửa/thiếu',
       },
+      {
+        label: 'Kiểm Tra Cập Nhật Ngày Xay',
+        href: '/kiem-tra-ngay-xay',
+        icon: '🌾',
+        description:
+          'Đối chiếu Ngày xay từ 2 file Xay (Lứt 1-2 & NSX TM) với File Lúa Khô & Lúa Tươi theo Mã Lô',
+      },
     ],
   },
   {
