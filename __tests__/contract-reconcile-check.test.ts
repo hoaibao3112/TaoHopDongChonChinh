@@ -504,8 +504,10 @@ describe('buildReconcileReport', () => {
     expect(item.matchedGroup?.contractNo).toBe('03/TĐ');
     expect(item.matchedSignDateIso).toBe('2026-12-02');
     expect(item.contractMatched).toBe(false);
+    expect(item.contractNote).toContain('File Lúa điền nhầm Số HĐ "01"');
     expect(item.contractNote).toContain('03/TĐ');
     expect(item.contractNote).toContain('02/12/2026');
+    expect(item.contractNote).toContain('dòng 15');
     expect(item.kgMatched).toBe(true);
     expect(item.vehicleMatched).toBe(true);
     expect(item.depositMatched).toBe(true);

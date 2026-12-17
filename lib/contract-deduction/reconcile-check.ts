@@ -200,26 +200,26 @@ function findBestContractMatch(
   if (hdMismatch) {
     if (deductedToday) {
       issues.push(
-        `Sai số HĐ: File Lúa ghi HĐ "${contractNoRaw}", nhưng ngày ${dateDmy} trên File HĐ lại trừ vào HĐ "${chosen.contractNo}" (ngày ký ${signDmy})`
+        `File Lúa điền nhầm Số HĐ "${contractNoRaw}" → cần sửa File Lúa thành HĐ "${chosen.contractNo}" (ngày ký ${signDmy}), vì ngày ${dateDmy} trên File HĐ đang trừ vào HĐ này`
       );
     } else if (closedExact && closedExact.isFullyClosed) {
       issues.push(
-        `Lệch số HĐ: File Lúa ghi HĐ "${contractNoRaw}" (trùng HĐ cũ "${closedExact.contractNo}" ngày ký ${isoToDmy(closedExact.signDateIso)} đã HẾT HĐ), còn HĐ đang mở là "${chosen.contractNo}" (ngày ký ${signDmy})`
+        `File Lúa điền nhầm Số HĐ "${contractNoRaw}" (HĐ cũ "${closedExact.contractNo}" ký ${isoToDmy(closedExact.signDateIso)} đã HẾT HĐ) → cần sửa File Lúa thành HĐ đang mở "${chosen.contractNo}" (ngày ký ${signDmy})`
       );
     } else {
       issues.push(
-        `Sai số HĐ: File Lúa ghi HĐ "${contractNoRaw}", nhưng File HĐ đang mở là HĐ "${chosen.contractNo}" (ngày ký ${signDmy})`
+        `File Lúa điền nhầm Số HĐ "${contractNoRaw}" → HĐ đang mở đúng trong File HĐ là "${chosen.contractNo}" (ngày ký ${signDmy})`
       );
     }
   } else if (!deductedToday && chosen.isFullyClosed) {
     issues.push(
-      `Khớp nhầm HĐ cũ đã HẾT HĐ: HĐ "${chosen.contractNo}" (ngày ký ${signDmy}) đã đóng trước đó, chưa có dòng trừ ngày ${dateDmy}`
+      `File Lúa điền nhầm vào HĐ cũ đã HẾT HĐ "${chosen.contractNo}" (ngày ký ${signDmy}) — chưa có dòng trừ ngày ${dateDmy} và chưa có HĐ mới mở`
     );
   }
 
   if (categoryMismatch) {
     issues.push(
-      `Sai loại lúa: File Lúa là ${targetCatLabel}, nhưng HĐ "${chosen.contractNo}" (ngày ký ${signDmy}) ghi "${chosen.riceCategory}"`
+      `File Lúa nhập nhầm bên ${targetCatLabel} (hoặc sai Số HĐ): HĐ "${chosen.contractNo}" (ngày ký ${signDmy}) là ${chosen.riceCategory}`
     );
   }
 
@@ -490,6 +490,11 @@ export function buildReconcileReport(
       new Set(matchedGroup.rows.map((r) => (r.status || '').trim()).filter(Boolean))
     );
 
+    const slipRowsHint = `cột A ${first.source === 'fresh' ? 'File Lúa Tươi' : 'File Lúa Khô'} dòng ${slips.map((s) => s.rowNumber).join(', ')}`;
+    const contractNoteFinal = matchOutcome.contractMatched
+      ? matchOutcome.contractNote
+      : `${matchOutcome.contractNote} (${slipRowsHint})`;
+
     const hasMismatch =
       !matchOutcome.contractMatched || !kgMatched || !vehicleMatched || !depositMatched;
     const overallStatus: ReconcileStatus = hasMismatch
@@ -520,7 +525,7 @@ export function buildReconcileReport(
       contractTotalDeposit: matchedGroup.totalDeposit,
       contractStatuses,
       contractMatched: matchOutcome.contractMatched,
-      contractNote: matchOutcome.contractNote,
+      contractNote: contractNoteFinal,
       kgMatched,
       kgNote,
       vehicleMatched,
