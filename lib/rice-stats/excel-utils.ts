@@ -74,7 +74,7 @@ export function parseExcelDateInfo(val: unknown): ParsedExcelDateInfo | null {
   }
 
   const s = normalizeText(val);
-  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  const dmy = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})/);
   if (dmy) {
     const dd = Number(dmy[1]);
     const mm = Number(dmy[2]);

@@ -300,4 +300,215 @@ describe('buildReconcileReport', () => {
     expect(item.vehicleNote).toContain('File Lúa: 5 PT, File HĐ: 4 PT');
     expect(item.overallStatus).toBe('mismatch');
   });
+
+  it('không lấy lũy kế ngày trước để báo Đạt khi ngày hôm qua chưa trừ cọc/lượng', () => {
+    const rice: RiceExtractionResult = {
+      targetDateIso: '2026-12-16',
+      availableDates: ['2026-12-16'],
+      freshRowsTotal: 0,
+      dryRowsTotal: 2,
+      outsideOrNoContractSlips: [],
+      warnings: [],
+      contractSlips: [
+        {
+          id: 's-sth-1',
+          source: 'dry',
+          rowNumber: 10,
+          soHd: '01',
+          ngayCanIso: '2026-12-16',
+          ngayCanDmy: '16/12/2026',
+          nhanVienThuMua: 'KHÁNH',
+          nhaCungCap: 'SẼ TÂN HƯNG',
+          phuongTien: 'GHE NHÂN',
+          phuongTienLoai: 'GHE',
+          loaiLua: 'OM18',
+          soLuongKg: 60000,
+          truCoc: 8000000,
+          tamUng: 0,
+          nganHang: '',
+          ghiChu: '',
+        },
+        {
+          id: 's-sth-2',
+          source: 'dry',
+          rowNumber: 11,
+          soHd: '01',
+          ngayCanIso: '2026-12-16',
+          ngayCanDmy: '16/12/2026',
+          nhanVienThuMua: 'KHÁNH',
+          nhaCungCap: 'SẼ TÂN HƯNG',
+          phuongTien: 'GHE TUYẾT',
+          phuongTienLoai: 'GHE',
+          loaiLua: 'OM18',
+          soLuongKg: 62485,
+          truCoc: 8000000,
+          tamUng: 0,
+          nganHang: '',
+          ghiChu: '',
+        },
+      ],
+    };
+
+    const group = makeGroup({
+      groupId: 'g-sth',
+      supplier: 'SẼ TÂN HƯNG',
+      supplierNorm: 'se tan hung',
+      contractNo: '01/HT',
+      contractNoNorm: '1',
+      signDateIso: '2026-12-11',
+      riceCategory: 'LÚA KHÔ',
+      totalContractKg: 720000,
+      totalDeposit: 100000000,
+      existingDeductedDeposit: 48000000,
+      existingReceivedKg: 328427,
+      rows: [
+        {
+          rowNumber: 2263,
+          kcs: 'KHÁNH',
+          signDateIso: '2026-12-11',
+          contractNo: '01/HT',
+          priceType: 'CỐ ĐỊNH',
+          supplier: 'SẼ TÂN HƯNG',
+          riceCategory: 'LÚA KHÔ',
+          variety: 'OM18',
+          expectedDateIso: '2026-12-15',
+          contractKg: 120000,
+          unitPrice: 8550,
+          depositTotal: 20000000,
+          existingDeductedDeposit: 48000000,
+          existingDeductDateIso: '2026-12-15', // Ngày hôm kia chứ không phải 16/12
+          existingVehicles: 'SALAN ĐỒNG, NGUYÊN NGUYÊN 08',
+          existingReceivedKg: 328427,
+          existingRemainingKg: 391573,
+          status: 'ĐANG NHẬN',
+          note: '',
+        },
+      ],
+    });
+
+    const report = buildReconcileReport(rice, [group]);
+    expect(report.items).toHaveLength(1);
+    const item = report.items[0];
+    expect(item.contractMatched).toBe(true);
+    expect(item.matchedSignDateIso).toBe('2026-12-11');
+    expect(item.kgMatched).toBe(false);
+    expect(item.vehicleMatched).toBe(false);
+    expect(item.depositMatched).toBe(false);
+    expect(item.kgNote).toContain('Chưa trừ ngày 16/12/2026');
+    expect(item.kgNote).toContain('11/12/2026');
+    expect(item.depositNote).toContain('Chưa trừ cọc');
+    expect(item.overallStatus).toBe('mismatch');
+  });
+
+  it('báo rõ ngày ký HĐ và điểm sai khi File Lúa ghi nhầm số HĐ cũ (01/HT) thay vì HĐ đang trừ/đang mở (03/TĐ)', () => {
+    const rice: RiceExtractionResult = {
+      targetDateIso: '2026-12-16',
+      availableDates: ['2026-12-16'],
+      freshRowsTotal: 1,
+      dryRowsTotal: 0,
+      outsideOrNoContractSlips: [],
+      warnings: [],
+      contractSlips: [
+        {
+          id: 's-tvd-1',
+          source: 'fresh',
+          rowNumber: 15,
+          soHd: '01',
+          ngayCanIso: '2026-12-16',
+          ngayCanDmy: '16/12/2026',
+          nhanVienThuMua: 'ĐẠT',
+          nhaCungCap: 'THÊM VĨNH ĐẠI',
+          phuongTien: 'NGUYÊN NGUYÊN 04',
+          phuongTienLoai: 'GHE',
+          loaiLua: 'OM18',
+          soLuongKg: 167347,
+          truCoc: 30000000,
+          tamUng: 0,
+          nganHang: '',
+          ghiChu: '',
+        },
+      ],
+    };
+
+    const closedOld = makeGroup({
+      groupId: 'g-tvd-old',
+      supplier: 'THÊM VĨNH ĐẠI',
+      supplierNorm: 'them vinh dai',
+      contractNo: '01/HT',
+      contractNoNorm: '1',
+      signDateIso: '2026-07-20',
+      riceCategory: 'LÚA TƯƠI',
+      isFullyClosed: true,
+      rows: [
+        {
+          rowNumber: 1285,
+          kcs: 'ĐẠT',
+          signDateIso: '2026-07-20',
+          contractNo: '01/HT',
+          priceType: 'CỐ ĐỊNH',
+          supplier: 'THÊM VĨNH ĐẠI',
+          riceCategory: 'LÚA TƯƠI',
+          variety: 'OM18',
+          expectedDateIso: '2026-08-05',
+          contractKg: 600000,
+          unitPrice: 7000,
+          depositTotal: 180000000,
+          existingDeductedDeposit: 180000000,
+          existingDeductDateIso: '2026-08-09',
+          existingVehicles: 'GHE TẤN',
+          existingReceivedKg: 595309,
+          existingRemainingKg: 4691,
+          status: 'HẾT HĐ',
+          note: '',
+        },
+      ],
+    });
+
+    const activeNew = makeGroup({
+      groupId: 'g-tvd-new',
+      supplier: 'THÊM VĨNH ĐẠI',
+      supplierNorm: 'them vinh dai',
+      contractNo: '03/TĐ',
+      contractNoNorm: '3',
+      signDateIso: '2026-12-02',
+      riceCategory: 'LÚA TƯƠI',
+      isFullyClosed: false,
+      rows: [
+        {
+          rowNumber: 2127,
+          kcs: 'ĐẠT',
+          signDateIso: '2026-12-02',
+          contractNo: '03/TĐ',
+          priceType: 'CỐ ĐỊNH',
+          supplier: 'THÊM VĨNH ĐẠI',
+          riceCategory: 'LÚA TƯƠI',
+          variety: 'OM18',
+          expectedDateIso: '2026-12-16',
+          contractKg: 170000,
+          unitPrice: 7200,
+          depositTotal: 30000000,
+          existingDeductedDeposit: 30000000,
+          existingDeductDateIso: '2026-12-16',
+          existingVehicles: 'NGUYÊN NGUYÊN 04',
+          existingReceivedKg: 167347,
+          existingRemainingKg: 2653,
+          status: 'ĐANG NHẬN',
+          note: '',
+        },
+      ],
+    });
+
+    const report = buildReconcileReport(rice, [closedOld, activeNew]);
+    expect(report.items).toHaveLength(1);
+    const item = report.items[0];
+    expect(item.matchedGroup?.contractNo).toBe('03/TĐ');
+    expect(item.matchedSignDateIso).toBe('2026-12-02');
+    expect(item.contractMatched).toBe(false);
+    expect(item.contractNote).toContain('03/TĐ');
+    expect(item.contractNote).toContain('02/12/2026');
+    expect(item.kgMatched).toBe(true);
+    expect(item.vehicleMatched).toBe(true);
+    expect(item.depositMatched).toBe(true);
+    expect(item.overallStatus).toBe('mismatch');
+  });
 });

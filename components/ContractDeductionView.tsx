@@ -170,16 +170,31 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       (i) => i.overallStatus === 'mismatch' || i.overallStatus === 'missing_contract'
     );
     if (bad.length > 0) {
-      lines.push(`\n❌ CHƯA TRỪ / LỆCH (${bad.length} HĐ):`);
+      lines.push(`\n❌ CHƯA TRỪ / SAI HỢP ĐỒNG / LỆCH NGÀY ${formatIsoToDmy(targetDateIso)} (${bad.length} HĐ):`);
       bad.forEach((i, idx) => {
         const problems = [
+          !i.contractMatched ? i.contractNote : '',
           !i.kgMatched ? i.kgNote : '',
           !i.vehicleMatched ? i.vehicleNote : '',
           !i.depositMatched ? i.depositNote : '',
         ]
           .filter(Boolean)
           .join(' | ');
-        lines.push(`${idx + 1}. ${i.supplier} (HĐ ${i.contractNo}): ${problems}`);
+        const matchedLabel = i.matchedGroup
+          ? `HĐ ${i.matchedGroup.contractNo}, ký ${formatIsoToDmy(i.matchedSignDateIso)}`
+          : `HĐ ${i.contractNo}`;
+        lines.push(`${idx + 1}. ${i.supplier} (${matchedLabel}): ${problems}`);
+      });
+    }
+
+    if (reconcileReport.unmatchedContractDeductions.length > 0) {
+      lines.push(
+        `\n🔎 FILE HĐ CÓ TRỪ NGÀY ${formatIsoToDmy(targetDateIso)} NHƯNG KHÔNG THẤY TRONG FILE LÚA (${reconcileReport.unmatchedContractDeductions.length} HĐ):`
+      );
+      reconcileReport.unmatchedContractDeductions.forEach((u, idx) => {
+        lines.push(
+          `${idx + 1}. ${u.supplier} (HĐ ${u.contractNo}, ký ${u.signDateIso ? formatIsoToDmy(u.signDateIso) : 'chưa rõ'}): ${u.reason}`
+        );
       });
     }
 
@@ -187,12 +202,16 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
       lines.push(`\n⚠️ CẦN ĐỔI TRẠNG THÁI SANG HẾT HĐ (${reconcileReport.closeAlerts.length} HĐ):`);
       reconcileReport.closeAlerts.forEach((a, idx) => {
         lines.push(
-          `${idx + 1}. ${a.supplier} (HĐ ${a.contractNo}) — Cọc đã trừ ${formatNumberVi(a.deductedDeposit)}/${formatNumberVi(a.totalDeposit)} đ, Nhận ${formatNumberVi(a.receivedKg)}/${formatNumberVi(a.totalContractKg)} kg`
+          `${idx + 1}. ${a.supplier} (HĐ ${a.contractNo}${a.signDateIso ? `, ký ${formatIsoToDmy(a.signDateIso)}` : ''}) — Cọc đã trừ ${formatNumberVi(a.deductedDeposit)}/${formatNumberVi(a.totalDeposit)} đ, Nhận ${formatNumberVi(a.receivedKg)}/${formatNumberVi(a.totalContractKg)} kg`
         );
       });
     }
 
-    if (bad.length === 0 && reconcileReport.closeAlerts.length === 0) {
+    if (
+      bad.length === 0 &&
+      reconcileReport.unmatchedContractDeductions.length === 0 &&
+      reconcileReport.closeAlerts.length === 0
+    ) {
       lines.push('\n✅ Tất cả hợp đồng phát sinh trong ngày đã trừ khớp Lượng, Phương tiện, Tiền cọc và đúng trạng thái.');
     }
 
@@ -374,7 +393,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                 {reconcileReport.summary.mismatchCount} HĐ
               </div>
               <div className="text-[11px] font-semibold text-rose-800">
-                Cần kiểm tra lại Lượng, PT hoặc Cọc
+                Chưa trừ ngày {formatIsoToDmy(targetDateIso).slice(0, 5)} hoặc sai HĐ / Lượng / PT / Cọc
               </div>
             </div>
 
@@ -406,6 +425,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-black text-slate-900">
                         {alert.supplier} — HĐ {alert.contractNo}
+                        {alert.signDateIso ? ` (ký ${formatIsoToDmy(alert.signDateIso)})` : ''}
                       </span>
                       <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-900">
                         Đang ghi: {alert.currentStatuses.join(', ')}
@@ -425,6 +445,31 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                         </strong>
                       </span>
                     </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Cảnh báo chiều ngược: File HĐ có ghi ngày trừ hôm qua nhưng không thấy trong File Lúa */}
+          {reconcileReport.unmatchedContractDeductions.length > 0 && (
+            <div className="rounded-3xl border border-rose-300 bg-rose-50/80 p-4 space-y-2.5">
+              <div className="text-sm font-black text-rose-950">
+                🔎 Phát hiện {reconcileReport.unmatchedContractDeductions.length} hợp đồng trên File HĐ CÓ TRỪ ngày {formatIsoToDmy(targetDateIso)} nhưng không khớp với chuyến nào trong File Lúa:
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {reconcileReport.unmatchedContractDeductions.map((u) => (
+                  <div
+                    key={u.groupId}
+                    className="rounded-2xl border border-rose-200 bg-white px-3.5 py-2.5 text-xs space-y-1"
+                  >
+                    <div className="font-black text-slate-900">
+                      {u.supplier} — HĐ {u.contractNo}{' '}
+                      <span className="text-rose-700">
+                        (Ngày ký: {u.signDateIso ? formatIsoToDmy(u.signDateIso) : 'chưa rõ'})
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-rose-800 font-semibold">{u.reason}</div>
                   </div>
                 ))}
               </div>
@@ -501,10 +546,10 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                 <table className="w-full text-left text-xs">
                   <thead className="bg-emerald-800 text-[11px] font-black uppercase text-white">
                     <tr>
-                      <th className="px-3 py-2.5">Hợp đồng (NCC / Số HĐ)</th>
+                      <th className="px-3 py-2.5">Hợp đồng (NCC / Số HĐ / Ngày ký)</th>
                       <th className="px-3 py-2.5">File Lúa (Ngày {formatIsoToDmy(targetDateIso).slice(0, 5)})</th>
-                      <th className="px-3 py-2.5">File Hợp Đồng (Đã trừ)</th>
-                      <th className="px-3 py-2.5">Kiểm tra Lượng / PT / Cọc</th>
+                      <th className="px-3 py-2.5">File Hợp Đồng (Ngày {formatIsoToDmy(targetDateIso).slice(0, 5)})</th>
+                      <th className="px-3 py-2.5">Kiểm tra HĐ / Lượng / PT / Cọc</th>
                       <th className="px-3 py-2.5">Trạng thái HĐ</th>
                     </tr>
                   </thead>
@@ -521,13 +566,27 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                               : ''
                         }
                       >
-                        <td className="px-3 py-2.5 align-top">
+                        <td className="px-3 py-2.5 align-top space-y-0.5">
                           <div className="font-black text-slate-900">{item.supplier}</div>
                           <div className="text-[11px] text-slate-600">
-                            HĐ: <strong>{item.contractNo || '—'}</strong> ·{' '}
+                            File Lúa ghi: <strong>HĐ {item.contractNo || '—'}</strong> ·{' '}
                             {item.source === 'fresh' ? 'Lúa tươi' : 'Lúa khô'}{' '}
                             {item.riceVariety ? `(${item.riceVariety})` : ''}
                           </div>
+                          {item.matchedGroup && (
+                            <div
+                              className={`text-[11px] font-bold ${
+                                item.contractMatched ? 'text-emerald-800' : 'text-rose-700'
+                              }`}
+                            >
+                              Đối chiếu HĐ: <strong>{item.matchedGroup.contractNo}</strong> · Ngày ký:{' '}
+                              <strong>
+                                {item.matchedSignDateIso
+                                  ? formatIsoToDmy(item.matchedSignDateIso)
+                                  : 'Chưa rõ'}
+                              </strong>
+                            </div>
+                          )}
                         </td>
 
                         <td className="px-3 py-2.5 align-top space-y-0.5">
@@ -550,21 +609,24 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                           {item.matchedGroup ? (
                             <>
                               <div>
-                                Trừ ngày: <strong>{formatNumberVi(item.contractDateKg)} kg</strong>
-                                <span className="text-slate-500">
-                                  {' '}
-                                  (Tổng nhận: {formatNumberVi(item.contractTotalReceivedKg)}/{formatNumberVi(item.contractTotalKg)} kg)
-                                </span>
-                              </div>
-                              <div>
-                                Cọc đã trừ:{' '}
-                                <strong>
-                                  {formatNumberVi(item.contractTotalDeductedDeposit)} /{' '}
-                                  {formatNumberVi(item.contractTotalDeposit)} đ
+                                Trừ ngày {formatIsoToDmy(targetDateIso).slice(0, 5)}:{' '}
+                                <strong className={item.kgMatched ? 'text-emerald-800' : 'text-rose-700'}>
+                                  {formatNumberVi(item.contractDateKg)} kg
                                 </strong>
+                                {item.contractDateDeposit > 0 && (
+                                  <span className="text-slate-700">
+                                    {' '}
+                                    · Cọc: <strong>{formatNumberVi(item.contractDateDeposit)} đ</strong>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Lũy kế HĐ: {formatNumberVi(item.contractTotalReceivedKg)}/{formatNumberVi(item.contractTotalKg)} kg · Cọc:{' '}
+                                {formatNumberVi(item.contractTotalDeductedDeposit)} /{' '}
+                                {formatNumberVi(item.contractTotalDeposit)} đ
                               </div>
                               <div className="text-[11px] text-slate-600">
-                                PT trên HĐ: {item.contractDateVehicles || '—'}
+                                PT ngày {formatIsoToDmy(targetDateIso).slice(0, 5)} trên HĐ: {item.contractDateVehicles || '—'}
                               </div>
                             </>
                           ) : (
@@ -575,6 +637,9 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                         </td>
 
                         <td className="px-3 py-2.5 align-top space-y-1 text-[11px]">
+                          <div className={item.contractMatched ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-bold'}>
+                            {item.contractMatched ? '✅' : '❌'} {item.contractNote}
+                          </div>
                           <div className={item.kgMatched ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-bold'}>
                             {item.kgMatched ? '✅' : '❌'} {item.kgNote}
                           </div>
