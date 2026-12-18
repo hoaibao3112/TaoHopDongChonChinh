@@ -244,6 +244,13 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         description: 'Quét nhiều ảnh phiếu cân ra sẵn 9 cột A–I để copy dán vào file Excel Lúa',
       },
       {
+        label: 'Nhập Nhanh File Xay (Lứt 1-2 & NSX)',
+        href: '/nhap-xay-lua',
+        icon: '🏭',
+        badge: 'Mới',
+        description: 'Tự ghép 2 File Lúa + File Xay, gộp nhiều xe thành 1 phiếu, nhập Gạo Sầy & Copy an toàn',
+      },
+      {
         label: 'Lọc File Lúa Thông Minh',
         href: '/loc-file-lua',
         icon: '⚡',

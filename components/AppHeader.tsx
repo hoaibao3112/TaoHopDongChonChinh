@@ -53,6 +53,7 @@ export default function AppHeader() {
   const isDanhGiaThuHoi = pathname.startsWith('/danh-gia-thu-hoi');
   const isDangTai = pathname.startsWith('/dang-tai');
   const isNhapPhieuCan = pathname.startsWith('/nhap-phieu-can');
+  const isNhapXayLua = pathname.startsWith('/nhap-xay-lua');
   const isLocFileLua = pathname.startsWith('/loc-file-lua');
   const isThongKeLua = pathname.startsWith('/thong-ke-lua');
   const isKiemTraLua = pathname.startsWith('/kiem-tra-lua');
@@ -765,6 +766,23 @@ export default function AppHeader() {
               <span className="text-sm sm:text-base">📷</span>
               <span>Quét Phiếu → Excel</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+
+          {canAccessNhapPhieuCan && (
+            <Link
+              href="/nhap-xay-lua"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isNhapXayLua
+                  ? 'bg-white text-teal-800 shadow-sm ring-2 ring-teal-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">🏭</span>
+              <span>Nhập File Xay</span>
+              <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
             </Link>
