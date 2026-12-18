@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   auditBangKeData,
   formatBangKeAuditCopyText,
+  parseVietnameseWordsToVnd,
   ScannedBangKeData,
 } from '../lib/bang-ke/audit';
 import {
@@ -220,5 +221,88 @@ describe('auditBangKeData', () => {
     expect(mismatchRes.isMatched).toBe(false);
     expect(mismatchRes.diffKg).toBe(100);
     expect(mismatchRes.summaryMessage).toContain('LỆCH SỐ LƯỢNG 100 kg');
+  });
+
+  it('chấp nhận phiếu ghi Tổng cộng ở dòng phụ/ô Tổng và bỏ trống ô CÒN LẠI (như HẠ TÂN PHƯỚC + Bằng chữ)', () => {
+    expect(parseVietnameseWordsToVnd('Bảy trăm bảy mươi lăm triệu hai trăm chín mươi ngàn')).toBe(
+      775290000
+    );
+
+    const haTanPhuoc: ScannedBangKeData = {
+      kcsName: 'Đô',
+      dateDisplay: '18/12/2026',
+      sellerName: 'HẠ TÂN PHƯỚC',
+      sellerAddress: 'Tân hội cơ - đồng tháp',
+      rows: [
+        {
+          stt: 1,
+          vehicle: 'NN8 - Thất',
+          riceVariety: '5451',
+          quantityKg: 91350,
+          unitPrice: 6800,
+          printedAmount: 621180000,
+        },
+        {
+          stt: 2,
+          vehicle: '',
+          riceVariety: '',
+          quantityKg: 23350,
+          unitPrice: 6600,
+          printedAmount: 154110000,
+        },
+      ],
+      printedTotalAmount: 775290000,
+      depositContractNo: '',
+      depositAmount: 0,
+      advanceAmount: 0,
+      bagDeductionAmount: 0,
+      printedRemainingAmount: 0, // Ô CÒN LẠI để trống
+      isAdvanceSurplus: false,
+      amountInWords: 'Bảy trăm bảy mươi lăm triệu hai trăm chín mươi ngàn',
+    };
+
+    const resWithWords = auditBangKeData(haTanPhuoc);
+    expect(resWithWords.hasError).toBe(false);
+    expect(resWithWords.remainingSource).toBe('words');
+    expect(resWithWords.printedRemainingSigned).toBe(775290000);
+
+    // Kể cả không đọc được Bằng chữ nhưng Tổng cộng đúng và không trừ cọc/tạm ứng -> vẫn chấp nhận
+    const resNoWords = auditBangKeData({ ...haTanPhuoc, amountInWords: '' });
+    expect(resNoWords.hasError).toBe(false);
+    expect(resNoWords.remainingSource).toBe('inferred_no_deduction');
+
+    // Nếu Bằng chữ ghi SAI tiền (>= 1.000đ) -> vẫn phải báo lỗi!
+    const resWrongWords = auditBangKeData({
+      ...haTanPhuoc,
+      amountInWords: 'Bảy trăm bảy mươi tư triệu hai trăm chín mươi ngàn',
+    });
+    expect(resWrongWords.hasError).toBe(true);
+    expect(resWrongWords.issues.some((i) => i.code === 'REMAINING_AMOUNT')).toBe(true);
+  });
+
+  it('bỏ qua dòng cộng tạm ở cuối bảng và chấp nhận khi KCS chỉ ghi tổng ở CÒN LẠI', () => {
+    const sample: ScannedBangKeData = {
+      kcsName: 'Nhơn',
+      dateDisplay: '18/12/2026',
+      sellerName: 'Khách B',
+      sellerAddress: '',
+      rows: [
+        { stt: 1, vehicle: 'Ghe 1', riceVariety: 'OM18', quantityKg: 50000, unitPrice: 7000, printedAmount: 350000000 },
+        { stt: 2, vehicle: '', riceVariety: 'OM18', quantityKg: 50000, unitPrice: 7000, printedAmount: 350000000 },
+        { stt: 3, vehicle: '', riceVariety: '', quantityKg: 100000, unitPrice: 0, printedAmount: 700000000 },
+      ],
+      printedTotalAmount: 0,
+      depositContractNo: '',
+      depositAmount: 50000000,
+      advanceAmount: 0,
+      bagDeductionAmount: 0,
+      printedRemainingAmount: 650000000,
+      isAdvanceSurplus: false,
+      amountInWords: '',
+    };
+
+    const audit = auditBangKeData(sample);
+    expect(audit.auditedRows).toHaveLength(2);
+    expect(audit.hasError).toBe(false);
   });
 });

@@ -681,6 +681,15 @@ export default function BangKeAuditTab() {
                           className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right font-black text-rose-700"
                         />
                       </div>
+                      {audit && data.printedRemainingAmount === 0 && audit.remainingSource !== 'cell' && (
+                        <div className="text-[11px] font-semibold text-emerald-700 text-right">
+                          {audit.remainingSource === 'words'
+                            ? `Ô Còn lại trống — đã đối chiếu theo Bằng chữ: ${formatNumberVi(audit.printedRemainingSigned)} đ`
+                            : audit.remainingSource === 'total_cell'
+                              ? `Ô Còn lại trống — đã đối chiếu theo Tổng cộng: ${formatNumberVi(audit.printedRemainingSigned)} đ`
+                              : 'Ô Còn lại trống (không trừ cọc/tạm ứng) — chấp nhận theo Tổng cộng'}
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">

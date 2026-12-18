@@ -78,22 +78,23 @@ Hãy đọc chính xác từng con số và chữ viết trên ảnh (cả chữ
    - sellerName: Tên Bên Bán (vd: "Tâm")
    - sellerAddress: Địa chỉ Bên Bán (vd: "An Giang")
 
-2. Bảng chi tiết hàng hóa (chỉ lấy các dòng có số liệu, bỏ qua dòng trống):
+2. Bảng chi tiết hàng hóa (chỉ lấy các dòng hàng hóa thực sự, bỏ qua dòng trống và dòng cộng tạm):
    - stt: Số thứ tự (1, 2, 3...)
    - vehicle: Phương tiện (vd: "Ghe tỉa đời")
    - riceVariety: Loại lúa (vd: "ST vuông", "OM18")
-   - quantityKg: Số lượng kg (lưu ý dấu "." là phân cách hàng nghìn, vd "47.560" -> 47560)
+   - quantityKg: Số lượng kg (lưu ý dấu "." hoặc "," đều có thể là phân cách hàng nghìn, vd "47.560" hay "91,350" -> 47560 hay 91350)
    - unitPrice: Đơn giá (vd "9.000" -> 9000)
    - printedAmount: Thành tiền đúng như số ghi trên ảnh (vd "428.040.000" -> 428040000). TUYỆT ĐỐI KHÔNG tự nhân lại, phải đọc đúng con số thực tế hiển thị trên ảnh!
+   - CHÚ Ý DÒNG CỘNG TRONG BẢNG: Đôi khi KCS ghi luôn dòng cộng tổng tiền ở ngay dòng kế tiếp trong bảng (không có tên loại lúa, không có đơn giá, cột số lượng là tổng kg và cột thành tiền là tổng tiền, vd dòng 3 ghi "114,700 | | 775,290,000"). KHÔNG đưa dòng cộng tổng này vào danh sách rows mà hãy ghi giá trị tiền đó vào printedTotalAmount!
 
 3. Phần tổng hợp & trừ tiền:
-   - printedTotalAmount: Số tiền ghi ở dòng "TỔNG CỘNG" trên ảnh. Nếu ô TỔNG CỘNG để trống (nhiều phiếu viết tay 1 dòng không ghi lại tổng cộng), trả về 0.
+   - printedTotalAmount: Số tiền tổng cộng ghi trên ảnh (ở dòng "TỔNG CỘNG" HOẶC dòng cộng tổng viết ngay dưới các dòng hàng trong bảng). Nếu hoàn toàn không ghi tổng cộng ở đâu -> 0.
    - depositContractNo: Ghi chú/Số HĐ ở dòng "TRỪ CỌC HĐ SỐ" (vd "Không cọc" hoặc "01/HT").
    - depositAmount: Số tiền ở cột tiền dòng "TRỪ CỌC HĐ SỐ" (nếu "Không cọc" hoặc trống -> 0).
    - advanceAmount: Số tiền ở dòng "TRỪ TẠM ỨNG" (vd "450.000.000" -> 450000000, trống -> 0).
    - bagDeductionAmount: Số tiền ở dòng "TRỪ BAO" nếu có (không có -> 0).
-   - printedRemainingAmount: Số tiền tuyệt đối ghi ở dòng "CÒN LẠI" trên ảnh (vd "21.926.000" -> 21926000). TUYỆT ĐỐI đọc đúng con số ghi trên ảnh, không tự tính!
-   - isAdvanceSurplus: true nếu dòng "CÒN LẠI" có ghi "Tạm ứng dư" / "dư" / số âm; ngược lại false.
+   - printedRemainingAmount: Số tiền tuyệt đối ghi ở dòng "CÒN LẠI" trên ảnh (hoặc số tiền cuối cùng thực trả KCS viết tay ở khu vực dưới nếu đặt lệch ô). Nếu ô CÒN LẠI để trống hẳn -> trả về 0 (TUYỆT ĐỐI không tự bịa số).
+   - isAdvanceSurplus: true nếu dòng "CÒN LẠI" có ghi "Tạm ứng dư", "dư", hoặc số âm; ngược lại false.
    - amountInWords: Nội dung dòng "Bằng chữ".
 
 LƯU Ý ĐỌC CHỮ VIẾT TAY:

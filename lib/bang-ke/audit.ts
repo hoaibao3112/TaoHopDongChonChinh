@@ -1,3 +1,4 @@
+import { removeVietnameseTones } from '../dang-tai/unaccent';
 import { formatNumberVi } from './calculator';
 
 export const AUDIT_TOLERANCE_VND = 1000;
@@ -56,6 +57,7 @@ export interface BangKeAuditResult {
   /** Còn lại có dấu: dương = công ty trả thêm; âm = tạm ứng dư */
   expectedRemainingSigned: number;
   printedRemainingSigned: number;
+  remainingSource: 'cell' | 'words' | 'total_cell' | 'inferred_no_deduction';
   totalDiff: number;
   remainingDiff: number;
   hasError: boolean;
@@ -67,16 +69,160 @@ function isWithinTolerance(diff: number): boolean {
   return Math.abs(diff) < AUDIT_TOLERANCE_VND;
 }
 
+const VI_DIGITS: Record<string, number> = {
+  khong: 0,
+  mot: 1,
+  tu: 4,
+  hai: 2,
+  ba: 3,
+  bon: 4,
+  nam: 5,
+  lam: 5,
+  nham: 5,
+  sau: 6,
+  bay: 7,
+  tam: 8,
+  chin: 9,
+};
+
+const VI_SCALES: Record<string, number> = {
+  ty: 1_000_000_000,
+  trieu: 1_000_000,
+  ngan: 1_000,
+  nghin: 1_000,
+};
+
+const VI_IGNORE_WORDS = new Set(['dong', 'chan', 'viet', 'nam', 'vnd', 'd', 'va']);
+
+/**
+ * Chuyển dòng "Bằng chữ" tiếng Việt sang số tiền VNĐ (vd "Bảy trăm bảy mươi lăm triệu hai trăm chín mươi ngàn" -> 775290000).
+ * Trả về null nếu chuỗi trống hoặc không phân tích chắc chắn được.
+ */
+export function parseVietnameseWordsToVnd(raw: string): number | null {
+  const ascii = removeVietnameseTones(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!ascii) return null;
+
+  const tokens = ascii.split(' ');
+  let grandTotal = 0;
+  let currentGroup = 0;
+  let pendingDigit: number | null = null;
+  let matchedAnyNumberWord = false;
+
+  const flushPending = () => {
+    if (pendingDigit !== null) {
+      currentGroup += pendingDigit;
+      pendingDigit = null;
+    }
+  };
+
+  for (const rawTok of tokens) {
+    // Chuẩn hóa vài lỗi chính tả hay gặp trên phiếu viết tay: "chính" -> "chín" nếu không phải "lẻ"
+    const tok = rawTok === 'chinh' ? 'chin' : rawTok;
+
+    if (tok in VI_SCALES) {
+      flushPending();
+      const scale = VI_SCALES[tok];
+      if (currentGroup === 0 && scale === 1_000 && grandTotal === 0) {
+        return null;
+      }
+      grandTotal += currentGroup * scale;
+      currentGroup = 0;
+      matchedAnyNumberWord = true;
+      continue;
+    }
+
+    if (tok === 'tram') {
+      const hundreds = pendingDigit ?? 0;
+      currentGroup += hundreds * 100;
+      pendingDigit = null;
+      matchedAnyNumberWord = true;
+      continue;
+    }
+
+    if (tok === 'muoi') {
+      if (pendingDigit !== null && pendingDigit >= 2) {
+        currentGroup += pendingDigit * 10;
+        pendingDigit = null;
+      } else {
+        flushPending();
+        currentGroup += 10;
+      }
+      matchedAnyNumberWord = true;
+      continue;
+    }
+
+    if (tok === 'le' || tok === 'linh') {
+      flushPending();
+      continue;
+    }
+
+    if (tok in VI_DIGITS) {
+      flushPending();
+      pendingDigit = VI_DIGITS[tok];
+      matchedAnyNumberWord = true;
+      continue;
+    }
+
+    if (VI_IGNORE_WORDS.has(tok)) {
+      continue;
+    }
+
+    // Gặp từ lạ không rõ nghĩa -> tránh suy đoán bừa
+    return null;
+  }
+
+  flushPending();
+  grandTotal += currentGroup;
+  return matchedAnyNumberWord && grandTotal > 0 ? grandTotal : null;
+}
+
+/**
+ * Loại bỏ dòng cộng tạm nếu OCR vô tình đọc dòng tổng trong bảng (không tên lúa, đơn giá 0, thành tiền = tổng các dòng trên).
+ */
+function stripTrailingSubtotalRow(
+  rows: ScannedBangKeRow[],
+  printedTotalAmount: number
+): { itemRows: ScannedBangKeRow[]; effectivePrintedTotal: number } {
+  if (rows.length >= 2) {
+    const last = rows[rows.length - 1];
+    const prevSum = rows
+      .slice(0, -1)
+      .reduce((s, r) => s + r.printedAmount, 0);
+    if (
+      last.unitPrice === 0 &&
+      !last.riceVariety.trim() &&
+      last.printedAmount > 0 &&
+      isWithinTolerance(last.printedAmount - prevSum)
+    ) {
+      return {
+        itemRows: rows.slice(0, -1),
+        effectivePrintedTotal: printedTotalAmount > 0 ? printedTotalAmount : last.printedAmount,
+      };
+    }
+  }
+  return { itemRows: rows, effectivePrintedTotal: printedTotalAmount };
+}
+
 /**
  * Kiểm tra toàn bộ phép tính của một phiếu bảng kê được quét từ ảnh:
  * - Sai lệch < 1.000đ (làm tròn đồng lẻ / tròn nghìn) -> chấp nhận được.
+ * - Chấp nhận linh hoạt khi KCS ghi tổng cộng / còn lại ở ô khác hoặc dòng Bằng chữ (vd bỏ trống ô TỔNG CỘNG hay ô CÒN LẠI), miễn là kết quả tiền khớp đúng!
  * - Sai lệch >= 1.000đ ở bất kỳ dòng hàng, tổng cộng hoặc còn lại -> cảnh báo lỗi.
  */
 export function auditBangKeData(data: ScannedBangKeData): BangKeAuditResult {
   const issues: BangKeAuditIssue[] = [];
   let hasRoundingNote = false;
 
-  const auditedRows: AuditedBangKeRow[] = data.rows.map((row, idx) => {
+  const { itemRows, effectivePrintedTotal } = stripTrailingSubtotalRow(
+    data.rows,
+    data.printedTotalAmount
+  );
+
+  const auditedRows: AuditedBangKeRow[] = itemRows.map((row, idx) => {
     const expectedExact = Math.round(row.quantityKg * row.unitPrice);
     const expectedRounded1000 = Math.floor((row.quantityKg * row.unitPrice) / 1000) * 1000;
     const diffFromExact = row.printedAmount - expectedExact;
@@ -119,31 +265,48 @@ export function auditBangKeData(data: ScannedBangKeData): BangKeAuditResult {
 
   const expectedTotalFromExact = auditedRows.reduce((s, r) => s + r.expectedExact, 0);
   const expectedTotalFromLines = auditedRows.reduce((s, r) => s + r.printedAmount, 0);
+  const totalDeductions =
+    (data.depositAmount || 0) + (data.advanceAmount || 0) + (data.bagDeductionAmount || 0);
+  const wordsAmount = parseVietnameseWordsToVnd(data.amountInWords);
 
-  // So sánh Tổng cộng trên ảnh với tổng từ các dòng.
-  // Nếu phiếu chỉ có 1 dòng và KCS bỏ trống ô TỔNG CỘNG (printedTotalAmount === 0), chấp nhận dùng tổng từ dòng hàng.
-  const isSingleRowBlankTotal =
-    data.printedTotalAmount === 0 && auditedRows.length <= 1;
+  // Trường hợp KCS bỏ trống ô TỔNG CỘNG nhưng đã ghi số tiền đúng ở CÒN LẠI / Bằng chữ / phiếu 1 dòng
+  const isBlankTotalAccepted =
+    effectivePrintedTotal === 0 &&
+    (auditedRows.length <= 1 ||
+      data.printedRemainingAmount > 0 ||
+      (wordsAmount !== null && wordsAmount > 0));
 
-  const diffTotalVsLines = data.printedTotalAmount - expectedTotalFromLines;
-  const diffTotalVsExact = data.printedTotalAmount - expectedTotalFromExact;
-  const totalDiff = isSingleRowBlankTotal
-    ? 0
-    : Math.abs(diffTotalVsLines) < Math.abs(diffTotalVsExact)
-      ? diffTotalVsLines
-      : diffTotalVsExact;
+  // Trường hợp KCS trừ cọc/tạm ứng rồi ghi luôn số tiền CÒN LẠI vào ô TỔNG CỘNG và để trống ô CÒN LẠI
+  const isTotalActuallyRemaining =
+    totalDeductions > 0 &&
+    data.printedRemainingAmount === 0 &&
+    !data.isAdvanceSurplus &&
+    effectivePrintedTotal > 0 &&
+    (isWithinTolerance(effectivePrintedTotal - (expectedTotalFromLines - totalDeductions)) ||
+      isWithinTolerance(effectivePrintedTotal - (expectedTotalFromExact - totalDeductions)));
 
-  if (
-    !isSingleRowBlankTotal &&
-    !isWithinTolerance(diffTotalVsLines) &&
-    !isWithinTolerance(diffTotalVsExact)
-  ) {
+  const diffTotalVsLines = effectivePrintedTotal - expectedTotalFromLines;
+  const diffTotalVsExact = effectivePrintedTotal - expectedTotalFromExact;
+  const totalDiff =
+    isBlankTotalAccepted || isTotalActuallyRemaining
+      ? 0
+      : Math.abs(diffTotalVsLines) < Math.abs(diffTotalVsExact)
+        ? diffTotalVsLines
+        : diffTotalVsExact;
+
+  const isTotalMatched =
+    isBlankTotalAccepted ||
+    isTotalActuallyRemaining ||
+    isWithinTolerance(diffTotalVsLines) ||
+    isWithinTolerance(diffTotalVsExact);
+
+  if (!isTotalMatched) {
     issues.push({
       code: 'TOTAL_AMOUNT',
       severity: 'error',
       title: 'Sai TỔNG CỘNG',
-      detail: `Tổng đúng là ${formatNumberVi(expectedTotalFromLines)} đ, trên ảnh ghi ${formatNumberVi(data.printedTotalAmount)} đ (lệch ${formatNumberVi(Math.abs(totalDiff))} đ).`,
-      printedValue: data.printedTotalAmount,
+      detail: `Tổng đúng là ${formatNumberVi(expectedTotalFromLines)} đ, trên ảnh ghi ${formatNumberVi(effectivePrintedTotal)} đ (lệch ${formatNumberVi(Math.abs(totalDiff))} đ).`,
+      printedValue: effectivePrintedTotal,
       expectedValue: expectedTotalFromLines,
       diff: totalDiff,
     });
@@ -151,22 +314,39 @@ export function auditBangKeData(data: ScannedBangKeData): BangKeAuditResult {
     hasRoundingNote = true;
   }
 
-  const totalDeductions =
-    (data.depositAmount || 0) + (data.advanceAmount || 0) + (data.bagDeductionAmount || 0);
   const baseTotal =
-    !isSingleRowBlankTotal &&
+    !isBlankTotalAccepted &&
+    !isTotalActuallyRemaining &&
     isWithinTolerance(diffTotalVsExact) &&
-    data.printedTotalAmount > 0
-      ? data.printedTotalAmount
+    effectivePrintedTotal > 0
+      ? effectivePrintedTotal
       : expectedTotalFromLines > 0
         ? expectedTotalFromLines
         : expectedTotalFromExact;
   const expectedRemainingSigned = baseTotal - totalDeductions;
   const expectedRemainingExactSigned = expectedTotalFromExact - totalDeductions;
 
-  const printedRemainingSigned = data.isAdvanceSurplus
-    ? -Math.abs(data.printedRemainingAmount)
-    : data.printedRemainingAmount;
+  let printedRemainingSigned = 0;
+  let remainingSource: BangKeAuditResult['remainingSource'] = 'cell';
+
+  if (data.printedRemainingAmount > 0 || data.isAdvanceSurplus) {
+    printedRemainingSigned = data.isAdvanceSurplus
+      ? -Math.abs(data.printedRemainingAmount)
+      : data.printedRemainingAmount;
+    remainingSource = 'cell';
+  } else if (wordsAmount !== null && wordsAmount > 0) {
+    // Ô CÒN LẠI để trống nhưng dòng Bằng chữ ghi rõ số tiền cuối cùng
+    printedRemainingSigned = wordsAmount;
+    remainingSource = 'words';
+  } else if (isTotalActuallyRemaining) {
+    printedRemainingSigned = effectivePrintedTotal;
+    remainingSource = 'total_cell';
+  } else if (totalDeductions === 0 && (effectivePrintedTotal > 0 || auditedRows.length <= 1)) {
+    // Không phát sinh trừ cọc/tạm ứng/bao và đã có tổng cộng (hoặc phiếu 1 dòng) nhưng KCS không ghi lại vào ô CÒN LẠI
+    printedRemainingSigned =
+      effectivePrintedTotal > 0 ? effectivePrintedTotal : expectedTotalFromLines;
+    remainingSource = 'inferred_no_deduction';
+  }
 
   const remDiffBase = printedRemainingSigned - expectedRemainingSigned;
   const remDiffExact = printedRemainingSigned - expectedRemainingExactSigned;
@@ -177,11 +357,16 @@ export function auditBangKeData(data: ScannedBangKeData): BangKeAuditResult {
     const formatSigned = (val: number) =>
       val < 0 ? `Tạm ứng dư ${formatNumberVi(Math.abs(val))} đ` : `${formatNumberVi(val)} đ`;
 
+    const sourceHint =
+      remainingSource === 'words'
+        ? `trên Bằng chữ ghi ${formatSigned(printedRemainingSigned)}`
+        : `trên ảnh ghi ${formatSigned(printedRemainingSigned)}`;
+
     issues.push({
       code: 'REMAINING_AMOUNT',
       severity: 'error',
       title: 'Sai số tiền CÒN LẠI sau khi trừ',
-      detail: `Đúng phải là ${formatSigned(expectedRemainingExactSigned)}, trên ảnh ghi ${formatSigned(printedRemainingSigned)} (lệch ${formatNumberVi(Math.abs(remainingDiff))} đ).`,
+      detail: `Đúng phải là ${formatSigned(expectedRemainingExactSigned)}, ${sourceHint} (lệch ${formatNumberVi(Math.abs(remainingDiff))} đ).`,
       printedValue: printedRemainingSigned,
       expectedValue: expectedRemainingExactSigned,
       diff: remainingDiff,
@@ -196,6 +381,7 @@ export function auditBangKeData(data: ScannedBangKeData): BangKeAuditResult {
     expectedTotalFromLines,
     expectedRemainingSigned: expectedRemainingExactSigned,
     printedRemainingSigned,
+    remainingSource,
     totalDiff,
     remainingDiff,
     hasError: issues.some((i) => i.severity === 'error'),
@@ -246,8 +432,17 @@ export function formatBangKeAuditCopyText(
   const fmtRem = (v: number) =>
     v < 0 ? `Tạm ứng dư ${formatNumberVi(Math.abs(v))} đ` : `${formatNumberVi(v)} đ`;
 
+  const remNote =
+    audit.remainingSource === 'words'
+      ? ' (đọc theo Bằng chữ do ô Còn lại để trống)'
+      : audit.remainingSource === 'inferred_no_deduction'
+        ? ' (theo Tổng cộng, không trừ cọc/tạm ứng)'
+        : audit.remainingSource === 'total_cell'
+          ? ' (ghi ở dòng Tổng cộng)'
+          : '';
+
   lines.push(
-    `- Còn lại đúng: ${fmtRem(audit.expectedRemainingSigned)} | Trên ảnh: ${fmtRem(audit.printedRemainingSigned)}`
+    `- Còn lại đúng: ${fmtRem(audit.expectedRemainingSigned)} | Trên ảnh: ${fmtRem(audit.printedRemainingSigned)}${remNote}`
   );
 
   if (audit.hasError) {
