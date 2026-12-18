@@ -9,7 +9,15 @@ import {
   extractRiceIntakeForDate,
   getYesterdayVietnamIso,
 } from '@/lib/contract-deduction/rice-extractor';
+import {
+  reconcileScheduleWithSlips,
+  ScheduleCheckKind,
+  ScheduleVsSlipsResult,
+} from '@/lib/contract-deduction/schedule-vs-slips';
+import type { ScannedScheduleRow } from '@/lib/lich-hop-dong/scan-image';
 import { ContractGroup, RiceExtractionResult } from '@/lib/contract-deduction/types';
+
+const SCHEDULE_ACK_STORAGE_KEY = 'chonchinh_deduction_schedule_ack_v1';
 
 function formatNumberVi(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '0';
@@ -49,6 +57,132 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
   const freshInputRef = useRef<HTMLInputElement | null>(null);
   const dryInputRef = useRef<HTMLInputElement | null>(null);
   const contractInputRef = useRef<HTMLInputElement | null>(null);
+  const scheduleImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [scannedSchedule, setScannedSchedule] = useState<{
+    dateIso: string;
+    rows: ScannedScheduleRow[];
+  } | null>(null);
+  const [isScanningSchedule, setIsScanningSchedule] = useState(false);
+  const [scheduleFilter, setScheduleFilter] = useState<'all' | ScheduleCheckKind>('all');
+  const [acknowledgedKeys, setAcknowledgedKeys] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(SCHEDULE_ACK_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, boolean>;
+        if (parsed && typeof parsed === 'object') setAcknowledgedKeys(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleAckKey = useCallback((ackKey: string) => {
+    setAcknowledgedKeys((prev) => {
+      const next = { ...prev };
+      if (next[ackKey]) {
+        delete next[ackKey];
+      } else {
+        next[ackKey] = true;
+      }
+      try {
+        window.localStorage.setItem(SCHEDULE_ACK_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const scanScheduleImageFile = useCallback(async (file: File) => {
+    setIsScanningSchedule(true);
+    setErrorMessage(null);
+    try {
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await fetch('/api/lich-hop-dong/scan-image', {
+        method: 'POST',
+        body: formData,
+      });
+      const json = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        data?: { dateIso: string; rows: ScannedScheduleRow[] };
+      } | null;
+
+      if (!res.ok || !json?.success || !json.data?.rows) {
+        throw new Error(json?.error || `Lỗi quét ảnh lịch nhận hàng (HTTP ${res.status})`);
+      }
+
+      setScannedSchedule({
+        dateIso: json.data.dateIso || '',
+        rows: json.data.rows,
+      });
+      const dateLabel = json.data.dateIso ? ` ngày ${formatIsoToDmy(json.data.dateIso)}` : '';
+      setStatusMessage(`Đã quét ảnh Kế Hoạch Nhận Hàng${dateLabel} (${json.data.rows.length} dòng).`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Không thể đọc ảnh lịch nhận hàng.'
+      );
+    } finally {
+      setIsScanningSchedule(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (isScanningSchedule) return;
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0) {
+        const img = Array.from(files).find((f) => f.type.startsWith('image/'));
+        if (img) {
+          e.preventDefault();
+          void scanScheduleImageFile(img);
+          return;
+        }
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            void scanScheduleImageFile(blob);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [isScanningSchedule, scanScheduleImageFile]);
+
+  const handlePasteScheduleButton = async () => {
+    if (isScanningSchedule) return;
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.read) {
+      setStatusMessage('Hãy copy ảnh từ Zalo rồi bấm Ctrl + V thẳng vào trang này.');
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const ext = imgType.split('/')[1] || 'png';
+          const file = new File([blob], `lich-nhan-hang.${ext}`, { type: imgType });
+          await scanScheduleImageFile(file);
+          return;
+        }
+      }
+      setErrorMessage('Clipboard chưa có ảnh. Hãy chuột phải chọn Copy ảnh trên Zalo rồi dán lại (Ctrl + V).');
+    } catch {
+      setStatusMessage('Hãy bấm Ctrl + V trực tiếp trên trang để dán ảnh từ Zalo.');
+    }
+  };
 
   const runAnalysis = useCallback(
     (
@@ -147,6 +281,30 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
     return buildReconcileReport(emptyRice, contractGroups);
   }, [riceExtraction, contractGroups, targetDateIso]);
 
+  const scheduleCheck: ScheduleVsSlipsResult | null = useMemo(() => {
+    if (!scannedSchedule) return null;
+    const emptyRice: RiceExtractionResult = riceExtraction ?? {
+      targetDateIso,
+      contractSlips: [],
+      outsideOrNoContractSlips: [],
+      availableDates: [],
+      freshRowsTotal: 0,
+      dryRowsTotal: 0,
+      warnings: [],
+    };
+    return reconcileScheduleWithSlips(
+      scannedSchedule.rows,
+      emptyRice,
+      scannedSchedule.dateIso
+    );
+  }, [scannedSchedule, riceExtraction, targetDateIso]);
+
+  const filteredScheduleItems = useMemo(() => {
+    if (!scheduleCheck) return [];
+    if (scheduleFilter === 'all') return scheduleCheck.items;
+    return scheduleCheck.items.filter((i) => i.kind === scheduleFilter);
+  }, [scheduleCheck, scheduleFilter]);
+
   const filteredItems = useMemo(() => {
     if (!reconcileReport) return [];
     if (filterMode === 'all') return reconcileReport.items;
@@ -215,9 +373,23 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
     if (
       bad.length === 0 &&
       reconcileReport.unmatchedContractDeductions.length === 0 &&
-      reconcileReport.closeAlerts.length === 0
+      reconcileReport.closeAlerts.length === 0 &&
+      (!scheduleCheck ||
+        scheduleCheck.items.every((i) => i.kind === 'matched' || Boolean(acknowledgedKeys[i.ackKey])))
     ) {
       lines.push('\n✅ Tất cả hợp đồng phát sinh trong ngày đã trừ khớp Lượng, Phương tiện, Tiền cọc và đúng trạng thái.');
+    }
+
+    if (scheduleCheck) {
+      const pendingSched = scheduleCheck.items.filter(
+        (i) => i.kind !== 'matched' && !acknowledgedKeys[i.ackKey]
+      );
+      if (pendingSched.length > 0) {
+        lines.push(`\n📸 ĐỐI CHIẾU ẢNH LỊCH NHẬN HÀNG (${pendingSched.length} mục chưa OK):`);
+        pendingSched.forEach((s, idx) => {
+          lines.push(`${idx + 1}. ${s.supplier}: ${s.message}`);
+        });
+      }
     }
 
     try {
@@ -286,7 +458,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <input
             ref={freshInputRef}
             type="file"
@@ -352,8 +524,239 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
               {contractFileName || 'Chưa chọn file'}
             </div>
           </button>
+
+          <div className="rounded-2xl border border-white/30 bg-white/15 p-3 flex flex-col justify-between gap-2">
+            <div>
+              <div className="text-xs font-black">📸 4. Ảnh Lịch Nhận Hàng (Ctrl + V)</div>
+              <div className="text-[11px] text-emerald-100 truncate mt-0.5">
+                {isScanningSchedule
+                  ? '⏳ Đang đọc ảnh...'
+                  : scannedSchedule
+                    ? `Đã quét ${scannedSchedule.rows.length} dòng${scannedSchedule.dateIso ? ` (${formatIsoToDmy(scannedSchedule.dateIso)})` : ''}`
+                    : 'Dán Ctrl+V ảnh lịch nhận hàng vào đây'}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={scheduleImageInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void scanScheduleImageFile(f);
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isScanningSchedule}
+                onClick={handlePasteScheduleButton}
+                className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-black text-emerald-900 hover:bg-emerald-50 disabled:opacity-50 cursor-pointer"
+              >
+                📋 Dán (Ctrl+V)
+              </button>
+              <button
+                type="button"
+                disabled={isScanningSchedule}
+                onClick={() => scheduleImageInputRef.current?.click()}
+                className="rounded-lg border border-white/40 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/20 disabled:opacity-50 cursor-pointer"
+              >
+                📷 Chọn ảnh
+              </button>
+              {scannedSchedule && (
+                <button
+                  type="button"
+                  onClick={() => setScannedSchedule(null)}
+                  title="Xóa ảnh lịch đang đối chiếu"
+                  className="ml-auto rounded-lg px-2 py-1 text-[11px] font-bold text-emerald-100 hover:bg-white/15 cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
+
+      {scheduleCheck && (
+        <div className="rounded-3xl border border-teal-200 bg-white p-4 shadow-2xs space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-slate-900">
+                📸 Đối Chiếu Ảnh Lịch Nhận Hàng vs 2 File Lúa (Gồm cả phiếu 00) — Ngày {formatIsoToDmy(targetDateIso)}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {riceExtraction
+                  ? `Kế hoạch trên ảnh: ${scheduleCheck.summary.totalPlanned} nhóm · Thực tế trong 2 File Lúa: ${scheduleCheck.summary.totalActual} nhóm.`
+                  : 'Hãy nạp thêm File Lúa Tươi / File Lúa Khô ở bước 1–2 để đối chiếu xem nhóm nào chưa lên phiếu.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="rounded-xl bg-rose-50 border border-rose-200 px-2.5 py-1 font-bold text-rose-800">
+                Chưa OK:{' '}
+                {
+                  scheduleCheck.items.filter(
+                    (i) => i.kind !== 'matched' && !acknowledgedKeys[i.ackKey]
+                  ).length
+                }
+              </span>
+              <span className="rounded-xl bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-bold text-emerald-800">
+                Đã OK:{' '}
+                {
+                  scheduleCheck.items.filter(
+                    (i) => i.kind !== 'matched' && Boolean(acknowledgedKeys[i.ackKey])
+                  ).length
+                }
+              </span>
+            </div>
+          </div>
+
+          {scannedSchedule?.dateIso && scannedSchedule.dateIso !== targetDateIso && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950">
+              <span>
+                ⚠️ Tiêu đề ảnh lịch ghi ngày <strong>{formatIsoToDmy(scannedSchedule.dateIso)}</strong>, khác với ngày đang kiểm tra <strong>{formatIsoToDmy(targetDateIso)}</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => handleDateChange(scannedSchedule.dateIso)}
+                className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-black text-white hover:bg-amber-700 cursor-pointer"
+              >
+                Chuyển sang kiểm tra ngày {formatIsoToDmy(scannedSchedule.dateIso)}
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: `Tất cả (${scheduleCheck.items.length})`, active: 'bg-slate-900 text-white', idle: 'bg-slate-100 text-slate-700' },
+                { id: 'missing_slip', label: `🔴 Thiếu phiếu (${scheduleCheck.summary.missingCount})`, active: 'bg-rose-700 text-white', idle: 'bg-rose-50 text-rose-800' },
+                { id: 'unscheduled_slip', label: `🟠 Ngoài lịch (${scheduleCheck.summary.unscheduledCount})`, active: 'bg-amber-600 text-white', idle: 'bg-amber-50 text-amber-800' },
+                { id: 'category_mismatch', label: `🟡 Lệch Tươi/Khô (${scheduleCheck.summary.categoryMismatchCount})`, active: 'bg-yellow-600 text-white', idle: 'bg-yellow-50 text-yellow-800' },
+                { id: 'matched', label: `🟢 Đã lên phiếu (${scheduleCheck.summary.matchedCount})`, active: 'bg-emerald-700 text-white', idle: 'bg-emerald-50 text-emerald-800' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setScheduleFilter(tab.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                  scheduleFilter === tab.id ? tab.active : `${tab.idle} hover:opacity-85`
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-teal-800 text-[11px] font-black uppercase text-white">
+                <tr>
+                  <th className="px-3 py-2">Trạng thái</th>
+                  <th className="px-3 py-2">Nhà cung cấp / Loại lúa</th>
+                  <th className="px-3 py-2">Theo Ảnh Lịch</th>
+                  <th className="px-3 py-2">Thực tế 2 File Lúa</th>
+                  <th className="px-3 py-2">Chi tiết cảnh báo</th>
+                  <th className="px-3 py-2 text-center w-36">Xác nhận</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredScheduleItems.map((it) => {
+                  const isAck = Boolean(acknowledgedKeys[it.ackKey]);
+                  const isAlert = it.kind !== 'matched';
+                  return (
+                    <tr
+                      key={it.ackKey}
+                      className={
+                        isAlert && !isAck
+                          ? it.kind === 'missing_slip'
+                            ? 'bg-rose-50/70'
+                            : 'bg-amber-50/70'
+                          : isAlert && isAck
+                            ? 'bg-slate-50/70 opacity-80'
+                            : ''
+                      }
+                    >
+                      <td className="px-3 py-2 align-top whitespace-nowrap font-black">
+                        {it.kind === 'missing_slip' ? (
+                          <span className="text-rose-700">🔴 Thiếu phiếu</span>
+                        ) : it.kind === 'unscheduled_slip' ? (
+                          <span className="text-amber-700">🟠 Ngoài lịch</span>
+                        ) : it.kind === 'category_mismatch' ? (
+                          <span className="text-yellow-700">🟡 Lệch Tươi/Khô</span>
+                        ) : (
+                          <span className="text-emerald-700">🟢 Đã lên phiếu</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 align-top">
+                        <div className="font-black text-slate-900">{it.supplier}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {it.source === 'fresh' ? 'Lúa Tươi' : 'Lúa Khô'}
+                          {it.schedule?.kcsList.length ? ` · KCS: ${it.schedule.kcsList.join(', ')}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 align-top">
+                        {it.schedule ? (
+                          <div className="space-y-0.5">
+                            <div>
+                              HĐ: <strong>{it.schedule.contractNos.join(', ')}</strong> ·{' '}
+                              <strong>{formatNumberVi(it.schedule.plannedKg)} kg</strong>
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              PT: {it.schedule.plannedVehicles.join(', ') || it.schedule.notes.join(', ') || '—'}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Không có trên lịch</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 align-top">
+                        {it.actual ? (
+                          <div className="space-y-0.5">
+                            <div>
+                              <strong>{it.actual.slipCount} phiếu</strong> ·{' '}
+                              <strong className="text-emerald-800">{formatNumberVi(it.actual.actualKg)} kg</strong>{' '}
+                              (HĐ: {it.actual.contractNos.join(', ')})
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Dòng {it.actual.rowNumbers.join(', ')} · PT: {it.actual.vehicles.join(', ') || '—'}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="font-bold text-rose-700">Chưa có phiếu</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 align-top text-[11px] font-semibold text-slate-700">
+                        {it.message}
+                      </td>
+                      <td className="px-3 py-2 align-top text-center">
+                        {isAlert ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleAckKey(it.ackKey)}
+                            className={`rounded-xl px-3 py-1.5 text-[11px] font-black cursor-pointer transition-colors ${
+                              isAck
+                                ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-2xs'
+                            }`}
+                          >
+                            {isAck ? '✅ Đã OK (Hoàn tác)' : 'OK (Đã rà soát)'}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-bold text-emerald-700">Khớp đủ</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {errorMessage && (
         <div className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800">

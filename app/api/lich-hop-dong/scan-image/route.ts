@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const ROLES: UserRole[] = ['admin', 'baocao', 'chingoc', 'contracts', 'dangtai'];
+const ROLES: UserRole[] = ['admin', 'baocao', 'chingoc', 'contracts', 'dangtai', 'payroll'];
 const MAX_SCAN_REQUESTS = 10;
 const WINDOW_MS = 60 * 1000;
 
