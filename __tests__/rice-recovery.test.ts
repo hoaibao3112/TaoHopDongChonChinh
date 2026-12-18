@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import * as XLSX from 'xlsx';
 import { describe, it, expect } from 'vitest';
 import { extractNeededSheets } from '../lib/rice-recovery/slim-upload';
 import { buildRecoveryReport } from '../lib/rice-recovery/engine';
@@ -38,17 +39,17 @@ function tuoiSheet(): unknown[][] {
 function xayHeader(): unknown[] {
   return ['STT', 'Ngày Tháng', 'Mã Xay', 'Đội Nhập', 'Tên Phương Tiện', 'Điểm Sấy', 'Khách Hàng',
     'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô', 'Cân Đầu Vào (kg)', 'Tổng Lúa Khô (kg)', 'Tỷ Lệ Thu Hồi Lúa Khô',
-    'TL Thu Hồi Đầu Vào', 'Chênh Lệch (LK- ĐV)'];
+    'TL Thu Hồi Đầu Vào', 'Chênh Lệch (LK- ĐV)', 'Tỷ Lệ Hao Hụt Lúa Khô (%)'];
 }
 
 function xayRow(ngay: string, maLo: string, ten: string, diemSay = 'CS 2'): unknown[] {
-  const r = blank(15);
+  const r = blank(16);
   r[1] = ngay; r[4] = ten; r[5] = diemSay; r[7] = 'THÁI EASUP'; r[8] = 'OM18';
-  r[9] = maLo; r[10] = 64760; r[11] = 55182; r[12] = 15.5; r[13] = 12.6; r[14] = -9578;
+  r[9] = maLo; r[10] = 64760; r[11] = 55182; r[12] = 15.5; r[13] = 12.6; r[14] = -9578; r[15] = 0.1479;
   return r;
 }
 
-const header3 = () => [blank(15), blank(15), blank(15), xayHeader()];
+const header3 = () => [blank(16), blank(16), blank(16), xayHeader()];
 
 describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươi) và ghép KSC / NCC / địa điểm cân', () => {
   it('chỉ lấy lô có Ngày xay = ngày lọc, kể cả khi Ngày Tháng của file xay là ngày trước đó', () => {
@@ -75,6 +76,7 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(r.nhaCungCap).toBe('LOAN KIÊN GIANG');
     expect(r.diaDiemCan).toBe('HÒA HƯNG, AN GIANG');
     expect(r.chenhLech).toBe(-9578);
+    expect(r.tyLeNgotSauSay).toBeCloseTo(14.79, 2);
   });
 
   it('lô Lúa Tươi dùng cột "Ngày xay ở NSX"; dòng NSX nhiều lô chỉ cần 1 lô khớp ngày xay', () => {
@@ -109,6 +111,7 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(result.summary.totalChenhLech).toBe(-19156);
     expect(result.summary.avgTyLeThuHoiLuaKho).toBeCloseTo(15.5, 5);
     expect(result.summary.avgTlThuHoiDauVao).toBeCloseTo(12.6, 5);
+    expect(result.summary.avgTyLeNgotSauSay).toBeCloseTo(14.79, 2);
   });
 
   it('báo thiếu file khi không có file xay / Lúa Khô / Lúa Tươi', () => {
@@ -147,6 +150,11 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(buf.byteLength).toBeGreaterThan(2000);
     expect(buf[0]).toBe(0x50); // 'P'
     expect(buf[1]).toBe(0x4b); // 'K'
+
+    const exportedWb = XLSX.read(buf, { type: 'array' });
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(exportedWb.Sheets['ThuHoi'], { header: 1 });
+    expect(aoa[2]).toContain('Phần Trăm Ngót Sau Sấy (%)');
+    expect(aoa[2]).not.toContain('Chênh Lệch (LK- ĐV)');
   });
 
   it('kiểm tra 4 file Excel thật cho ngày 2026-12-15 (phải có NGUYÊN NGUYÊN 05 ở LỨC NSX)', async () => {
@@ -174,7 +182,9 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
       targetDateKey: '2026-12-15',
     });
 
-    console.log('15/12 rows:', result.rows.map((r) => `${r.sheetSource} | ${r.tenPhuongTien} | ${r.maLo} | ${r.nhaCungCap}`));
+    console.log('15/12 rows:', result.rows.map((r) => `${r.sheetSource} | ${r.tenPhuongTien} | ${r.maLo} | ${r.nhaCungCap} | ngot=${r.tyLeNgotSauSay?.toFixed(2)}%`));
     expect(result.rows.some((r) => r.sheetSource === 'LỨC NSX' && r.tenPhuongTien.includes('NGUYÊN NGUYÊN 05'))).toBe(true);
+    expect(result.rows.every((r) => r.tyLeNgotSauSay != null)).toBe(true);
+    expect(result.summary.avgTyLeNgotSauSay).not.toBeNull();
   });
 });

@@ -13,6 +13,7 @@ interface RecoveryRow {
   maLo: string;
   tyLeThuHoiLuaKho: number | null;
   tlThuHoiDauVao: number | null;
+  tyLeNgotSauSay: number | null;
   chenhLech: number | null;
   diaDiemCan: string;
   sheetSource: string;
@@ -21,6 +22,7 @@ interface RecoveryRow {
 interface RecoverySummary {
   avgTyLeThuHoiLuaKho: number | null;
   avgTlThuHoiDauVao: number | null;
+  avgTyLeNgotSauSay: number | null;
   totalChenhLech: number | null;
   rowCount: number;
   targetDateKey: string;
@@ -71,11 +73,9 @@ function fmtNum(n: number | null, digits = 0): string {
   return n.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-function fmtChenhLech(n: number | null): string {
+function fmtPct(n: number | null): string {
   if (n == null) return '';
-  const rounded = Math.round(n);
-  if (rounded < 0) return `- ${Math.abs(rounded).toLocaleString('vi-VN')}`;
-  return rounded.toLocaleString('vi-VN');
+  return `${fmtNum(n, 2)}%`;
 }
 
 function fmtSize(bytes: number): string {
@@ -533,7 +533,7 @@ export default function RiceRecoveryReportView() {
             <StatCard label="Số lô đã xay" value={String(summary.rowCount)} tone="indigo" icon="📦" />
             <StatCard label="TL thu hồi lúa khô TB" value={fmtNum(summary.avgTyLeThuHoiLuaKho, 2)} tone="emerald" icon="📈" />
             <StatCard label="TL thu hồi đầu vào TB" value={fmtNum(summary.avgTlThuHoiDauVao, 2)} tone="amber" icon="⚖️" />
-            <StatCard label="Tổng chênh lệch (kg)" value={fmtChenhLech(summary.totalChenhLech)} tone="rose" icon="🧮" />
+            <StatCard label="% Ngót sau sấy TB" value={fmtPct(summary.avgTyLeNgotSauSay) || '—'} tone="rose" icon="📉" />
           </div>
 
           {(summary.missingFiles.length > 0 || summary.notFoundLotCodes.length > 0) && (
@@ -576,7 +576,7 @@ export default function RiceRecoveryReportView() {
                       {fmtNum(summary.avgTlThuHoiDauVao, 2)}
                     </td>
                     <td className="border-b border-teal-200 py-1.5 font-bold text-red-700">
-                      {fmtChenhLech(summary.totalChenhLech)}
+                      {fmtPct(summary.avgTyLeNgotSauSay)}
                     </td>
                     <td className="border-b border-teal-200" />
                   </tr>
@@ -592,7 +592,7 @@ export default function RiceRecoveryReportView() {
                       'Mã Lô',
                       'Tỷ Lệ Thu Hồi Lúa Khô (kg)',
                       'TL Thu Hồi Đầu Vào (Kg)',
-                      'Chênh Lệch (LK- ĐV)',
+                      'Phần Trăm Ngót Sau Sấy (%)',
                       'Địa điểm cân',
                     ].map((h) => (
                       <th key={h} className="border-b border-r border-teal-800 px-3 py-2.5 last:border-r-0">
@@ -618,12 +618,8 @@ export default function RiceRecoveryReportView() {
                       <td className="border-b border-slate-100 px-3 py-2 font-bold tabular-nums text-red-700">
                         {fmtNum(r.tlThuHoiDauVao, 2)}
                       </td>
-                      <td
-                        className={`border-b border-slate-100 px-3 py-2 font-semibold tabular-nums ${
-                          (r.chenhLech ?? 0) < 0 ? 'text-red-700' : 'text-slate-900'
-                        }`}
-                      >
-                        {fmtChenhLech(r.chenhLech)}
+                      <td className="border-b border-slate-100 px-3 py-2 font-semibold tabular-nums text-slate-900">
+                        {fmtPct(r.tyLeNgotSauSay)}
                       </td>
                       <td className="border-b border-slate-100 px-3 py-2 text-left">{r.diaDiemCan}</td>
                     </tr>

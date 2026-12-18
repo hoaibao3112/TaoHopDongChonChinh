@@ -18,6 +18,7 @@ function makeRow(overrides: Partial<RecoveryRowWithXayDate> = {}): RecoveryRowWi
     maLo: 'STH15122601',
     tyLeThuHoiLuaKho: 67.2,
     tlThuHoiDauVao: 66.5,
+    tyLeNgotSauSay: 1.0,
     chenhLech: 500,
     diaDiemCan: 'THẠNH HÓA, LONG AN',
     sheetSource: 'LỨC 1',

@@ -34,9 +34,18 @@ interface XaySheetRawRow {
   maLo: string;
   tyLe1: number | null;
   tyLe2: number | null;
+  haoHut: number | null; // % ngót sau sấy (vd 14.52 nghĩa là 14.52%)
   chenhLech: number | null;
   canDauVao: number | null;
   tongLuaKho: number | null;
+}
+
+function parseHaoHutPercent(raw: unknown): number | null {
+  const n = toNumberOrNull(raw);
+  if (n == null) return null;
+  if (typeof raw === 'string' && raw.includes('%')) return n;
+  // Trong Excel, cột Tỷ Lệ Hao Hụt Lúa Khô (%) lưu dạng thập phân 0..1 (vd 0.1452 -> 14.52%)
+  return Math.abs(n) <= 1.5 ? n * 100 : n;
 }
 
 function findSheetName(sheets: SheetAoaMap, wantName: string): string | undefined {
@@ -141,6 +150,7 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
     maLo: findColumn(header, ['MA', 'LO']),
     tyLe1: findColumn(header, ['TY', 'LE', 'THU', 'HOI'], ['HAO', 'HUT']),
     tyLe2: findColumn(header, ['THU', 'HOI', 'DAU', 'VAO']),
+    haoHut: findColumn(header, ['HAO', 'HUT'], ['DU', 'KIEN']),
     chenhLech: findColumn(header, ['CHENH', 'LECH']),
     canDauVao: findColumn(header, ['CAN', 'DAU', 'VAO']),
     tongLuaKho: findColumn(header, ['TONG', 'LUA', 'KHO']),
@@ -162,6 +172,7 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
       maLo: maLoRaw.trim(),
       tyLe1: col.tyLe1 !== -1 ? toNumberOrNull(row[col.tyLe1]) : null,
       tyLe2: col.tyLe2 !== -1 ? toNumberOrNull(row[col.tyLe2]) : null,
+      haoHut: col.haoHut !== -1 ? parseHaoHutPercent(row[col.haoHut]) : null,
       chenhLech: col.chenhLech !== -1 ? toNumberOrNull(row[col.chenhLech]) : null,
       canDauVao: col.canDauVao !== -1 ? toNumberOrNull(row[col.canDauVao]) : null,
       tongLuaKho: col.tongLuaKho !== -1 ? toNumberOrNull(row[col.tongLuaKho]) : null,
@@ -320,6 +331,7 @@ export function extractRecoveryRowsInRange(input: RecoveryRangeInput): RecoveryR
         maLo: e.maLo,
         tyLeThuHoiLuaKho: e.tyLe1,
         tlThuHoiDauVao: e.tyLe2,
+        tyLeNgotSauSay: e.haoHut,
         chenhLech: e.chenhLech,
         diaDiemCan: diaDiemJoined,
         sheetSource: plan.label,
@@ -435,6 +447,7 @@ export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryR
         maLo: e.maLo,
         tyLeThuHoiLuaKho: e.tyLe1,
         tlThuHoiDauVao: e.tyLe2,
+        tyLeNgotSauSay: e.haoHut,
         chenhLech: e.chenhLech,
         diaDiemCan: diaDiemJoined,
         sheetSource: plan.label,
@@ -451,6 +464,8 @@ export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryR
   let sumTyle1Weighted = 0;
   let sumCanDauVao = 0;
   let sumTyle2Weighted = 0;
+  let sumHaoHutWeight = 0;
+  let sumHaoHutWeighted = 0;
   let sumChenhLech = 0;
   let hasChenhLech = false;
 
@@ -463,6 +478,10 @@ export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryR
       sumTyle2Weighted += r.tlThuHoiDauVao * r.canDauVaoForWeight;
       sumCanDauVao += r.canDauVaoForWeight;
     }
+    if (r.tyLeNgotSauSay != null && r.canDauVaoForWeight) {
+      sumHaoHutWeighted += r.tyLeNgotSauSay * r.canDauVaoForWeight;
+      sumHaoHutWeight += r.canDauVaoForWeight;
+    }
     if (r.chenhLech != null) {
       sumChenhLech += r.chenhLech;
       hasChenhLech = true;
@@ -472,6 +491,7 @@ export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryR
   const summary: RecoverySummary = {
     avgTyLeThuHoiLuaKho: sumTongLuaKho > 0 ? sumTyle1Weighted / sumTongLuaKho : null,
     avgTlThuHoiDauVao: sumCanDauVao > 0 ? sumTyle2Weighted / sumCanDauVao : null,
+    avgTyLeNgotSauSay: sumHaoHutWeight > 0 ? sumHaoHutWeighted / sumHaoHutWeight : null,
     totalChenhLech: hasChenhLech ? sumChenhLech : null,
     rowCount: rows.length,
     targetDateKey: input.targetDateKey,

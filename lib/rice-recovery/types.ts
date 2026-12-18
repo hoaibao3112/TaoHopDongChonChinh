@@ -10,6 +10,7 @@ export interface RecoveryRow {
   maLo: string;
   tyLeThuHoiLuaKho: number | null;
   tlThuHoiDauVao: number | null;
+  tyLeNgotSauSay: number | null; // Giá trị % (vd 14.52 nghĩa là 14.52%)
   chenhLech: number | null;
   diaDiemCan: string;
   sheetSource: 'LỨC 1' | 'LỨC 2' | 'LỨC NSX';
@@ -21,6 +22,7 @@ export interface RecoveryRow {
 export interface RecoverySummary {
   avgTyLeThuHoiLuaKho: number | null;
   avgTlThuHoiDauVao: number | null;
+  avgTyLeNgotSauSay: number | null; // Trung bình trọng số % ngót sau sấy (vd 14.52 = 14.52%)
   totalChenhLech: number | null;
   rowCount: number;
   targetDateKey: string;

@@ -13,14 +13,14 @@ const HEADERS = [
   'Mã Lô',
   'Tỷ Lệ Thu Hồi Lúa Khô (kg)',
   'TL Thu Hồi Đầu Vào (Kg)',
-  'Chênh Lệch (LK- ĐV)',
+  'Phần Trăm Ngót Sau Sấy (%)',
   'Địa điểm cân',
 ];
 
 const COL_COUNT = HEADERS.length;
 const COL_TYLE1 = 8;
 const COL_TYLE2 = 9;
-const COL_CHENHLECH = 10;
+const COL_NGOT_SAU_SAY = 10;
 const COL_DIADIEM = 11;
 
 const THIN = { style: 'thin', color: { rgb: 'B7B7B7' } } as const;
@@ -30,7 +30,7 @@ const HEADER_FILL = { patternType: 'solid', fgColor: { rgb: '0F766E' } } as cons
 const SUMMARY_FILL = { patternType: 'solid', fgColor: { rgb: 'CCFBF1' } } as const;
 const RED = { rgb: 'C00000' };
 
-const CHENH_LECH_FORMAT = '#,##0;"- "#,##0';
+const PERCENT_FORMAT = '0.00%';
 
 function round2(n: number | null): number | null {
   if (n == null) return null;
@@ -41,7 +41,7 @@ function cellRef(r: number, c: number): string {
   return XLSXStyle.utils.encode_cell({ r, c });
 }
 
-const CENTERED_COLS = new Set([0, 1, 2, 6, COL_TYLE1, COL_TYLE2, COL_CHENHLECH]);
+const CENTERED_COLS = new Set([0, 1, 2, 6, COL_TYLE1, COL_TYLE2, COL_NGOT_SAU_SAY]);
 
 /**
  * Xuất file Excel "BẢNG KÊ BÁO CÁO THU HỒI LÚA TƯƠI KHÔ NGÀY dd/mm/yyyy" với bố cục
@@ -60,7 +60,8 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
   const summaryRow: unknown[] = new Array(COL_COUNT).fill(null);
   summaryRow[COL_TYLE1] = round2(summary.avgTyLeThuHoiLuaKho);
   summaryRow[COL_TYLE2] = round2(summary.avgTlThuHoiDauVao);
-  summaryRow[COL_CHENHLECH] = summary.totalChenhLech != null ? Math.round(summary.totalChenhLech) : null;
+  summaryRow[COL_NGOT_SAU_SAY] =
+    summary.avgTyLeNgotSauSay != null ? Math.round(summary.avgTyLeNgotSauSay * 100) / 10000 : null;
   aoa.push(summaryRow);
 
   aoa.push([...HEADERS]);
@@ -77,7 +78,7 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
       r.maLo,
       round2(r.tyLeThuHoiLuaKho),
       round2(r.tlThuHoiDauVao),
-      r.chenhLech != null ? Math.round(r.chenhLech) : null,
+      r.tyLeNgotSauSay != null ? Math.round(r.tyLeNgotSauSay * 100) / 10000 : null,
       r.diaDiemCan,
     ]);
   });
@@ -135,15 +136,15 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
   for (let c = 0; c < COL_COUNT; c++) {
     const ref = cellRef(1, c);
     if (!ws[ref]) ws[ref] = { t: 's', v: '' };
-    const isMetricCol = c === COL_TYLE1 || c === COL_TYLE2 || c === COL_CHENHLECH;
+    const isMetricCol = c === COL_TYLE1 || c === COL_TYLE2 || c === COL_NGOT_SAU_SAY;
     ws[ref].s = {
       fill: SUMMARY_FILL,
       font: isMetricCol ? { bold: true, color: RED, sz: 13 } : { sz: 11 },
       alignment: { horizontal: 'center', vertical: 'center' },
       border: BORDER_ALL,
     };
-    if (c === COL_CHENHLECH && typeof ws[ref].v === 'number') {
-      ws[ref].z = CHENH_LECH_FORMAT;
+    if (c === COL_NGOT_SAU_SAY && typeof ws[ref].v === 'number') {
+      ws[ref].z = PERCENT_FORMAT;
     }
     if ((c === COL_TYLE1 || c === COL_TYLE2) && typeof ws[ref].v === 'number') {
       ws[ref].z = '0.00';
@@ -170,11 +171,10 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
       if (!ws[ref]) ws[ref] = { t: 's', v: '' };
 
       const isTyLe2 = c === COL_TYLE2;
-      const chenhLechNegative = c === COL_CHENHLECH && typeof r.chenhLech === 'number' && r.chenhLech < 0;
 
       ws[ref].s = {
         font: {
-          color: isTyLe2 || chenhLechNegative ? RED : undefined,
+          color: isTyLe2 ? RED : undefined,
           bold: isTyLe2,
         },
         alignment: {
@@ -185,8 +185,8 @@ export function buildRecoveryReportWorkbookBuffer(result: RecoveryReportResult):
         border: BORDER_ALL,
       };
 
-      if (c === COL_CHENHLECH && typeof ws[ref].v === 'number') {
-        ws[ref].z = CHENH_LECH_FORMAT;
+      if (c === COL_NGOT_SAU_SAY && typeof ws[ref].v === 'number') {
+        ws[ref].z = PERCENT_FORMAT;
       }
       if ((c === COL_TYLE1 || c === COL_TYLE2) && typeof ws[ref].v === 'number') {
         ws[ref].z = '0.00';
