@@ -13,7 +13,7 @@ const HEADERS = [
   'Mã Lô',
   'Tỷ Lệ Thu Hồi Lúa Khô (kg)',
   'TL Thu Hồi Đầu Vào (Kg)',
-  'Phần Trăm Ngót Sau Sấy (%)',
+  'Phần Trăm Mất Sau Sấy (%)',
   'Địa điểm cân',
 ];
 

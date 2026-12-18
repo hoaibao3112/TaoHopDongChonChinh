@@ -153,7 +153,7 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
 
     const exportedWb = XLSX.read(buf, { type: 'array' });
     const aoa = XLSX.utils.sheet_to_json<unknown[]>(exportedWb.Sheets['ThuHoi'], { header: 1 });
-    expect(aoa[2]).toContain('Phần Trăm Ngót Sau Sấy (%)');
+    expect(aoa[2]).toContain('Phần Trăm Mất Sau Sấy (%)');
     expect(aoa[2]).not.toContain('Chênh Lệch (LK- ĐV)');
   });
 

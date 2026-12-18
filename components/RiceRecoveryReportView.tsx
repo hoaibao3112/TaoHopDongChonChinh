@@ -533,7 +533,7 @@ export default function RiceRecoveryReportView() {
             <StatCard label="Số lô đã xay" value={String(summary.rowCount)} tone="indigo" icon="📦" />
             <StatCard label="TL thu hồi lúa khô TB" value={fmtNum(summary.avgTyLeThuHoiLuaKho, 2)} tone="emerald" icon="📈" />
             <StatCard label="TL thu hồi đầu vào TB" value={fmtNum(summary.avgTlThuHoiDauVao, 2)} tone="amber" icon="⚖️" />
-            <StatCard label="% Ngót sau sấy TB" value={fmtPct(summary.avgTyLeNgotSauSay) || '—'} tone="rose" icon="📉" />
+            <StatCard label="% Mất sau sấy TB" value={fmtPct(summary.avgTyLeNgotSauSay) || '—'} tone="rose" icon="📉" />
           </div>
 
           {(summary.missingFiles.length > 0 || summary.notFoundLotCodes.length > 0) && (
@@ -592,7 +592,7 @@ export default function RiceRecoveryReportView() {
                       'Mã Lô',
                       'Tỷ Lệ Thu Hồi Lúa Khô (kg)',
                       'TL Thu Hồi Đầu Vào (Kg)',
-                      'Phần Trăm Ngót Sau Sấy (%)',
+                      'Phần Trăm Mất Sau Sấy (%)',
                       'Địa điểm cân',
                     ].map((h) => (
                       <th key={h} className="border-b border-r border-teal-800 px-3 py-2.5 last:border-r-0">
