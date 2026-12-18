@@ -513,4 +513,149 @@ describe('buildReconcileReport', () => {
     expect(item.depositMatched).toBe(true);
     expect(item.overallStatus).toBe('mismatch');
   });
+
+  it('hỗ trợ HĐ ghép "01+02" (DÂN MỘC HÓA): khớp đủ khi chia 2 HĐ hoặc dồn 1 HĐ, và báo rõ phần dư chưa trừ sang HĐ còn lại', () => {
+    const rice: RiceExtractionResult = {
+      targetDateIso: '2026-12-17',
+      availableDates: ['2026-12-17'],
+      freshRowsTotal: 1,
+      dryRowsTotal: 0,
+      outsideOrNoContractSlips: [],
+      warnings: [],
+      contractSlips: [
+        {
+          id: 's-dmh-1',
+          source: 'fresh',
+          rowNumber: 3133,
+          soHd: '01+02',
+          ngayCanIso: '2026-12-17',
+          ngayCanDmy: '17/12/2026',
+          nhanVienThuMua: 'ĐẠT',
+          nhaCungCap: 'DÂN MỘC HÓA',
+          phuongTien: 'NGUYÊN NGUYÊN 10',
+          phuongTienLoai: 'GHE',
+          loaiLua: 'OM18',
+          soLuongKg: 128732,
+          truCoc: 39000000,
+          tamUng: 0,
+          nganHang: '',
+          ghiChu: '',
+        },
+      ],
+    };
+
+    const g1Full = makeGroup({
+      groupId: 'g-dmh-1',
+      supplier: 'DÂN MỘC HÓA',
+      supplierNorm: 'dan moc hoa',
+      contractNo: '01/TĐ',
+      contractNoNorm: '1',
+      signDateIso: '2026-12-04',
+      riceCategory: 'LÚA TƯƠI',
+      totalContractKg: 115000,
+      totalDeposit: 34000000,
+      existingDeductedDeposit: 3000000,
+      existingReceivedKg: 8732,
+      isFullyClosed: false,
+      rows: [
+        {
+          rowNumber: 2167,
+          kcs: 'ĐẠT',
+          signDateIso: '2026-12-04',
+          contractNo: '01/TĐ',
+          priceType: 'CỐ ĐỊNH',
+          supplier: 'DÂN MỘC HÓA',
+          riceCategory: 'LÚA TƯƠI',
+          variety: 'OM18',
+          expectedDateIso: '2026-12-17',
+          contractKg: 85000,
+          unitPrice: 7600,
+          depositTotal: 25130435,
+          existingDeductedDeposit: 3000000,
+          existingDeductDateIso: '2026-12-17',
+          existingVehicles: 'NGUYÊN NGUYÊN 10',
+          existingReceivedKg: 8732,
+          existingRemainingKg: 76268,
+          status: 'ĐANG NHẬN',
+          note: '',
+        },
+      ],
+    });
+
+    const g2Full = makeGroup({
+      groupId: 'g-dmh-2',
+      supplier: 'DÂN MỘC HÓA',
+      supplierNorm: 'dan moc hoa',
+      contractNo: '02/TĐ',
+      contractNoNorm: '2',
+      signDateIso: '2026-12-05',
+      riceCategory: 'LÚA TƯƠI',
+      totalContractKg: 120000,
+      totalDeposit: 36000000,
+      existingDeductedDeposit: 36000000,
+      existingReceivedKg: 120000,
+      isFullyClosed: true,
+      rows: [
+        {
+          rowNumber: 2183,
+          kcs: 'ĐẠT',
+          signDateIso: '2026-12-05',
+          contractNo: '02/TĐ',
+          priceType: 'CỐ ĐỊNH',
+          supplier: 'DÂN MỘC HÓA',
+          riceCategory: 'LÚA TƯƠI',
+          variety: 'OM18',
+          expectedDateIso: '2026-12-17',
+          contractKg: 120000,
+          unitPrice: 7600,
+          depositTotal: 36000000,
+          existingDeductedDeposit: 36000000,
+          existingDeductDateIso: '2026-12-17',
+          existingVehicles: 'NGUYÊN NGUYÊN 10',
+          existingReceivedKg: 120000,
+          existingRemainingKg: 0,
+          status: 'HẾT HĐ',
+          note: '',
+        },
+      ],
+    });
+
+    // TH1: Đã trừ 02/TĐ (120.000 kg / 36tr) + 01/TĐ (8.732 kg / 3tr) -> khớp 100%, không báo unmatched
+    const repBoth = buildReconcileReport(rice, [g1Full, g2Full]);
+    expect(repBoth.items).toHaveLength(1);
+    expect(repBoth.items[0].contractMatched).toBe(true);
+    expect(repBoth.items[0].kgMatched).toBe(true);
+    expect(repBoth.items[0].vehicleMatched).toBe(true);
+    expect(repBoth.items[0].depositMatched).toBe(true);
+    expect(repBoth.items[0].matchedGroups).toHaveLength(2);
+    expect(repBoth.unmatchedContractDeductions).toHaveLength(0);
+
+    // TH2: Chỉ trừ 02/TĐ (120.000 kg / 36tr), còn 01/TĐ chưa trừ (0 kg / 0 đ) -> KHÔNG báo lỗi sai số HĐ 01+02, chỉ rõ 8.732 kg / 3tr chưa trừ sang 01/TĐ
+    const g1Empty = makeGroup({
+      ...g1Full,
+      existingDeductedDeposit: 0,
+      existingReceivedKg: 0,
+      rows: [
+        {
+          ...g1Full.rows[0],
+          existingDeductedDeposit: 0,
+          existingDeductDateIso: '',
+          existingVehicles: '',
+          existingReceivedKg: 0,
+          existingRemainingKg: 85000,
+          status: 'MỚI',
+        },
+      ],
+    });
+    const repPartial = buildReconcileReport(rice, [g1Empty, g2Full]);
+    expect(repPartial.items).toHaveLength(1);
+    expect(repPartial.items[0].contractMatched).toBe(true);
+    expect(repPartial.items[0].contractNote).toContain('01/TĐ');
+    expect(repPartial.items[0].contractNote).toContain('02/TĐ');
+    expect(repPartial.items[0].kgMatched).toBe(false);
+    expect(repPartial.items[0].kgNote).toContain('01/TĐ');
+    expect(repPartial.items[0].depositMatched).toBe(false);
+    expect(repPartial.items[0].depositNote).toContain('01/TĐ');
+    expect(repPartial.items[0].vehicleMatched).toBe(true);
+  });
 });

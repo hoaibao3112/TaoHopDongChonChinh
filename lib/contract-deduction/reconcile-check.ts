@@ -2,6 +2,7 @@ import {
   normalizeContractNoKey,
   normalizeRiceCategoryKey,
   normalizeSupplierKey,
+  parseContractNoTokens,
 } from './contract-parser';
 import { normalizeVehicleKey } from './slip-fingerprint';
 import {
@@ -12,6 +13,22 @@ import {
 } from './types';
 
 export type ReconcileStatus = 'matched' | 'mismatch' | 'missing_contract' | 'need_close';
+
+export interface ContractDateBreakdown {
+  groupId: string;
+  contractNo: string;
+  signDateIso: string;
+  riceCategory: string;
+  dateKg: number;
+  dateDeposit: number;
+  dateVehicles: string;
+  totalReceivedKg: number;
+  totalContractKg: number;
+  totalDeductedDeposit: number;
+  totalDeposit: number;
+  statuses: string[];
+  isFullyClosed: boolean;
+}
 
 export interface ReconcileCheckItem {
   id: string;
@@ -27,8 +44,10 @@ export interface ReconcileCheckItem {
   riceDeposit: number;
   riceVehicles: string[];
 
-  // Dữ liệu đối chiếu từ File Hợp Đồng (CHỈ tính trên targetDateIso)
+  // Dữ liệu đối chiếu từ File Hợp Đồng (hỗ trợ cả 1 HĐ lẫn nhiều HĐ ghép như "01+02")
   matchedGroup: ContractGroup | null;
+  matchedGroups: ContractGroup[];
+  contractBreakdowns: ContractDateBreakdown[];
   matchedSignDateIso: string;
   contractDateKg: number;
   contractDateDeposit: number;
@@ -112,16 +131,117 @@ function sortLatestSignFirst(list: ContractGroup[]): ContractGroup[] {
 
 interface ContractMatchOutcome {
   matchedGroup: ContractGroup | null;
+  matchedGroups: ContractGroup[];
   contractMatched: boolean;
   contractNote: string;
 }
 
+function pickBestCandidate(
+  candidates: ContractGroup[],
+  targetCat: 'TUOI' | 'KHO'
+): ContractGroup | null {
+  if (candidates.length === 0) return null;
+  const isSameCat = (g: ContractGroup) => {
+    const cat = normalizeRiceCategoryKey(g.riceCategory);
+    return cat === targetCat || cat === 'OTHER';
+  };
+  const sameCat = sortLatestSignFirst(candidates.filter(isSameCat));
+  if (sameCat.length > 0) return sameCat[0];
+  return sortLatestSignFirst(candidates)[0];
+}
+
 /**
- * Tìm hợp đồng khớp nhất cho ngày kiểm tra:
- * 1) Ưu tiên hợp đồng khớp Số HĐ có phát sinh trừ đúng targetDateIso (kể cả vừa đóng HẾT HĐ).
- * 2) Sau đó ưu tiên hợp đồng khớp Số HĐ đang mở (MỚI / ĐANG NHẬN), cùng loại lúa.
- * 3) Nếu không khớp số HĐ cũ (đã HẾT HĐ), tìm xem khách có hợp đồng nào ĐANG TRỪ ngày targetDateIso
- *    hoặc đang mở khác không, rồi báo rõ HĐ nào, ngày ký ngày mấy, và sai ở đâu.
+ * Tìm hợp đồng cho trường hợp ghi NHIỀU số HĐ trong 1 dòng File Lúa (vd: "01+02", "01, 02").
+ * Mỗi mã HĐ sẽ ghép với HĐ tương ứng của cùng NCC (ưu tiên HĐ có trừ đúng ngày -> đang mở -> cũ).
+ */
+function findMultiContractMatch(
+  tokens: { rawToken: string; key: string }[],
+  sameSup: ContractGroup[],
+  source: RiceSourceKind,
+  targetDateIso: string
+): ContractMatchOutcome {
+  const targetCat = source === 'fresh' ? 'TUOI' : 'KHO';
+  const targetCatLabel = source === 'fresh' ? 'LÚA TƯƠI' : 'LÚA KHÔ';
+  const dateDmy = isoToDmy(targetDateIso);
+
+  const resolved: ContractGroup[] = [];
+  const seenGroupIds = new Set<string>();
+  const issues: string[] = [];
+
+  for (const tok of tokens) {
+    const sameHd = sameSup.filter((g) => g.contractNoNorm === tok.key);
+    if (sameHd.length === 0) {
+      issues.push(`Không tìm thấy HĐ "${tok.rawToken}" của khách này trong File HĐ`);
+      continue;
+    }
+    const chosen =
+      pickBestCandidate(sameHd.filter((g) => hasDeductionOnDate(g, targetDateIso)), targetCat) ??
+      pickBestCandidate(sameHd.filter((g) => !g.isFullyClosed), targetCat) ??
+      pickBestCandidate(sameHd, targetCat);
+
+    if (!chosen) continue;
+    if (!seenGroupIds.has(chosen.groupId)) {
+      seenGroupIds.add(chosen.groupId);
+      resolved.push(chosen);
+    }
+
+    const signDmy = isoToDmy(chosen.signDateIso);
+    const chosenCat = normalizeRiceCategoryKey(chosen.riceCategory);
+    if (chosenCat !== 'OTHER' && chosenCat !== targetCat) {
+      issues.push(
+        `HĐ "${chosen.contractNo}" (ký ${signDmy}) là ${chosen.riceCategory}, khác với ${targetCatLabel} ở File Lúa`
+      );
+    }
+    // Chỉ coi là trỏ nhầm HĐ cũ nếu CHÍNH HĐ đó đã HẾT HĐ trước đó (không có trừ ngày hôm nay)
+    if (!hasDeductionOnDate(chosen, targetDateIso) && chosen.isFullyClosed) {
+      issues.push(
+        `HĐ "${chosen.contractNo}" (ký ${signDmy}) đã HẾT HĐ từ trước`
+      );
+    }
+  }
+
+  if (resolved.length === 0) {
+    return {
+      matchedGroup: null,
+      matchedGroups: [],
+      contractMatched: false,
+      contractNote: issues.join(' · ') || 'Không tìm thấy các HĐ tương ứng trong File Hợp Đồng.',
+    };
+  }
+
+  // Đặt HĐ có trừ ngày targetDateIso lên đầu làm matchedGroup chính
+  resolved.sort((a, b) => {
+    const da = hasDeductionOnDate(a, targetDateIso) ? 1 : 0;
+    const db = hasDeductionOnDate(b, targetDateIso) ? 1 : 0;
+    if (da !== db) return db - da;
+    return (b.signDateIso || '').localeCompare(a.signDateIso || '');
+  });
+
+  const hdLabels = resolved
+    .map((g) => `${g.contractNo} (ký ${isoToDmy(g.signDateIso)})`)
+    .join(' + ');
+
+  if (issues.length > 0) {
+    return {
+      matchedGroup: resolved[0],
+      matchedGroups: resolved,
+      contractMatched: false,
+      contractNote: `${issues.join(' · ')} (File HĐ đối chiếu: ${hdLabels})`,
+    };
+  }
+
+  return {
+    matchedGroup: resolved[0],
+    matchedGroups: resolved,
+    contractMatched: true,
+    contractNote: `Đúng HĐ ghép: ${hdLabels}.`,
+  };
+}
+
+/**
+ * Tìm hợp đồng khớp nhất cho ngày kiểm tra (hỗ trợ cả 1 HĐ lẫn nhiều HĐ ghép như "01+02"):
+ * - Luôn coi File Hợp Đồng là chuẩn.
+ * - Nếu 1 HĐ sai số/loại/HẾT HĐ → báo rõ File Lúa điền nhầm số HĐ và chỉ rõ HĐ + ngày ký đúng.
  */
 function findBestContractMatch(
   supplierRaw: string,
@@ -131,59 +251,67 @@ function findBestContractMatch(
   targetDateIso: string
 ): ContractMatchOutcome {
   const supKey = normalizeSupplierKey(supplierRaw);
-  const hdKey = normalizeContractNoKey(contractNoRaw);
   if (!supKey) {
     return {
       matchedGroup: null,
+      matchedGroups: [],
       contractMatched: false,
       contractNote: 'Thiếu tên nhà cung cấp trong File Lúa.',
     };
   }
 
-  const targetCat = source === 'fresh' ? 'TUOI' : 'KHO';
-  const targetCatLabel = source === 'fresh' ? 'LÚA TƯƠI' : 'LÚA KHÔ';
-  const dateDmy = isoToDmy(targetDateIso);
-
   const sameSup = groups.filter((g) => g.supplierNorm === supKey);
   if (sameSup.length === 0) {
     return {
       matchedGroup: null,
+      matchedGroups: [],
       contractMatched: false,
       contractNote: `Không tìm thấy nhà cung cấp "${supplierRaw}" trong File Hợp Đồng.`,
     };
   }
 
-  const isSameCat = (g: ContractGroup) => {
-    const cat = normalizeRiceCategoryKey(g.riceCategory);
-    return cat === targetCat || cat === 'OTHER';
-  };
+  const tokens = parseContractNoTokens(contractNoRaw);
+  if (tokens.length > 1) {
+    return findMultiContractMatch(tokens, sameSup, source, targetDateIso);
+  }
+
+  const hdKey = tokens[0]?.key ?? normalizeContractNoKey(contractNoRaw);
+  const targetCat = source === 'fresh' ? 'TUOI' : 'KHO';
+  const targetCatLabel = source === 'fresh' ? 'LÚA TƯƠI' : 'LÚA KHÔ';
+  const dateDmy = isoToDmy(targetDateIso);
 
   const sameHd = hdKey ? sameSup.filter((g) => g.contractNoNorm === hdKey) : sameSup;
 
-  const pickBest = (candidates: ContractGroup[]): ContractGroup | null => {
-    if (candidates.length === 0) return null;
-    const sameCat = sortLatestSignFirst(candidates.filter(isSameCat));
-    if (sameCat.length > 0) return sameCat[0];
-    return sortLatestSignFirst(candidates)[0];
-  };
-
-  // Ưu tiên 1: Khớp đúng Số HĐ và có trừ đúng targetDateIso
-  const exactDateMatch = pickBest(sameHd.filter((g) => hasDeductionOnDate(g, targetDateIso)));
-  // Ưu tiên 2: Khớp đúng Số HĐ và đang mở (MỚI / ĐANG NHẬN)
-  const exactOpenMatch = pickBest(sameHd.filter((g) => !g.isFullyClosed));
-  // Ưu tiên 3: Khác Số HĐ nhưng khách có trừ đúng vào targetDateIso trên File HĐ
-  const otherDateMatch = pickBest(sameSup.filter((g) => hasDeductionOnDate(g, targetDateIso)));
-  // Ưu tiên 4: Khác Số HĐ nhưng khách đang có HĐ mở (cùng loại lúa ưu tiên)
-  const otherOpenMatch = pickBest(sameSup.filter((g) => !g.isFullyClosed));
-  // Ưu tiên 5: HĐ cũ khớp số HĐ đã HẾT HĐ từ trước
-  const closedExact = pickBest(sameHd);
+  const exactDateMatch = pickBestCandidate(
+    sameHd.filter((g) => hasDeductionOnDate(g, targetDateIso)),
+    targetCat
+  );
+  const exactOpenMatch = pickBestCandidate(
+    sameHd.filter((g) => !g.isFullyClosed),
+    targetCat
+  );
+  const otherDateMatch = pickBestCandidate(
+    sameSup.filter((g) => hasDeductionOnDate(g, targetDateIso)),
+    targetCat
+  );
+  const otherOpenMatch = pickBestCandidate(
+    sameSup.filter((g) => !g.isFullyClosed),
+    targetCat
+  );
+  const closedExact = pickBestCandidate(sameHd, targetCat);
 
   const chosen =
-    exactDateMatch ?? exactOpenMatch ?? otherDateMatch ?? otherOpenMatch ?? closedExact ?? sortLatestSignFirst(sameSup)[0];
+    exactDateMatch ??
+    exactOpenMatch ??
+    otherDateMatch ??
+    otherOpenMatch ??
+    closedExact ??
+    sortLatestSignFirst(sameSup)[0];
 
   if (!chosen) {
     return {
       matchedGroup: null,
+      matchedGroups: [],
       contractMatched: false,
       contractNote: 'Không tìm thấy hợp đồng phù hợp.',
     };
@@ -226,6 +354,7 @@ function findBestContractMatch(
   if (issues.length > 0) {
     return {
       matchedGroup: chosen,
+      matchedGroups: [chosen],
       contractMatched: false,
       contractNote: issues.join(' · '),
     };
@@ -233,6 +362,7 @@ function findBestContractMatch(
 
   return {
     matchedGroup: chosen,
+    matchedGroups: [chosen],
     contractMatched: true,
     contractNote: `Đúng HĐ ${chosen.contractNo} (ngày ký ${signDmy}).`,
   };
@@ -240,10 +370,19 @@ function findBestContractMatch(
 
 function extractVehicleTokens(text: string): string[] {
   if (!text) return [];
-  return text
+  const raw = text
     .split(/[\n,;+]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of raw) {
+    const k = normalizeVehicleKey(t);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
 }
 
 function isSingleVehicleMatch(riceVehicle: string, contractToken: string): boolean {
@@ -301,12 +440,17 @@ export function shouldRecommendCloseContract(group: ContractGroup): {
   return { needed: false, reason: '' };
 }
 
+function groupSlipsKey(slip: RiceSlipCandidate): string {
+  const tokens = parseContractNoTokens(slip.soHd);
+  const hdKey =
+    tokens.length > 0 ? tokens.map((t) => t.key).join('+') : normalizeContractNoKey(slip.soHd);
+  return [slip.source, normalizeSupplierKey(slip.nhaCungCap), hdKey].join('|');
+}
+
 /**
  * Đối chiếu CHỈ TRÊN ĐÚNG NGÀY ĐƯỢC CHỌN (targetDateIso, mặc định hôm qua) giữa File Lúa và File Hợp Đồng:
- * - Đã cập nhật đúng ngày trừ cọc (targetDateIso) chưa
- * - Đúng Hợp Đồng (số HĐ, ngày ký, loại lúa) chưa — nếu sai báo rõ HĐ ngày ký ngày mấy và sai ở đâu
- * - Khớp Lượng (kg), Phương tiện (đủ số lượng & đúng biển/tên ghe), và Tiền cọc của đúng ngày đó
- * - Nhắc đổi trạng thái HẾT HĐ nếu đã trừ xong cọc/lượng
+ * - Hỗ trợ cả 1 HĐ ("01") lẫn nhiều HĐ ghép chung chuyến ("01+02").
+ * - Kiểm tra đã cập nhật đúng ngày trừ cọc (targetDateIso) chưa, đúng HĐ (ngày ký) chưa, khớp Lượng/PT/Cọc chưa.
  */
 export function buildReconcileReport(
   riceExtraction: RiceExtractionResult,
@@ -317,11 +461,7 @@ export function buildReconcileReport(
   const groupedSlips = new Map<string, RiceSlipCandidate[]>();
 
   for (const slip of riceExtraction.contractSlips) {
-    const key = [
-      slip.source,
-      normalizeSupplierKey(slip.nhaCungCap),
-      normalizeContractNoKey(slip.soHd),
-    ].join('|');
+    const key = groupSlipsKey(slip);
     const arr = groupedSlips.get(key) || [];
     arr.push(slip);
     groupedSlips.set(key, arr);
@@ -346,8 +486,9 @@ export function buildReconcileReport(
       targetDateIso
     );
     const matchedGroup = matchOutcome.matchedGroup;
+    const matchedGroups = matchOutcome.matchedGroups;
 
-    if (!matchedGroup) {
+    if (!matchedGroup || matchedGroups.length === 0) {
       items.push({
         id: `chk-${key}`,
         source: first.source,
@@ -360,6 +501,8 @@ export function buildReconcileReport(
         riceDeposit,
         riceVehicles,
         matchedGroup: null,
+        matchedGroups: [],
+        contractBreakdowns: [],
         matchedSignDateIso: '',
         contractDateKg: 0,
         contractDateDeposit: 0,
@@ -392,31 +535,73 @@ export function buildReconcileReport(
       continue;
     }
 
-    matchedGroupIds.add(matchedGroup.groupId);
+    matchedGroups.forEach((g) => matchedGroupIds.add(g.groupId));
+
+    const contractBreakdowns: ContractDateBreakdown[] = matchedGroups.map((g) => {
+      const dRows = g.rows.filter((r) => r.existingDeductDateIso === targetDateIso);
+      const dVehicles = extractVehicleTokens(
+        dRows.map((r) => r.existingVehicles).filter(Boolean).join(', ')
+      ).join(', ');
+      return {
+        groupId: g.groupId,
+        contractNo: g.contractNo,
+        signDateIso: g.signDateIso,
+        riceCategory: g.riceCategory,
+        dateKg: dRows.reduce((s, r) => s + r.existingReceivedKg, 0),
+        dateDeposit: dRows.reduce((s, r) => s + r.existingDeductedDeposit, 0),
+        dateVehicles: dVehicles,
+        totalReceivedKg: g.existingReceivedKg,
+        totalContractKg: g.totalContractKg,
+        totalDeductedDeposit: g.existingDeductedDeposit,
+        totalDeposit: g.totalDeposit,
+        statuses: Array.from(new Set(g.rows.map((r) => (r.status || '').trim()).filter(Boolean))),
+        isFullyClosed: g.isFullyClosed,
+      };
+    });
+
+    const sameDateRows = matchedGroups.flatMap((g) =>
+      g.rows.filter((r) => r.existingDeductDateIso === targetDateIso)
+    );
+    const contractDateKg = contractBreakdowns.reduce((s, b) => s + b.dateKg, 0);
+    const contractDateDeposit = contractBreakdowns.reduce((s, b) => s + b.dateDeposit, 0);
+    const contractVehicleTokens = extractVehicleTokens(
+      sameDateRows.map((r) => r.existingVehicles).filter(Boolean).join(', ')
+    );
+    const contractDateVehicles = contractVehicleTokens.join(', ');
+
+    const isMulti = matchedGroups.length > 1;
     const signDmy = isoToDmy(matchedGroup.signDateIso);
-    const hdLabel = `HĐ ${matchedGroup.contractNo} (ký ${signDmy})`;
+    const hdLabel = isMulti
+      ? matchedGroups.map((g) => `${g.contractNo} (ký ${isoToDmy(g.signDateIso)})`).join(' + ')
+      : `HĐ ${matchedGroup.contractNo} (ký ${signDmy})`;
 
-    const sameDateRows = matchedGroup.rows.filter(
-      (r) => r.existingDeductDateIso === targetDateIso
-    );
-    const contractDateKg = sameDateRows.reduce((s, r) => s + r.existingReceivedKg, 0);
-    const contractDateDeposit = sameDateRows.reduce(
-      (s, r) => s + r.existingDeductedDeposit,
-      0
-    );
-    const contractDateVehicles = sameDateRows
-      .map((r) => r.existingVehicles)
-      .filter(Boolean)
-      .join(', ');
+    const deductedGroups = contractBreakdowns.filter((b) => b.dateKg > 0 || b.dateDeposit > 0);
+    const untouchedGroups = contractBreakdowns.filter((b) => b.dateKg === 0 && b.dateDeposit === 0);
 
-    // 1. Kiểm tra Lượng (kg) CHỈ trên ngày targetDateIso — không fallback cộng dồn ngày khác
+    // 1. Kiểm tra Lượng (kg) CHỈ trên ngày targetDateIso
     let kgMatched = false;
     let kgNote = '';
     if (sameDateRows.length > 0) {
       const diffKg = contractDateKg - riceKg;
       if (Math.abs(diffKg) === 0) {
         kgMatched = true;
-        kgNote = `Khớp đúng ${riceKg.toLocaleString('vi-VN')} kg ngày ${dateDmy}.`;
+        if (isMulti) {
+          const detail = contractBreakdowns
+            .filter((b) => b.dateKg > 0)
+            .map((b) => `${b.contractNo}: ${b.dateKg.toLocaleString('vi-VN')} kg`)
+            .join(' + ');
+          kgNote = `Khớp tổng ${riceKg.toLocaleString('vi-VN')} kg ngày ${dateDmy} (${detail}).`;
+        } else {
+          kgNote = `Khớp đúng ${riceKg.toLocaleString('vi-VN')} kg ngày ${dateDmy}.`;
+        }
+      } else if (isMulti && diffKg < 0 && untouchedGroups.length > 0) {
+        const deductedTxt = deductedGroups
+          .map((b) => `${b.contractNo} (ký ${isoToDmy(b.signDateIso)}): ${b.dateKg.toLocaleString('vi-VN')} kg`)
+          .join(', ');
+        const untouchedTxt = untouchedGroups
+          .map((b) => `${b.contractNo} (ký ${isoToDmy(b.signDateIso)})`)
+          .join(', ');
+        kgNote = `Còn thiếu ${Math.abs(diffKg).toLocaleString('vi-VN')} kg ngày ${dateDmy}: File Lúa ${riceKg.toLocaleString('vi-VN')} kg, mới trừ vào ${deductedTxt} → phần còn lại chưa trừ vào HĐ ${untouchedTxt}.`;
       } else {
         kgNote = `Sai lượng ngày ${dateDmy} ở ${hdLabel}: lệch ${Math.abs(diffKg).toLocaleString('vi-VN')} kg (File Lúa: ${riceKg.toLocaleString('vi-VN')} kg, File HĐ ngày này: ${contractDateKg.toLocaleString('vi-VN')} kg).`;
       }
@@ -424,8 +609,7 @@ export function buildReconcileReport(
       kgNote = `Chưa trừ ngày ${dateDmy} trên ${hdLabel} (File Lúa: ${riceKg.toLocaleString('vi-VN')} kg, File HĐ ngày này: 0 kg).`;
     }
 
-    // 2. Kiểm tra Phương tiện CHỈ trên ngày targetDateIso (2 chiều: thiếu hoặc thừa)
-    const contractVehicleTokens = extractVehicleTokens(contractDateVehicles);
+    // 2. Kiểm tra Phương tiện CHỈ trên ngày targetDateIso
     const missingVehicles = riceVehicles.filter(
       (v) => !contractVehicleTokens.some((ct) => isSingleVehicleMatch(v, ct))
     );
@@ -462,7 +646,7 @@ export function buildReconcileReport(
       vehicleNote = `Sai PT ngày ${dateDmy} ở ${hdLabel}: ${vehicleParts.join(' · ')} (File Lúa: ${riceVehicles.length} PT, File HĐ: ${contractVehicleTokens.length} PT)`;
     }
 
-    // 3. Kiểm tra Tiền cọc CHỈ trên ngày targetDateIso — không fallback lũy kế ngày khác
+    // 3. Kiểm tra Tiền cọc CHỈ trên ngày targetDateIso
     let depositMatched = true;
     let depositNote = `Không phát sinh trừ cọc ngày ${dateDmy}.`;
     if (sameDateRows.length === 0) {
@@ -474,7 +658,24 @@ export function buildReconcileReport(
       const diffDep = contractDateDeposit - riceDeposit;
       if (Math.abs(diffDep) < 1000) {
         depositMatched = true;
-        depositNote = `Khớp trừ cọc ${riceDeposit.toLocaleString('vi-VN')} đ ngày ${dateDmy}.`;
+        if (isMulti) {
+          const detail = contractBreakdowns
+            .filter((b) => b.dateDeposit > 0)
+            .map((b) => `${b.contractNo}: ${b.dateDeposit.toLocaleString('vi-VN')} đ`)
+            .join(' + ');
+          depositNote = `Khớp tổng trừ cọc ${riceDeposit.toLocaleString('vi-VN')} đ ngày ${dateDmy} (${detail}).`;
+        } else {
+          depositNote = `Khớp trừ cọc ${riceDeposit.toLocaleString('vi-VN')} đ ngày ${dateDmy}.`;
+        }
+      } else if (isMulti && diffDep < 0 && untouchedGroups.length > 0) {
+        const deductedTxt = deductedGroups
+          .map((b) => `${b.contractNo}: ${b.dateDeposit.toLocaleString('vi-VN')} đ`)
+          .join(', ');
+        const untouchedTxt = untouchedGroups
+          .map((b) => `${b.contractNo} (ký ${isoToDmy(b.signDateIso)})`)
+          .join(', ');
+        depositMatched = false;
+        depositNote = `Còn thiếu cọc ${Math.abs(diffDep).toLocaleString('vi-VN')} đ ngày ${dateDmy}: File Lúa ${riceDeposit.toLocaleString('vi-VN')} đ, mới trừ ${deductedTxt} → phần còn lại chưa trừ vào HĐ ${untouchedTxt}.`;
       } else {
         depositMatched = false;
         depositNote = `Sai tiền cọc ngày ${dateDmy} ở ${hdLabel}: File Lúa trừ ${riceDeposit.toLocaleString('vi-VN')} đ, File HĐ ngày này trừ ${contractDateDeposit.toLocaleString('vi-VN')} đ.`;
@@ -484,10 +685,17 @@ export function buildReconcileReport(
       depositNote = `Sai tiền cọc ngày ${dateDmy} ở ${hdLabel}: File Lúa trừ 0 đ, nhưng File HĐ ngày này lại trừ ${contractDateDeposit.toLocaleString('vi-VN')} đ.`;
     }
 
-    // 4. Kiểm tra Trạng thái HĐ (ĐANG NHẬN -> HẾT HĐ)
-    const closeCheck = shouldRecommendCloseContract(matchedGroup);
+    // 4. Kiểm tra Trạng thái HĐ (ĐANG NHẬN -> HẾT HĐ) trên tất cả HĐ đã ghép
+    const closeChecks = matchedGroups
+      .map((g) => ({ group: g, chk: shouldRecommendCloseContract(g) }))
+      .filter((x) => x.chk.needed);
+    const needsCloseStatus = closeChecks.length > 0;
     const contractStatuses = Array.from(
-      new Set(matchedGroup.rows.map((r) => (r.status || '').trim()).filter(Boolean))
+      new Set(
+        matchedGroups.flatMap((g) =>
+          g.rows.map((r) => (r.status || '').trim()).filter(Boolean)
+        )
+      )
     );
 
     const slipRowsHint = `cột A ${first.source === 'fresh' ? 'File Lúa Tươi' : 'File Lúa Khô'} dòng ${slips.map((s) => s.rowNumber).join(', ')}`;
@@ -499,9 +707,17 @@ export function buildReconcileReport(
       !matchOutcome.contractMatched || !kgMatched || !vehicleMatched || !depositMatched;
     const overallStatus: ReconcileStatus = hasMismatch
       ? 'mismatch'
-      : closeCheck.needed
+      : needsCloseStatus
         ? 'need_close'
         : 'matched';
+
+    const statusNote = needsCloseStatus
+      ? closeChecks
+          .map((c) => `${c.group.contractNo}: ${c.chk.reason}`)
+          .join(' | ')
+      : matchedGroups.every((g) => g.isFullyClosed)
+        ? 'HẾT HĐ'
+        : contractStatuses.join(', ') || 'ĐANG NHẬN';
 
     items.push({
       id: `chk-${key}`,
@@ -515,14 +731,19 @@ export function buildReconcileReport(
       riceDeposit,
       riceVehicles,
       matchedGroup,
+      matchedGroups,
+      contractBreakdowns,
       matchedSignDateIso: matchedGroup.signDateIso,
       contractDateKg,
       contractDateDeposit,
       contractDateVehicles,
-      contractTotalReceivedKg: matchedGroup.existingReceivedKg,
-      contractTotalKg: matchedGroup.totalContractKg,
-      contractTotalDeductedDeposit: matchedGroup.existingDeductedDeposit,
-      contractTotalDeposit: matchedGroup.totalDeposit,
+      contractTotalReceivedKg: contractBreakdowns.reduce((s, b) => s + b.totalReceivedKg, 0),
+      contractTotalKg: contractBreakdowns.reduce((s, b) => s + b.totalContractKg, 0),
+      contractTotalDeductedDeposit: contractBreakdowns.reduce(
+        (s, b) => s + b.totalDeductedDeposit,
+        0
+      ),
+      contractTotalDeposit: contractBreakdowns.reduce((s, b) => s + b.totalDeposit, 0),
       contractStatuses,
       contractMatched: matchOutcome.contractMatched,
       contractNote: contractNoteFinal,
@@ -534,12 +755,8 @@ export function buildReconcileReport(
       vehicleNote,
       depositMatched,
       depositNote,
-      needsCloseStatus: closeCheck.needed,
-      statusNote: closeCheck.needed
-        ? closeCheck.reason
-        : matchedGroup.isFullyClosed
-          ? 'HẾT HĐ'
-          : contractStatuses.join(', ') || 'ĐANG NHẬN',
+      needsCloseStatus,
+      statusNote,
       overallStatus,
     });
   }

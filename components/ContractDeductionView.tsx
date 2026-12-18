@@ -180,9 +180,14 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
         ]
           .filter(Boolean)
           .join(' | ');
-        const matchedLabel = i.matchedGroup
-          ? `HĐ ${i.matchedGroup.contractNo}, ký ${formatIsoToDmy(i.matchedSignDateIso)}`
-          : `HĐ ${i.contractNo}`;
+        const matchedLabel =
+          i.matchedGroups.length > 1
+            ? i.matchedGroups
+                .map((g) => `HĐ ${g.contractNo}, ký ${formatIsoToDmy(g.signDateIso)}`)
+                .join(' + ')
+            : i.matchedGroup
+              ? `HĐ ${i.matchedGroup.contractNo}, ký ${formatIsoToDmy(i.matchedSignDateIso)}`
+              : `HĐ ${i.contractNo}`;
         lines.push(`${idx + 1}. ${i.supplier} (${matchedLabel}): ${problems}`);
       });
     }
@@ -573,7 +578,20 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                             {item.source === 'fresh' ? 'Lúa tươi' : 'Lúa khô'}{' '}
                             {item.riceVariety ? `(${item.riceVariety})` : ''}
                           </div>
-                          {item.matchedGroup && (
+                          {item.matchedGroups.length > 1 ? (
+                            <div
+                              className={`space-y-0.5 text-[11px] font-bold ${
+                                item.contractMatched ? 'text-emerald-800' : 'text-rose-700'
+                              }`}
+                            >
+                              {item.matchedGroups.map((g) => (
+                                <div key={g.groupId}>
+                                  Đối chiếu HĐ: <strong>{g.contractNo}</strong> · Ngày ký:{' '}
+                                  <strong>{g.signDateIso ? formatIsoToDmy(g.signDateIso) : 'Chưa rõ'}</strong>
+                                </div>
+                              ))}
+                            </div>
+                          ) : item.matchedGroup ? (
                             <div
                               className={`text-[11px] font-bold ${
                                 item.contractMatched ? 'text-emerald-800' : 'text-rose-700'
@@ -586,7 +604,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                                   : 'Chưa rõ'}
                               </strong>
                             </div>
-                          )}
+                          ) : null}
                         </td>
 
                         <td className="px-3 py-2.5 align-top space-y-0.5">
@@ -628,6 +646,25 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
                               <div className="text-[11px] text-slate-600">
                                 PT ngày {formatIsoToDmy(targetDateIso).slice(0, 5)} trên HĐ: {item.contractDateVehicles || '—'}
                               </div>
+                              {item.contractBreakdowns.length > 1 && (
+                                <div className="mt-1 space-y-0.5 border-t border-slate-200 pt-1 text-[10.5px] text-slate-600">
+                                  {item.contractBreakdowns.map((b) => (
+                                    <div key={b.groupId}>
+                                      • <strong>{b.contractNo}</strong>:{' '}
+                                      {b.dateKg > 0 || b.dateDeposit > 0 ? (
+                                        <span className="text-emerald-800 font-semibold">
+                                          trừ {formatNumberVi(b.dateKg)} kg · {formatNumberVi(b.dateDeposit)} đ
+                                        </span>
+                                      ) : (
+                                        <span className="text-rose-700 font-semibold">ngày này chưa trừ (0 kg)</span>
+                                      )}{' '}
+                                      <span className="text-slate-400">
+                                        ({formatNumberVi(b.totalReceivedKg)}/{formatNumberVi(b.totalContractKg)} kg)
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </>
                           ) : (
                             <span className="font-bold text-rose-700">

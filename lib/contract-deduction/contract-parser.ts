@@ -32,6 +32,25 @@ export function normalizeContractNoKey(raw: string): string {
   return clean.replace(/^0+/, '');
 }
 
+/** Tách chuỗi nhiều số HĐ như "01+02", "01, 02", "01 & 02" thành từng số HĐ chuẩn hóa. */
+export function parseContractNoTokens(raw: string): { rawToken: string; key: string }[] {
+  const parts = normalizeText(raw)
+    .toUpperCase()
+    .split(/[+,&;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const seen = new Set<string>();
+  const out: { rawToken: string; key: string }[] = [];
+  for (const part of parts) {
+    const key = normalizeContractNoKey(part);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ rawToken: part, key });
+  }
+  return out;
+}
+
 export function normalizeRiceCategoryKey(raw: string): 'TUOI' | 'KHO' | 'OTHER' {
   const ascii = removeVietnameseTones(raw || '').toUpperCase();
   if (ascii.includes('TUOI')) return 'TUOI';
