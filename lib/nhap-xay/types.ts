@@ -97,6 +97,8 @@ export interface PendingRiceLotRow {
   isVehicle: boolean;
   riceVariety: string;
   maLo: string;
+  maLau?: string;
+  maLauMonthKey?: string;
   weightKg: number;
   dryWeightHintKg: number | null;
   diemSay: string;

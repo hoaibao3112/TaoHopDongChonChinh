@@ -142,6 +142,16 @@ export function buildRecordFromRiceLots(
 
   const ngayXay = lots.find((l) => l.suggestedXayDateIso)?.suggestedXayDateIso || '';
 
+  const sharedMaLau = Array.from(
+    new Set(lots.map((l) => (l.maLau || '').trim()).filter(Boolean))
+  );
+  const maLau =
+    sharedMaLau.length === 1
+      ? sharedMaLau[0]
+      : canDauVaoKg > 0
+        ? String(canDauVaoKg)
+        : '';
+
   return {
     id: `nx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     targetSheet,
@@ -173,7 +183,7 @@ export function buildRecordFromRiceLots(
     doAm: '',
     ngayXay,
     bonLua: '',
-    maLau: canDauVaoKg > 0 ? String(canDauVaoKg) : '',
+    maLau,
     donGiaTangBo: null,
     ghiChu: '',
     sourceStatus: 'from_rice',

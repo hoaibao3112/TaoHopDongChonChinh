@@ -403,12 +403,24 @@ export default function NhapXayLuaView() {
       if (r.xayStatus === 'done_in_xay') return false;
       if (riceVehicleOnly && !r.isVehicle) return false;
       if (q) {
-        const hay = `${r.maLo} ${r.vehicle} ${r.supplier} ${r.riceVariety} ${r.diemSay}`.toLowerCase();
+        const hay = `${r.maLo} ${r.maLau || ''} ${r.vehicle} ${r.supplier} ${r.riceVariety} ${r.diemSay}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [importSummary, queueSearch, riceVehicleOnly]);
+
+  const maLauSiblingsMap = useMemo(() => {
+    const map = new Map<string, PendingRiceLotRow[]>();
+    for (const r of filteredRiceLots) {
+      if (!r.maLau || !r.maLauMonthKey) continue;
+      const key = `${r.sourceKind}|${r.maLau}|${r.maLauMonthKey}`;
+      const list = map.get(key) || [];
+      list.push(r);
+      map.set(key, list);
+    }
+    return map;
+  }, [filteredRiceLots]);
 
   const selectedLotsList = useMemo(
     () => filteredRiceLots.filter((r) => selectedRiceUids[r.uid]),
@@ -656,19 +668,41 @@ export default function NhapXayLuaView() {
                             <div className="text-[11px] text-slate-500">{lot.riceVariety}</div>
                           </td>
                           <td className="px-2.5 py-1.5 font-mono text-indigo-700 font-bold">
-                            {lot.maLo}
+                            <div>{lot.maLo}</div>
+                            {lot.maLau && (
+                              <div className="mt-0.5 text-[10px] font-sans text-emerald-700">
+                                Mã Lau: {lot.maLau}
+                                {lot.maLauMonthKey ? ` (${lot.maLauMonthKey.slice(5)}/${lot.maLauMonthKey.slice(0, 4)})` : ''}
+                              </div>
+                            )}
                           </td>
                           <td className="px-2.5 py-1.5 text-right font-black">
                             {fmtNum(lot.weightKg)}
                           </td>
                           <td className="px-2.5 py-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleAddSelectedRiceLots([lot])}
-                              className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                            >
-                              ➕ Nhập
-                            </button>
+                            <div className="flex flex-wrap items-center justify-center gap-1">
+                              {lot.maLau && lot.maLauMonthKey && (() => {
+                                const sibs = maLauSiblingsMap.get(`${lot.sourceKind}|${lot.maLau}|${lot.maLauMonthKey}`) || [];
+                                if (sibs.length < 2) return null;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddSelectedRiceLots(sibs)}
+                                    className="rounded-lg bg-indigo-50 border border-indigo-200 px-2 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                                    title={`Gom cả ${sibs.length} lô cùng Mã Lau ${lot.maLau} thành 1 phiếu`}
+                                  >
+                                    🔗 Gom {sibs.length} lô
+                                  </button>
+                                );
+                              })()}
+                              <button
+                                type="button"
+                                onClick={() => handleAddSelectedRiceLots([lot])}
+                                className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                              >
+                                ➕ Nhập
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}

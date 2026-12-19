@@ -1,5 +1,13 @@
 import * as XLSX from 'xlsx';
-import { normalizeHeader, parseExcelDateInfo } from '../rice-stats/excel-utils';
+import {
+  normalizeAsciiHeader,
+  normalizeHeader,
+  parseExcelDateInfo,
+} from '../rice-stats/excel-utils';
+import {
+  normalizeMaLau,
+  resolveRiceMonthKey,
+} from '../rice-recovery/vn-text';
 
 export type MillingSource = 'LUC_1' | 'LUC_2' | 'LUC_NSX';
 export type RiceBookSource = 'KHO' | 'TUOI';
@@ -16,6 +24,7 @@ export interface MillingLotEntry {
   vehicle: string;
   variety: string;
   dryingPoint: string;
+  maLau?: string;
 }
 
 export interface RiceLotRecord {
@@ -23,6 +32,8 @@ export interface RiceLotRecord {
   sheetName: string;
   rowNumber: number;
   lotCode: string;
+  ngayCanIso?: string;
+  maLau?: string;
   supplier: string;
   vehicle: string;
   variety: string;
@@ -41,10 +52,18 @@ export type MillingCheckStatus =
   | 'wrong_column'
   | 'not_found_in_rice';
 
+export interface MillingMaLauGroupInfo {
+  maLau: string;
+  monthLabel: string;
+  totalLots: number;
+  siblingLotCodes: string[];
+}
+
 export interface MillingCheckItem {
   id: string;
   milling: MillingLotEntry;
   riceMatch: RiceLotRecord | null;
+  maLauGroup?: MillingMaLauGroupInfo;
   status: MillingCheckStatus;
   expectedColumnLabel: string;
   actualDateInExpectedColDmy: string;
@@ -76,6 +95,15 @@ export interface MillingAuditReport {
 function isoToDmy(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+function monthToMmyyyy(ym: string): string {
+  const m = ym.match(/^(\d{4})-(\d{2})$/);
+  return m ? `${m[2]}/${m[1]}` : ym;
+}
+
+function getRiceGroupMonth(rec: RiceLotRecord): string {
+  return resolveRiceMonthKey(rec.ngayCanIso, rec.lotCode);
 }
 
 function normalizeLotCode(raw: string): string {
@@ -156,6 +184,7 @@ export function parseMillingWorkbook(
     if (headerIdx === -1) continue;
 
     const headers = (rows[headerIdx] || []).map(normalizeHeader);
+    const asciiHeaders = (rows[headerIdx] || []).map(normalizeAsciiHeader);
     const cDate = findColIdx(headers, ['NGÀY XAY', 'NGÀY THÁNG']);
     const cCode = findColIdx(headers, ['MÃ XAY']);
     const cVehicle = findColIdx(headers, ['TÊN PHƯƠNG TIỆN', 'PHƯƠNG TIỆN']);
@@ -164,6 +193,7 @@ export function parseMillingWorkbook(
     const cBroker = findColIdx(headers, ['MÃ HIỆU']);
     const cVariety = findColIdx(headers, ['LOẠI LÚA']);
     const cLot = findColIdx(headers, ['MÃ LÔ']);
+    const cMaLau = findColIdx(asciiHeaders, ['ma lau']);
 
     if (cDate === -1 || cLot === -1) continue;
 
@@ -186,6 +216,7 @@ export function parseMillingWorkbook(
       const vehicle = cVehicle >= 0 ? String(r[cVehicle] ?? '').trim() : '';
       const variety = cVariety >= 0 ? String(r[cVariety] ?? '').trim() : '';
       const dryingPoint = cDrying >= 0 ? String(r[cDrying] ?? '').trim() : '';
+      const maLau = cMaLau >= 0 ? normalizeMaLau(r[cMaLau]) : '';
 
       for (const lotCode of lotCodes) {
         entries.push({
@@ -200,6 +231,7 @@ export function parseMillingWorkbook(
           vehicle: vehicle.toUpperCase(),
           variety: variety.toUpperCase(),
           dryingPoint: dryingPoint.toUpperCase(),
+          maLau,
         });
       }
     }
@@ -234,7 +266,10 @@ export function parseRiceLotsFromWorkbook(
   if (headerIdx === -1) return [];
 
   const headers = (rows[headerIdx] || []).map(normalizeHeader);
+  const asciiHeaders = (rows[headerIdx] || []).map(normalizeAsciiHeader);
   const cLot = findColIdx(headers, ['MÃ LÔ']);
+  const cNgayCan = findColIdx(asciiHeaders, ['ngay can', 'ngay nhap']);
+  const cMaLau = findColIdx(asciiHeaders, ['ma lau']);
   const cSupplier = findColIdx(headers, ['NHÀ CUNG CẤP', 'KHÁCH HÀNG']);
   const cVehicle = findColIdx(headers, ['PHƯƠNG TIỆN']);
   const cVariety = findColIdx(headers, ['LOẠI LÚA']);
@@ -253,6 +288,8 @@ export function parseRiceLotsFromWorkbook(
     const lotCodes = splitLotCodes(r[cLot]);
     if (lotCodes.length === 0) continue;
 
+    const ngayCanIso = cNgayCan >= 0 ? parseDateIso(r[cNgayCan]) : '';
+    const maLau = cMaLau >= 0 ? normalizeMaLau(r[cMaLau]) : '';
     const supplier =
       cSupplier >= 0 ? String(r[cSupplier] ?? '').trim().toUpperCase() : '';
     const vehicle =
@@ -275,6 +312,8 @@ export function parseRiceLotsFromWorkbook(
         sheetName,
         rowNumber: i + 1,
         lotCode,
+        ngayCanIso,
+        maLau,
         supplier,
         vehicle,
         variety,
@@ -295,9 +334,113 @@ export function getSourceLabel(source: MillingSource): string {
   return 'NSX TM';
 }
 
+interface SingleRiceEvaluation {
+  rice: RiceLotRecord;
+  expectedColumnLabel: string;
+  actualDateIso: string;
+  wrongColInfo: string;
+  status: Exclude<MillingCheckStatus, 'not_found_in_rice'>;
+  locLabel: string;
+  singleMessage: string;
+}
+
+function evaluateSingleRiceRecord(
+  rice: RiceLotRecord,
+  m: MillingLotEntry
+): SingleRiceEvaluation {
+  let expectedColumnLabel = '';
+  let actualDateIso = '';
+  let wrongColInfo = '';
+
+  if (rice.source === 'KHO') {
+    expectedColumnLabel = 'Ngày xay (Lúa Khô)';
+    actualDateIso = rice.millingDateIsoKho;
+  } else {
+    if (m.source === 'LUC_1') {
+      expectedColumnLabel = 'NGÀY XAY MÁY 1 (Lúa Tươi)';
+      actualDateIso = rice.millingDateIsoM1;
+      if (!actualDateIso) {
+        if (rice.millingDateIsoM2 === m.millingDateIso) {
+          wrongColInfo = 'NGÀY XAY MÁY 2';
+        } else if (rice.millingDateIsoNsx === m.millingDateIso) {
+          wrongColInfo = 'NGÀY XAY Ở NSX';
+        }
+      }
+    } else if (m.source === 'LUC_2') {
+      expectedColumnLabel = 'NGÀY XAY MÁY 2 (Lúa Tươi)';
+      actualDateIso = rice.millingDateIsoM2;
+      if (!actualDateIso) {
+        if (rice.millingDateIsoM1 === m.millingDateIso) {
+          wrongColInfo = 'NGÀY XAY MÁY 1';
+        } else if (rice.millingDateIsoNsx === m.millingDateIso) {
+          wrongColInfo = 'NGÀY XAY Ở NSX';
+        }
+      }
+    } else {
+      expectedColumnLabel = 'NGÀY XAY Ở NSX (Lúa Tươi)';
+      actualDateIso = rice.millingDateIsoNsx;
+      if (!actualDateIso) {
+        if (rice.millingDateIsoM1 === m.millingDateIso) {
+          wrongColInfo = 'NGÀY XAY MÁY 1';
+        } else if (rice.millingDateIsoM2 === m.millingDateIso) {
+          wrongColInfo = 'NGÀY XAY MÁY 2';
+        }
+      }
+    }
+  }
+
+  let status: Exclude<MillingCheckStatus, 'not_found_in_rice'>;
+  let singleMessage: string;
+  const locLabel = `File ${rice.source === 'KHO' ? 'Lúa Khô' : 'Lúa Tươi'} dòng ${rice.rowNumber}`;
+
+  if (actualDateIso === m.millingDateIso) {
+    status = 'matched';
+    singleMessage = `Đã cập nhật đúng ngày ${m.millingDateDmy} tại ${locLabel}.`;
+  } else if (wrongColInfo) {
+    status = 'wrong_column';
+    singleMessage = `${locLabel}: điền nhầm sang cột "${wrongColInfo}" thay vì "${expectedColumnLabel}".`;
+  } else if (!actualDateIso) {
+    status = 'missing_date';
+    singleMessage = `${locLabel}: chưa điền "${expectedColumnLabel}" (cần điền ${m.millingDateDmy}).`;
+  } else {
+    status = 'wrong_date';
+    singleMessage = `${locLabel}: đang ghi ${isoToDmy(actualDateIso)}, lệch với file Xay (${m.millingDateDmy}).`;
+  }
+
+  return {
+    rice,
+    expectedColumnLabel,
+    actualDateIso,
+    wrongColInfo,
+    status,
+    locLabel,
+    singleMessage,
+  };
+}
+
+function buildRiceMaLauGroupMap(
+  riceRecords: RiceLotRecord[]
+): Map<string, RiceLotRecord[]> {
+  const byGroup = new Map<string, RiceLotRecord[]>();
+  const seenKey = new Set<string>();
+  for (const rec of riceRecords) {
+    const maLau = normalizeMaLau(rec.maLau);
+    const month = getRiceGroupMonth(rec);
+    if (!maLau || !month) continue;
+    const key = `${rec.source}|${maLau}|${month}`;
+    const dedup = `${key}|${rec.rowNumber}|${rec.lotCode}`;
+    if (seenKey.has(dedup)) continue;
+    seenKey.add(dedup);
+    const arr = byGroup.get(key) || [];
+    arr.push(rec);
+    byGroup.set(key, arr);
+  }
+  return byGroup;
+}
+
 /**
  * Đối chiếu các lô đã nhập trong 2 file Xay (Lứt 1-2 & NSX TM) với cột Ngày xay
- * trong File Lúa Khô & File Lúa Tươi.
+ * trong File Lúa Khô & File Lúa Tươi (hỗ trợ gom cùng Mã Lau trong cùng tháng).
  */
 export function auditMillingDates(params: {
   millingEntries: MillingLotEntry[];
@@ -320,13 +463,23 @@ export function auditMillingDates(params: {
       ? millingEntries
       : millingEntries.filter((e) => e.millingDateIso === selectedDateIso);
 
-  // Gom RiceLotRecord theo lotCode
+  // Gom RiceLotRecord theo lotCode và theo (source, maLau, YYYY-MM)
   const riceByLot = new Map<string, RiceLotRecord[]>();
   for (const rec of riceRecords) {
     const arr = riceByLot.get(rec.lotCode) || [];
     arr.push(rec);
     riceByLot.set(rec.lotCode, arr);
   }
+  const riceByMaLauGroup = buildRiceMaLauGroupMap(riceRecords);
+
+  // Track các Mã Lô đã có dòng riêng trong File Xay cùng (source, millingDateIso)
+  const explicitMillingLotKeys = new Set<string>();
+  for (const entry of millingEntries) {
+    explicitMillingLotKeys.add(
+      `${entry.source}|${entry.millingDateIso}|${entry.lotCode}`
+    );
+  }
+  const checkedUnlistedGroupKeys = new Set<string>();
 
   const items: MillingCheckItem[] = [];
 
@@ -346,97 +499,155 @@ export function auditMillingDates(params: {
     }
 
     // Ưu tiên bản ghi khớp ngày hoặc đúng nguồn nếu có nhiều dòng
-    let bestItem: MillingCheckItem | null = null;
-
+    let bestEval: SingleRiceEvaluation | null = null;
     for (const rice of candidates) {
-      let expectedColumnLabel = '';
-      let actualDateIso = '';
-      let wrongColInfo = '';
-
-      if (rice.source === 'KHO') {
-        expectedColumnLabel = 'Ngày xay (Lúa Khô)';
-        actualDateIso = rice.millingDateIsoKho;
-      } else {
-        if (m.source === 'LUC_1') {
-          expectedColumnLabel = 'NGÀY XAY MÁY 1 (Lúa Tươi)';
-          actualDateIso = rice.millingDateIsoM1;
-          if (!actualDateIso) {
-            if (rice.millingDateIsoM2 === m.millingDateIso) {
-              wrongColInfo = 'NGÀY XAY MÁY 2';
-            } else if (rice.millingDateIsoNsx === m.millingDateIso) {
-              wrongColInfo = 'NGÀY XAY Ở NSX';
-            }
-          }
-        } else if (m.source === 'LUC_2') {
-          expectedColumnLabel = 'NGÀY XAY MÁY 2 (Lúa Tươi)';
-          actualDateIso = rice.millingDateIsoM2;
-          if (!actualDateIso) {
-            if (rice.millingDateIsoM1 === m.millingDateIso) {
-              wrongColInfo = 'NGÀY XAY MÁY 1';
-            } else if (rice.millingDateIsoNsx === m.millingDateIso) {
-              wrongColInfo = 'NGÀY XAY Ở NSX';
-            }
-          }
-        } else {
-          expectedColumnLabel = 'NGÀY XAY Ở NSX (Lúa Tươi)';
-          actualDateIso = rice.millingDateIsoNsx;
-          if (!actualDateIso) {
-            if (rice.millingDateIsoM1 === m.millingDateIso) {
-              wrongColInfo = 'NGÀY XAY MÁY 1';
-            } else if (rice.millingDateIsoM2 === m.millingDateIso) {
-              wrongColInfo = 'NGÀY XAY MÁY 2';
-            }
-          }
-        }
-      }
-
-      let status: MillingCheckStatus;
-      let message: string;
-      const locLabel = `File ${rice.source === 'KHO' ? 'Lúa Khô' : 'Lúa Tươi'} dòng ${rice.rowNumber}`;
-
-      if (actualDateIso === m.millingDateIso) {
-        status = 'matched';
-        message = `Đã cập nhật đúng ngày ${m.millingDateDmy} tại ${locLabel}.`;
-      } else if (wrongColInfo) {
-        status = 'wrong_column';
-        message = `${locLabel}: điền nhầm sang cột "${wrongColInfo}" thay vì "${expectedColumnLabel}".`;
-      } else if (!actualDateIso) {
-        status = 'missing_date';
-        message = `${locLabel}: chưa điền "${expectedColumnLabel}" (cần điền ${m.millingDateDmy}).`;
-      } else {
-        status = 'wrong_date';
-        message = `${locLabel}: đang ghi ${isoToDmy(actualDateIso)}, lệch với file Xay (${m.millingDateDmy}).`;
-      }
-
-      const candidateItem: MillingCheckItem = {
-        id: `${m.source}-${m.rowNumber}-${m.lotCode}-${rice.source}-${rice.rowNumber}`,
-        milling: m,
-        riceMatch: rice,
-        status,
-        expectedColumnLabel,
-        actualDateInExpectedColDmy: actualDateIso ? isoToDmy(actualDateIso) : '(Trống)',
-        message,
-      };
-
-      if (status === 'matched') {
-        bestItem = candidateItem;
+      const ev = evaluateSingleRiceRecord(rice, m);
+      if (ev.status === 'matched') {
+        bestEval = ev;
         break;
       }
-      if (!bestItem) bestItem = candidateItem;
+      if (!bestEval) bestEval = ev;
+    }
+    if (!bestEval) continue;
+
+    const anchor = bestEval.rice;
+    const anchorMaLau = normalizeMaLau(anchor.maLau);
+    const anchorMonth = getRiceGroupMonth(anchor);
+    const groupKey =
+      anchorMaLau && anchorMonth
+        ? `${anchor.source}|${anchorMaLau}|${anchorMonth}`
+        : '';
+    const groupMembers = groupKey
+      ? riceByMaLauGroup.get(groupKey) || [anchor]
+      : [anchor];
+
+    let maLauGroupInfo: MillingMaLauGroupInfo | undefined;
+    if (groupKey && groupMembers.length > 1) {
+      maLauGroupInfo = {
+        maLau: anchorMaLau,
+        monthLabel: monthToMmyyyy(anchorMonth),
+        totalLots: groupMembers.length,
+        siblingLotCodes: groupMembers.map((r) => r.lotCode),
+      };
     }
 
-    if (bestItem) items.push(bestItem);
+    // Các lô cùng Mã Lau (cùng tháng) chưa có dòng riêng trong File Xay sẽ được kiểm tra kèm ở lô đại diện đầu tiên
+    const batchAssignKey = groupKey ? `${m.source}|${m.millingDateIso}|${groupKey}` : '';
+    const unlistedSiblings: RiceLotRecord[] = [];
+    if (batchAssignKey && !checkedUnlistedGroupKeys.has(batchAssignKey)) {
+      checkedUnlistedGroupKeys.add(batchAssignKey);
+      for (const sib of groupMembers) {
+        if (
+          sib.source === anchor.source &&
+          sib.rowNumber === anchor.rowNumber &&
+          sib.lotCode === anchor.lotCode
+        ) {
+          continue;
+        }
+        const isExplicitInMilling = explicitMillingLotKeys.has(
+          `${m.source}|${m.millingDateIso}|${sib.lotCode}`
+        );
+        if (!isExplicitInMilling) {
+          unlistedSiblings.push(sib);
+        }
+      }
+    }
+
+    const evalTargets: SingleRiceEvaluation[] = [
+      bestEval,
+      ...unlistedSiblings.map((sib) => evaluateSingleRiceRecord(sib, m)),
+    ];
+
+    const failingTargets = evalTargets.filter((ev) => ev.status !== 'matched');
+
+    let finalStatus = bestEval.status;
+    let finalMessage = bestEval.singleMessage;
+    let finalActualDmy = bestEval.actualDateIso
+      ? isoToDmy(bestEval.actualDateIso)
+      : '(Trống)';
+
+    if (evalTargets.length > 1) {
+      const matchedCount = evalTargets.length - failingTargets.length;
+      if (failingTargets.length === 0) {
+        finalStatus = 'matched';
+        const rowList = evalTargets
+          .map((ev) => `dòng ${ev.rice.rowNumber} (${ev.rice.lotCode})`)
+          .join(', ');
+        finalMessage = `Đã cập nhật đủ ${evalTargets.length}/${groupMembers.length} lô cùng Mã Lau ${anchorMaLau} (tháng ${monthToMmyyyy(anchorMonth)}) ngày ${m.millingDateDmy}: ${rowList}.`;
+      } else {
+        finalStatus =
+          bestEval.status !== 'matched'
+            ? bestEval.status
+            : failingTargets[0].status;
+        const failDetails = failingTargets
+          .map((ev) => {
+            if (ev.status === 'missing_date') {
+              return `dòng ${ev.rice.rowNumber} (${ev.rice.lotCode}: chưa điền)`;
+            }
+            if (ev.status === 'wrong_column') {
+              return `dòng ${ev.rice.rowNumber} (${ev.rice.lotCode}: nhầm cột ${ev.wrongColInfo})`;
+            }
+            return `dòng ${ev.rice.rowNumber} (${ev.rice.lotCode}: ghi ${isoToDmy(ev.actualDateIso)})`;
+          })
+          .join('; ');
+        finalMessage = `Mã Lau ${anchorMaLau} (tháng ${monthToMmyyyy(anchorMonth)}) mới khớp ${matchedCount}/${evalTargets.length} lô ngày ${m.millingDateDmy}. Cần kiểm tra: ${failDetails}.`;
+        finalActualDmy = `${matchedCount}/${evalTargets.length} lô (${finalActualDmy})`;
+      }
+    } else if (maLauGroupInfo) {
+      if (finalStatus === 'matched') {
+        finalMessage = `${bestEval.singleMessage} (Cùng Mã Lau ${anchorMaLau} · tháng ${maLauGroupInfo.monthLabel} · ${maLauGroupInfo.totalLots} lô).`;
+      } else {
+        finalMessage = `${bestEval.singleMessage} [Mã Lau ${anchorMaLau} · tháng ${maLauGroupInfo.monthLabel}]`;
+      }
+    }
+
+    items.push({
+      id: `${m.source}-${m.rowNumber}-${m.lotCode}-${anchor.source}-${anchor.rowNumber}`,
+      milling: m,
+      riceMatch: anchor,
+      maLauGroup: maLauGroupInfo,
+      status: finalStatus,
+      expectedColumnLabel: bestEval.expectedColumnLabel,
+      actualDateInExpectedColDmy: finalActualDmy,
+      message: finalMessage,
+    });
   }
 
   // Kiểm tra ngược: lô trong File Lúa có ghi ngày xay thuộc ngày đang lọc nhưng chưa thấy trong File Xay
   const millingKeySet = new Set<string>();
   const millingDatesByLot = new Map<string, string[]>();
+  const pushMillingDateNote = (lotCode: string, note: string) => {
+    const list = millingDatesByLot.get(lotCode) || [];
+    if (!list.includes(note)) list.push(note);
+    millingDatesByLot.set(lotCode, list);
+  };
+
   for (const m of millingEntries) {
     millingKeySet.add(`${m.lotCode}|${m.millingDateIso}|${m.source}`);
     millingKeySet.add(`${m.lotCode}|${m.millingDateIso}|ANY`);
-    const list = millingDatesByLot.get(m.lotCode) || [];
-    list.push(`${getSourceLabel(m.source)} ngày ${m.millingDateDmy}`);
-    millingDatesByLot.set(m.lotCode, list);
+    pushMillingDateNote(
+      m.lotCode,
+      `${getSourceLabel(m.source)} ngày ${m.millingDateDmy}`
+    );
+
+    // Mở rộng nhận diện các lô cùng Mã Lau trong CÙNG THÁNG (cả lúa xe và lúa ghe)
+    const anchors = riceByLot.get(m.lotCode) || [];
+    for (const anchor of anchors) {
+      const maLau = normalizeMaLau(anchor.maLau);
+      const month = getRiceGroupMonth(anchor);
+      if (!maLau || !month) continue;
+      const siblings = riceByMaLauGroup.get(`${anchor.source}|${maLau}|${month}`) || [];
+      for (const sib of siblings) {
+        millingKeySet.add(`${sib.lotCode}|${m.millingDateIso}|${m.source}`);
+        millingKeySet.add(`${sib.lotCode}|${m.millingDateIso}|ANY`);
+        if (sib.lotCode !== m.lotCode) {
+          pushMillingDateNote(
+            sib.lotCode,
+            `${getSourceLabel(m.source)} ngày ${m.millingDateDmy} (cùng Mã Lau ${maLau} tháng ${monthToMmyyyy(month)})`
+          );
+        }
+      }
+    }
   }
 
   const reverseAlerts: ReverseMillingAlert[] = [];

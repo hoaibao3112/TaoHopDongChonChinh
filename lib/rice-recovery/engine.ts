@@ -2,6 +2,8 @@ import {
   findColumn,
   findHeaderRowIndex,
   normalizeHeader,
+  normalizeMaLau,
+  resolveRiceMonthKey,
   toDateKey,
   toNumberOrNull,
   toTrimmedString,
@@ -18,6 +20,10 @@ import {
 type AOA = unknown[][];
 
 interface LotInfo {
+  book: 'KHO' | 'TUOI';
+  lotCode: string;
+  maLau: string;
+  monthKey: string;
   ksc: string;
   nhaCungCap: string;
   diaDiemCan: string;
@@ -82,16 +88,21 @@ function findXayDateColumns(header: unknown[]): number[] {
   return out;
 }
 
+interface LotLookupBundle {
+  map: Map<string, LotInfo>;
+  byMaLauGroup: Map<string, LotInfo[]>;
+}
+
 /**
  * Dựng bảng tra cứu Mã Lô -> { KSC, Nhà cung cấp, Địa điểm cân, các ngày xay }
- * từ file Lúa Khô (ưu tiên) và file Lúa Tươi. Một lô có thể xuất hiện nhiều dòng:
- * gộp tất cả ngày xay của lô, còn thông tin KSC/NCC/địa điểm lấy dòng đầu tiên.
- * Nhà cung cấp: file khô dùng cột "NHÀ CUNG CẤP"; file tươi dùng cột "KHÁCH HÀNG".
+ * từ file Lúa Khô (ưu tiên) và file Lúa Tươi, kèm nhóm (sổ, Mã Lau, YYYY-MM)
+ * để khi File Xay gom nhiều xe/ghe lên 1 dòng vẫn tra đủ thông tin các lô cùng Mã Lau trong tháng.
  */
-function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, LotInfo> {
+function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): LotLookupBundle {
   const map = new Map<string, LotInfo>();
+  const byMaLauGroup = new Map<string, LotInfo[]>();
 
-  function ingest(rows: AOA | null) {
+  function ingest(rows: AOA | null, book: 'KHO' | 'TUOI') {
     if (!rows || !rows.length) return;
     const header = rows[0];
     const colLot = findColumn(header, ['MA', 'LO']);
@@ -99,6 +110,8 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, 
     let colKsc = findColumn(header, ['NHAN', 'VIEN', 'THU', 'MUA']);
     if (colKsc === -1) colKsc = findColumn(header, ['NHAN', 'VIEN']);
     const colDiaDiem = findColumn(header, ['DIA', 'DIEM', 'CAN']);
+    const colNgayCan = findColumn(header, ['NGAY', 'CAN']);
+    const colMaLau = findColumn(header, ['MA', 'LAU']);
     const colNcc = findColumn(header, ['NHA', 'CUNG', 'CAP']);
     const colKhachHang = colNcc === -1 ? findColumn(header, ['KHACH', 'HANG']) : -1;
     const xayCols = findXayDateColumns(header);
@@ -113,25 +126,54 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): Map<string, 
         .map((i) => toDateKey(row[i]))
         .filter((d): d is string => d !== null);
 
+      const ngayCanIso = colNgayCan !== -1 ? toDateKey(row[colNgayCan]) : null;
+      const maLau = colMaLau !== -1 ? normalizeMaLau(row[colMaLau]) : '';
+      const monthKey = resolveRiceMonthKey(ngayCanIso, lot);
+
       const existing = map.get(lot);
       if (existing) {
         xayHere.forEach((d) => existing.xayDates.add(d));
+        if (!existing.maLau && maLau) existing.maLau = maLau;
+        if (!existing.monthKey && monthKey) existing.monthKey = monthKey;
         continue;
       }
       const ncc = colNcc !== -1 ? row[colNcc] : colKhachHang !== -1 ? row[colKhachHang] : '';
-      map.set(lot, {
+      const info: LotInfo = {
+        book,
+        lotCode: lot,
+        maLau,
+        monthKey,
         ksc: colKsc !== -1 ? toTrimmedString(row[colKsc]) : '',
         nhaCungCap: toTrimmedString(ncc),
         diaDiemCan: colDiaDiem !== -1 ? toTrimmedString(row[colDiaDiem]) : '',
         xayDates: new Set(xayHere),
-      });
+      };
+      map.set(lot, info);
+      if (maLau && monthKey) {
+        const gKey = `${book}|${maLau}|${monthKey}`;
+        const list = byMaLauGroup.get(gKey) ?? [];
+        list.push(info);
+        byMaLauGroup.set(gKey, list);
+      }
     }
   }
 
   // Lúa Khô được ưu tiên: ingest trước để thông tin KSC/NCC/địa điểm lấy từ đây.
-  ingest(khoRows);
-  ingest(tuoiRows);
-  return map;
+  ingest(khoRows, 'KHO');
+  ingest(tuoiRows, 'TUOI');
+  return { map, byMaLauGroup };
+}
+
+function expandWithSameMonthMaLau(
+  lotLookup: LotLookupBundle,
+  lotCode: string
+): LotInfo[] {
+  const direct = lotLookup.map.get(lotCode);
+  if (!direct) return [];
+  if (!direct.maLau || !direct.monthKey) return [direct];
+  const group = lotLookup.byMaLauGroup.get(`${direct.book}|${direct.maLau}|${direct.monthKey}`) ?? [];
+  if (group.length <= 1) return [direct];
+  return [direct, ...group.filter((g) => g.lotCode !== direct.lotCode)];
 }
 
 /** Trích các dòng dữ liệu hợp lệ (có Mã Lô) từ 1 sheet xay (LỨC 1 / LỨC 2 / LỨC NSX). */
@@ -209,6 +251,76 @@ export interface RecoveryRangeResult {
   missingFiles: string[];
 }
 
+function resolveXayRowInfos(
+  lotLookup: LotLookupBundle,
+  e: XaySheetRawRow,
+  matchesDate: ((d: string) => boolean) | null,
+  notFoundLots: Set<string>
+): {
+  matchedInfos: LotInfo[];
+  kscJoined: string;
+  diaDiemJoined: string;
+  nhaCungCapJoined: string;
+} | null {
+  const lots = splitLots(e.maLo);
+  if (lots.length === 0) return null;
+
+  const matchedLots = matchesDate
+    ? lots.filter((l) => {
+        for (const info of expandWithSameMonthMaLau(lotLookup, l)) {
+          for (const d of info.xayDates) {
+            if (matchesDate(d)) return true;
+          }
+        }
+        return false;
+      })
+    : lots;
+
+  if (matchesDate && matchedLots.length === 0) return null;
+
+  const orderedLots = [
+    ...matchedLots,
+    ...lots.filter((l) => !matchedLots.includes(l)),
+  ];
+  const matchedInfoMap = new Map<string, LotInfo>();
+  for (const l of orderedLots) {
+    for (const info of expandWithSameMonthMaLau(lotLookup, l)) {
+      if (!matchedInfoMap.has(info.lotCode)) {
+        matchedInfoMap.set(info.lotCode, info);
+      }
+    }
+  }
+  const matchedInfos = Array.from(matchedInfoMap.values());
+
+  const uniqueJoin = (values: string[]) =>
+    Array.from(new Set(values.map((v) => v.trim()).filter(Boolean))).join('\n');
+
+  const kscJoined = uniqueJoin(matchedInfos.map((info) => info.ksc));
+  const diaDiemJoined = uniqueJoin(matchedInfos.map((info) => info.diaDiemCan));
+
+  const lookupSuppliers = matchedInfos
+    .map((info) => info.nhaCungCap.trim())
+    .filter(Boolean);
+  const xaySuppliers = e.nhaCungCap
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const nhaCungCapJoined =
+    lookupSuppliers.length >= lots.length
+      ? uniqueJoin(lookupSuppliers)
+      : lookupSuppliers.length > 0
+        ? uniqueJoin(
+            xaySuppliers.length > lookupSuppliers.length
+              ? [...lookupSuppliers, ...xaySuppliers.slice(lookupSuppliers.length)]
+              : lookupSuppliers
+          )
+        : uniqueJoin(xaySuppliers);
+
+  lots.filter((l) => !lotLookup.map.has(l)).forEach((l) => notFoundLots.add(l));
+
+  return { matchedInfos, kscJoined, diaDiemJoined, nhaCungCapJoined };
+}
+
 /**
  * Trích xuất & ghép tất cả dòng thu hồi theo khoảng ngày xay [dateFrom, dateTo].
  * Nếu cả dateFrom và dateTo đều trống: lấy toàn bộ các dòng có Mã Lô hợp lệ trong 2 file Xay.
@@ -230,7 +342,7 @@ export function extractRecoveryRowsInRange(input: RecoveryRangeInput): RecoveryR
   const lotLookup = buildLotLookup(khoRows, tuoiRows);
 
   const availableDatesSet = new Set<string>();
-  for (const info of lotLookup.values()) {
+  for (const info of lotLookup.map.values()) {
     for (const d of info.xayDates) availableDatesSet.add(d);
   }
 
@@ -260,58 +372,16 @@ export function extractRecoveryRowsInRange(input: RecoveryRangeInput): RecoveryR
     const extracted = extractXaySheetRows(plan.sheets[actualName] ?? []);
 
     for (const e of extracted) {
-      const lots = splitLots(e.maLo);
-      if (lots.length === 0) continue;
-
-      const matchedLots = hasDateFilter
-        ? lots.filter((l) => {
-          const dates = lotLookup.get(l)?.xayDates;
-          if (!dates) return false;
-          for (const d of dates) {
-            if (inRange(d)) return true;
-          }
-          return false;
-        })
-        : lots;
-
-      if (hasDateFilter && matchedLots.length === 0) continue;
-
-      const orderedLots = [
-        ...matchedLots,
-        ...lots.filter((l) => !matchedLots.includes(l)),
-      ];
-      const matchedInfos = orderedLots
-        .map((l) => lotLookup.get(l))
-        .filter((info): info is LotInfo => Boolean(info));
-
-      const uniqueJoin = (values: string[]) =>
-        Array.from(new Set(values.map((v) => v.trim()).filter(Boolean))).join('\n');
-
-      const kscJoined = uniqueJoin(matchedInfos.map((info) => info.ksc));
-      const diaDiemJoined = uniqueJoin(matchedInfos.map((info) => info.diaDiemCan));
-
-      const lookupSuppliers = matchedInfos
-        .map((info) => info.nhaCungCap.trim())
-        .filter(Boolean);
-      const xaySuppliers = e.nhaCungCap
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const nhaCungCapJoined =
-        lookupSuppliers.length >= lots.length
-          ? uniqueJoin(lookupSuppliers)
-          : lookupSuppliers.length > 0
-            ? uniqueJoin(
-              xaySuppliers.length > lookupSuppliers.length
-                ? [...lookupSuppliers, ...xaySuppliers.slice(lookupSuppliers.length)]
-                : lookupSuppliers
-            )
-            : uniqueJoin(xaySuppliers);
-
-      lots.filter((l) => !lotLookup.has(l)).forEach((l) => notFoundLots.add(l));
+      const resolved = resolveXayRowInfos(
+        lotLookup,
+        e,
+        hasDateFilter ? inRange : null,
+        notFoundLots
+      );
+      if (!resolved) continue;
 
       let pickedXayDate: string | null = null;
-      for (const info of matchedInfos) {
+      for (const info of resolved.matchedInfos) {
         const sortedDates = Array.from(info.xayDates).sort();
         const found = hasDateFilter ? sortedDates.find(inRange) : sortedDates[0];
         if (found) {
@@ -321,19 +391,19 @@ export function extractRecoveryRowsInRange(input: RecoveryRangeInput): RecoveryR
       }
 
       rows.push({
-        ksc: kscJoined,
+        ksc: resolved.kscJoined,
         ngayThang: e.ngayThang,
         xayDate: pickedXayDate ?? e.ngayThang,
         tenPhuongTien: e.tenPhuongTien,
         diemSay: e.diemSay,
-        nhaCungCap: nhaCungCapJoined || e.nhaCungCap,
+        nhaCungCap: resolved.nhaCungCapJoined || e.nhaCungCap,
         loaiLua: e.loaiLua,
         maLo: e.maLo,
         tyLeThuHoiLuaKho: e.tyLe1,
         tlThuHoiDauVao: e.tyLe2,
         tyLeNgotSauSay: e.haoHut,
         chenhLech: e.chenhLech,
-        diaDiemCan: diaDiemJoined,
+        diaDiemCan: resolved.diaDiemJoined,
         sheetSource: plan.label,
         tongLuaKhoForWeight: e.tongLuaKho,
         canDauVaoForWeight: e.canDauVao,
@@ -394,62 +464,27 @@ export function buildRecoveryReport(input: RecoveryReportInputSheets): RecoveryR
     const extracted = extractXaySheetRows(plan.sheets[actualName] ?? []);
 
     for (const e of extracted) {
-      const lots = splitLots(e.maLo);
-      if (lots.length === 0) continue;
-
-      const matchedLots = lots.filter((l) => lotLookup.get(l)?.xayDates.has(input.targetDateKey));
-      if (matchedLots.length === 0) continue; // không có lô nào xay vào ngày cần lọc
-
-      // Gom thông tin KSC / NCC / địa điểm cân từ TẤT CẢ các lô trong dòng (vd dòng có 2 mã lô -> 2 NCC)
-      const orderedLots = [
-        ...matchedLots,
-        ...lots.filter((l) => !matchedLots.includes(l)),
-      ];
-      const matchedInfos = orderedLots
-        .map((l) => lotLookup.get(l))
-        .filter((info): info is LotInfo => Boolean(info));
-
-      const uniqueJoin = (values: string[]) =>
-        Array.from(
-          new Set(values.map((v) => v.trim()).filter(Boolean))
-        ).join('\n');
-
-      const kscJoined = uniqueJoin(matchedInfos.map((info) => info.ksc));
-      const diaDiemJoined = uniqueJoin(matchedInfos.map((info) => info.diaDiemCan));
-
-      const lookupSuppliers = matchedInfos
-        .map((info) => info.nhaCungCap.trim())
-        .filter(Boolean);
-      const xaySuppliers = e.nhaCungCap
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const nhaCungCapJoined =
-        lookupSuppliers.length >= lots.length
-          ? uniqueJoin(lookupSuppliers)
-          : lookupSuppliers.length > 0
-            ? uniqueJoin(
-              xaySuppliers.length > lookupSuppliers.length
-                ? [...lookupSuppliers, ...xaySuppliers.slice(lookupSuppliers.length)]
-                : lookupSuppliers
-            )
-            : uniqueJoin(xaySuppliers);
-
-      lots.filter((l) => !lotLookup.has(l)).forEach((l) => notFoundLots.add(l));
+      const resolved = resolveXayRowInfos(
+        lotLookup,
+        e,
+        (d) => d === input.targetDateKey,
+        notFoundLots
+      );
+      if (!resolved) continue;
 
       rows.push({
-        ksc: kscJoined,
+        ksc: resolved.kscJoined,
         ngayThang: e.ngayThang,
         tenPhuongTien: e.tenPhuongTien,
         diemSay: e.diemSay,
-        nhaCungCap: nhaCungCapJoined || e.nhaCungCap,
+        nhaCungCap: resolved.nhaCungCapJoined || e.nhaCungCap,
         loaiLua: e.loaiLua,
         maLo: e.maLo,
         tyLeThuHoiLuaKho: e.tyLe1,
         tlThuHoiDauVao: e.tyLe2,
         tyLeNgotSauSay: e.haoHut,
         chenhLech: e.chenhLech,
-        diaDiemCan: diaDiemJoined,
+        diaDiemCan: resolved.diaDiemJoined,
         sheetSource: plan.label,
         tongLuaKhoForWeight: e.tongLuaKho,
         canDauVaoForWeight: e.canDauVao,

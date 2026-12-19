@@ -4,6 +4,8 @@ import {
   findColumn,
   findHeaderRowIndex,
   normalizeHeader,
+  normalizeMaLau,
+  resolveRiceMonthKey,
   toDateKey,
   toNumberOrNull,
   toTrimmedString,
@@ -98,6 +100,12 @@ function inferSheetFromHint(
 interface ParsedRiceMaster {
   rows: PendingRiceLotRow[];
   byLot: Map<string, PendingRiceLotRow>;
+  byMaLauGroup: Map<string, PendingRiceLotRow[]>;
+}
+
+function getMaLauGroupKey(item: Pick<PendingRiceLotRow, 'sourceKind' | 'maLau' | 'maLauMonthKey'>): string {
+  if (!item.maLau || !item.maLauMonthKey) return '';
+  return `${item.sourceKind}|${item.maLau}|${item.maLauMonthKey}`;
 }
 
 function parseRiceMasterRows(
@@ -106,6 +114,7 @@ function parseRiceMasterRows(
 ): ParsedRiceMaster {
   const out: PendingRiceLotRow[] = [];
   const byLot = new Map<string, PendingRiceLotRow>();
+  const byMaLauGroup = new Map<string, PendingRiceLotRow[]>();
 
   const parseSheet = (rows: unknown[][] | null, sourceKind: 'fresh' | 'dry') => {
     if (!rows || rows.length < 2) return;
@@ -114,6 +123,7 @@ function parseRiceMasterRows(
     if (cLot === -1) return;
 
     const cDate = findColumn(hdr, ['NGAY', 'CAN']);
+    const cMaLau = findColumn(hdr, ['MA', 'LAU']);
     const cSupplier =
       sourceKind === 'fresh'
         ? findColumn(hdr, ['KHACH', 'HANG'])
@@ -147,6 +157,9 @@ function parseRiceMasterRows(
         continue;
       }
 
+      const maLau = cMaLau !== -1 ? normalizeMaLau(row[cMaLau]) : '';
+      const maLauMonthKey = resolveRiceMonthKey(ngayCanIso, maLo);
+
       const dryWeightHintKg = cDryHint !== -1 ? toNumberOrNull(row[cDryHint]) : null;
       const diemSayRaw = cDiemSay !== -1 ? toTrimmedString(row[cDiemSay]) : '';
       const diemSay = diemSayRaw || (sourceKind === 'dry' ? 'Lúa Khô' : '');
@@ -168,6 +181,8 @@ function parseRiceMasterRows(
         isVehicle: classifyVehicle(vehicle) === 'XE',
         riceVariety,
         maLo,
+        maLau: maLau || undefined,
+        maLauMonthKey: maLauMonthKey || undefined,
         weightKg,
         dryWeightHintKg,
         diemSay,
@@ -179,12 +194,18 @@ function parseRiceMasterRows(
 
       out.push(item);
       if (!byLot.has(maLo)) byLot.set(maLo, item);
+      const groupKey = getMaLauGroupKey(item);
+      if (groupKey) {
+        const list = byMaLauGroup.get(groupKey) || [];
+        list.push(item);
+        byMaLauGroup.set(groupKey, list);
+      }
     }
   };
 
   parseSheet(findMasterSheet(khoSheets, ['LUA', 'KHO']), 'dry');
   parseSheet(findMasterSheet(tuoiSheets, ['LUA', 'TUOI']), 'fresh');
-  return { rows: out, byLot };
+  return { rows: out, byLot, byMaLauGroup };
 }
 
 /**
@@ -265,16 +286,33 @@ export function buildMillingImportSummary(input: {
       const ngayXayStr = col.ngayXay !== -1 ? toDateKey(row[col.ngayXay]) || '' : '';
 
       const isComplete = tongLkVal > 0 && gaoSayVal > 0;
+      const statusToAssign: 'done' | 'incomplete' = isComplete ? 'done' : 'incomplete';
       const lotCodes = splitLots(maLoRaw);
-      lotCodes.forEach((l) => {
-        lotToStatus.set(l, isComplete ? 'done' : 'incomplete');
-      });
+
+      const markStatus = (code: string) => {
+        const prev = lotToStatus.get(code);
+        if (prev === 'done' && statusToAssign === 'incomplete') return;
+        lotToStatus.set(code, statusToAssign);
+      };
+
+      // Lan truyền trạng thái sang toàn bộ lô anh em cùng MÃ LAU trong CÙNG THÁNG
+      const linkedRiceMap = new Map<string, PendingRiceLotRow>();
+      for (const l of lotCodes) {
+        markStatus(l);
+        const anchor = rice.byLot.get(l);
+        if (!anchor) continue;
+        linkedRiceMap.set(anchor.uid, anchor);
+        const gk = getMaLauGroupKey(anchor);
+        const siblings = gk ? rice.byMaLauGroup.get(gk) || [] : [];
+        for (const sib of siblings) {
+          markStatus(sib.maLo);
+          linkedRiceMap.set(sib.uid, sib);
+        }
+      }
 
       if (isComplete) continue;
 
-      const linkedRice = lotCodes
-        .map((l) => rice.byLot.get(l))
-        .filter((x): x is PendingRiceLotRow => Boolean(x));
+      const linkedRice = Array.from(linkedRiceMap.values());
 
       const dryHints = linkedRice
         .map((x) => x.dryWeightHintKg)

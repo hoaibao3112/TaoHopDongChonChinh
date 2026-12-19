@@ -101,3 +101,39 @@ export function formatDmy(dateKey: string | null): string {
   const [y, m, d] = dateKey.split('-');
   return `${d}/${m}/${y}`;
 }
+
+/** Chuẩn hóa giá trị cột Mã Lau (bỏ khoảng trắng, 0 hoặc giá trị <= 0 coi như trống). */
+export function normalizeMaLau(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return '';
+    return Number.isInteger(raw)
+      ? String(raw)
+      : String(Math.round(raw * 1000) / 1000);
+  }
+  const s = String(raw).trim().replace(/\s+/g, '').toUpperCase();
+  if (!s || /^0+(?:[.,]0+)?$/.test(s)) return '';
+  return s;
+}
+
+/** Suy tháng YYYY-MM từ đuôi DDMMYYxx của Mã Lô khi thiếu Ngày Cân. */
+export function inferMonthKeyFromLotCode(lotCode: string): string {
+  const m = (lotCode || '').trim().match(/(\d{2})(\d{2})(\d{2})\d{2}$/);
+  if (!m) return '';
+  const dd = Number(m[1]);
+  const mm = Number(m[2]);
+  const yy = Number(m[3]);
+  if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return '';
+  return `20${String(yy).padStart(2, '0')}-${String(mm).padStart(2, '0')}`;
+}
+
+/** Xác định tháng (YYYY-MM) từ Ngày Cân, fallback sang Mã Lô nếu thiếu Ngày Cân. */
+export function resolveRiceMonthKey(
+  ngayCanIso: string | null | undefined,
+  lotCode: string
+): string {
+  if (ngayCanIso && /^\d{4}-\d{2}/.test(ngayCanIso)) {
+    return ngayCanIso.slice(0, 7);
+  }
+  return inferMonthKeyFromLotCode(lotCode);
+}

@@ -9,6 +9,7 @@ const KEEP_EXACT = new Set(['LUC 1', 'LUC 2', 'LUC NSX']);
 // và các cột "Ngày xay" (Lúa khô: "Ngày xay"; Lúa tươi: "Ngày xay máy 1", "Ngày xay máy 2", "Ngày xay ở NSX") dùng để lọc theo ngày xay.
 const MASTER_KEEP_TOKENS: string[][] = [
   ['MA', 'LO'],
+  ['MA', 'LAU'],
   ['NHAN', 'VIEN'],
   ['KHACH', 'HANG'],
   ['NHA', 'CUNG', 'CAP'],

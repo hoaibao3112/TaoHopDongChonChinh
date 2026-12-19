@@ -187,4 +187,36 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(result.rows.every((r) => r.tyLeNgotSauSay != null)).toBe(true);
     expect(result.summary.avgTyLeNgotSauSay).not.toBeNull();
   });
+
+  it('gộp đủ KCS / NCC / Địa điểm cân cho các lô cùng MÃ LAU trong tháng và không lẫn tháng khác', () => {
+    const header = blank(41);
+    header[1] = 'NGÀY \nCÂN'; header[2] = 'NHÂN VIÊN \nTHU MUA'; header[3] = 'KHÁCH HÀNG';
+    header[6] = 'MÃ LÔ'; header[35] = 'NGÀY XAY Ở NSX'; header[36] = 'MÃ LAU'; header[40] = 'ĐỊA ĐIỂM CÂN';
+    const mk = (ngayCan: string, ksc: string, ncc: string, maLo: string, maLau: number, dd: string) => {
+      const r = blank(41);
+      r[1] = ngayCan; r[2] = ksc; r[3] = ncc; r[6] = maLo; r[35] = '2026-12-18'; r[36] = maLau; r[40] = dd;
+      return r;
+    };
+    const tuoi = [
+      blank(41), blank(41), header,
+      mk('2026-11-15', 'MINH', 'KHÁC THÁNG', 'TCM15112601', 66200, 'VĨNH LỘC'),
+      mk('2026-12-08', 'KHA', 'VŨ TÂN HỒNG', 'VUTH08122601', 66200, 'TÂN HỒNG'),
+      mk('2026-12-08', 'ĐẠT', 'ÚT BẮC HÒA', 'UBH08122601', 66200, 'BẮC HÒA'),
+    ];
+    const result = buildRecoveryReport({
+      tuoiSheets: { 'LUA TUOI (2)': tuoi },
+      xayNsxSheets: { 'LỨC NSX': [...header3(), xayRow('2026-12-18', 'VUTH08122601', 'Vô bồn: 63H + 63C', 'NSX TM')] },
+      targetDateKey: '2026-12-18',
+    });
+
+    expect(result.rows).toHaveLength(1);
+    const row = result.rows[0];
+    expect(row.nhaCungCap).toContain('VŨ TÂN HỒNG');
+    expect(row.nhaCungCap).toContain('ÚT BẮC HÒA');
+    expect(row.nhaCungCap).not.toContain('KHÁC THÁNG');
+    expect(row.ksc).toContain('KHA');
+    expect(row.ksc).toContain('ĐẠT');
+    expect(row.ksc).not.toContain('MINH');
+    expect(row.diaDiemCan).toContain('BẮC HÒA');
+  });
 });

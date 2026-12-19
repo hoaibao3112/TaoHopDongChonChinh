@@ -100,6 +100,9 @@ export default function MillingDateAuditTab() {
       if (!q) return true;
       const hay = [
         item.milling.lotCode,
+        item.milling.maLau || '',
+        item.maLauGroup?.maLau || '',
+        item.maLauGroup?.siblingLotCodes.join(' ') || '',
         item.milling.supplier,
         item.milling.vehicle,
         item.milling.variety,
@@ -466,7 +469,12 @@ export default function MillingDateAuditTab() {
                         {item.milling.millingDateDmy}
                       </td>
                       <td className="px-3 py-2 font-black text-indigo-700">
-                        {item.milling.lotCode}
+                        <div>{item.milling.lotCode}</div>
+                        {item.maLauGroup && (
+                          <div className="mt-1 inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                            Mã Lau: {item.maLauGroup.maLau} ({item.maLauGroup.monthLabel} · {item.maLauGroup.totalLots} lô)
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2">
                         <div className="font-bold text-slate-800">
