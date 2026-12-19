@@ -33,6 +33,7 @@ interface LotInfo {
 
 interface XaySheetRawRow {
   ngayThang: string | null;
+  ngayXay: string | null;
   tenPhuongTien: string;
   diemSay: string;
   nhaCungCap: string;
@@ -185,6 +186,7 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
 
   const col = {
     ngayThang: findColumn(header, ['NGAY', 'THANG']),
+    ngayXay: findColumn(header, ['NGAY', 'XAY']),
     tenPhuongTien: findColumn(header, ['TEN', 'PHUONG', 'TIEN']),
     diemSay: findColumn(header, ['DIEM', 'SAY']),
     nhaCungCap: findColumn(header, ['MA', 'HIEU']),
@@ -207,6 +209,7 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
 
     out.push({
       ngayThang: col.ngayThang !== -1 ? toDateKey(row[col.ngayThang]) : null,
+      ngayXay: col.ngayXay !== -1 ? toDateKey(row[col.ngayXay]) : null,
       tenPhuongTien: col.tenPhuongTien !== -1 ? toTrimmedString(row[col.tenPhuongTien]) : '',
       diemSay: col.diemSay !== -1 ? toTrimmedString(row[col.diemSay]) : '',
       nhaCungCap: col.nhaCungCap !== -1 ? toTrimmedString(row[col.nhaCungCap]) : '',
@@ -265,18 +268,26 @@ function resolveXayRowInfos(
   const lots = splitLots(e.maLo);
   if (lots.length === 0) return null;
 
-  const matchedLots = matchesDate
-    ? lots.filter((l) => {
+  // Ưu tiên cột "Ngày Xay" ngay trên File Xay; nếu trống (hoặc file mẫu cũ) mới fallback qua cột Ngày xay bên File Lúa
+  let matchedLots: string[];
+  if (matchesDate) {
+    if (e.ngayXay) {
+      if (!matchesDate(e.ngayXay)) return null;
+      matchedLots = lots;
+    } else {
+      matchedLots = lots.filter((l) => {
         for (const info of expandWithSameMonthMaLau(lotLookup, l)) {
           for (const d of info.xayDates) {
             if (matchesDate(d)) return true;
           }
         }
         return false;
-      })
-    : lots;
-
-  if (matchesDate && matchedLots.length === 0) return null;
+      });
+      if (matchedLots.length === 0) return null;
+    }
+  } else {
+    matchedLots = lots;
+  }
 
   const orderedLots = [
     ...matchedLots,
@@ -372,6 +383,7 @@ export function extractRecoveryRowsInRange(input: RecoveryRangeInput): RecoveryR
     const extracted = extractXaySheetRows(plan.sheets[actualName] ?? []);
 
     for (const e of extracted) {
+      if (e.ngayXay) availableDatesSet.add(e.ngayXay);
       const resolved = resolveXayRowInfos(
         lotLookup,
         e,
@@ -380,20 +392,23 @@ export function extractRecoveryRowsInRange(input: RecoveryRangeInput): RecoveryR
       );
       if (!resolved) continue;
 
-      let pickedXayDate: string | null = null;
-      for (const info of resolved.matchedInfos) {
-        const sortedDates = Array.from(info.xayDates).sort();
-        const found = hasDateFilter ? sortedDates.find(inRange) : sortedDates[0];
-        if (found) {
-          pickedXayDate = found;
-          break;
+      let pickedXayDate: string | null =
+        e.ngayXay && (!hasDateFilter || inRange(e.ngayXay)) ? e.ngayXay : null;
+      if (!pickedXayDate) {
+        for (const info of resolved.matchedInfos) {
+          const sortedDates = Array.from(info.xayDates).sort();
+          const found = hasDateFilter ? sortedDates.find(inRange) : sortedDates[0];
+          if (found) {
+            pickedXayDate = found;
+            break;
+          }
         }
       }
 
       rows.push({
         ksc: resolved.kscJoined,
         ngayThang: e.ngayThang,
-        xayDate: pickedXayDate ?? e.ngayThang,
+        xayDate: pickedXayDate ?? e.ngayXay ?? e.ngayThang,
         tenPhuongTien: e.tenPhuongTien,
         diemSay: e.diemSay,
         nhaCungCap: resolved.nhaCungCapJoined || e.nhaCungCap,

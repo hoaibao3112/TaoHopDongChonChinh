@@ -332,9 +332,8 @@ export default function RiceRecoveryReportView() {
               Báo Cáo Thu Hồi Lúa Tươi/Khô Theo Ngày
             </h1>
             <p className="mt-2 max-w-4xl text-sm leading-relaxed text-emerald-50">
-              Tải lên các file Excel, chọn ngày xay cần lọc (mặc định là ngày hôm qua). Hệ thống dựa vào cột
-              &quot;Ngày xay&quot; của file Lúa Khô / Lúa Tươi để chọn các lô đã xay, rồi ghép số liệu thu hồi từ file
-              Xay theo đúng mẫu bảng kê đang dùng thủ công.
+              Tải lên các file Excel, chọn ngày xay cần lọc (mặc định là ngày hôm qua). Hệ thống ưu tiên cột
+              &quot;Ngày Xay&quot; bên file Xay (và đối chiếu bổ sung từ cột &quot;Ngày xay&quot; file Lúa Khô / Lúa Tươi), rồi ghép số liệu thu hồi theo đúng mẫu bảng kê.
             </p>
           </div>
         </div>
@@ -499,7 +498,7 @@ export default function RiceRecoveryReportView() {
           )}
 
           <p className="basis-full text-xs text-slate-400">
-            Mặc định là ngày hôm qua. Lọc theo cột &quot;Ngày xay&quot; của file Lúa Khô / Lúa Tươi.
+            Mặc định là ngày hôm qua. Lọc ưu tiên theo cột &quot;Ngày Xay&quot; của file Xay (fallback sang file Lúa Khô / Lúa Tươi nếu trống).
             {!readyToFilter && ' Hãy tải đủ file ở bước 1 để mở khóa nút Lọc / Tải Excel.'}
           </p>
         </div>

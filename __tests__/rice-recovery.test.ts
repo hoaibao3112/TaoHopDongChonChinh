@@ -219,4 +219,39 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(row.ksc).not.toContain('MINH');
     expect(row.diaDiemCan).toContain('BẮC HÒA');
   });
+
+  it('lọc đủ dòng đã ghi Ngày Xay bên File Xay kể cả khi File Lúa Tươi chưa cập nhật Ngày Xay (vd TVĐ16122601 ngày 18/12)', async () => {
+    const fKho = path.resolve(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
+    const fTuoi = path.resolve(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
+    const fLuc = path.resolve(process.cwd(), '1. FILE XAY_LUC 1 2_ 2026.xlsx');
+    const fNsx = path.resolve(process.cwd(), '1. XAY NONG SAN XANH_2026.xlsx');
+    if (!fs.existsSync(fKho) || !fs.existsSync(fTuoi) || !fs.existsSync(fLuc) || !fs.existsSync(fNsx)) {
+      return;
+    }
+
+    const toArrBuf = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    const [khoSheets, tuoiSheets, xayLucSheets, xayNsxSheets] = await Promise.all([
+      extractNeededSheets(toArrBuf(fs.readFileSync(fKho))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fTuoi))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fLuc))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fNsx))),
+    ]);
+
+    const result18 = buildRecoveryReport({
+      khoSheets,
+      tuoiSheets,
+      xayLucSheets,
+      xayNsxSheets,
+      targetDateKey: '2026-12-18',
+    });
+
+    // Ngày 18/12/2026 phải đủ 5 dòng (2 LỨC 1 + 1 LỨC 2 + 2 LỨC NSX gồm TCM16122603 và NGUYÊN NGUYÊN 16 / TVĐ16122601)
+    expect(result18.rows).toHaveLength(5);
+    const tvdRow = result18.rows.find((r) => r.maLo.includes('TVĐ16122601'));
+    expect(tvdRow).toBeDefined();
+    expect(tvdRow?.sheetSource).toBe('LỨC NSX');
+    expect(tvdRow?.tenPhuongTien).toContain('NGUYÊN NGUYÊN 16');
+    expect(tvdRow?.ksc).toBe('NHƠN');
+    expect(tvdRow?.nhaCungCap).toBe('THÊM VĨNH ĐẠI');
+  });
 });

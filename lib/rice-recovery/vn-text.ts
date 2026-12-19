@@ -81,6 +81,13 @@ export function toDateKey(value: unknown): string | null {
     const d = value.getDate();
     return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   }
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 35000 && value <= 60000) {
+    const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth() + 1;
+    const d = dt.getUTCDate();
+    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
   if (typeof value === 'string') {
     const dmy = value.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
     if (dmy) {
