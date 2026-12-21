@@ -28,6 +28,8 @@ export interface ScannedBangKeData {
   /** true nếu trên ảnh ghi "Tạm ứng dư" / còn lại âm (KCS/khách phải trả lại) */
   isAdvanceSurplus: boolean;
   amountInWords: string;
+  /** Nội dung dòng ĐÁNH GIÁ THU HỒI trên phiếu (vd: "15% - 13,5 - 8,4kg") */
+  recoveryEvaluation?: string;
 }
 
 export interface AuditedBangKeRow extends ScannedBangKeRow {
@@ -181,30 +183,61 @@ export function parseVietnameseWordsToVnd(raw: string): number | null {
 }
 
 /**
- * Loại bỏ dòng cộng tạm nếu OCR vô tình đọc dòng tổng trong bảng (không tên lúa, đơn giá 0, thành tiền = tổng các dòng trên).
+ * Loại bỏ các dòng cộng tạm giữa bảng (cộng riêng 1 phương tiện có nhiều mức giá)
+ * hoặc dòng tổng cộng ở cuối bảng nếu OCR đọc nhầm vào danh sách rows.
  */
-function stripTrailingSubtotalRow(
+function stripSubtotalRows(
   rows: ScannedBangKeRow[],
   printedTotalAmount: number
 ): { itemRows: ScannedBangKeRow[]; effectivePrintedTotal: number } {
-  if (rows.length >= 2) {
-    const last = rows[rows.length - 1];
-    const prevSum = rows
-      .slice(0, -1)
-      .reduce((s, r) => s + r.printedAmount, 0);
-    if (
-      last.unitPrice === 0 &&
-      !last.riceVariety.trim() &&
-      last.printedAmount > 0 &&
-      isWithinTolerance(last.printedAmount - prevSum)
-    ) {
-      return {
-        itemRows: rows.slice(0, -1),
-        effectivePrintedTotal: printedTotalAmount > 0 ? printedTotalAmount : last.printedAmount,
-      };
+  const itemRows: ScannedBangKeRow[] = [];
+  let segmentAmountSum = 0;
+  let segmentQtySum = 0;
+  let allAmountSum = 0;
+  let allQtySum = 0;
+  let detectedGrandTotal = 0;
+
+  for (const row of rows) {
+    const looksLikeSubtotal =
+      itemRows.length >= 1 &&
+      row.unitPrice === 0 &&
+      !row.riceVariety.trim() &&
+      row.printedAmount > 0;
+
+    if (looksLikeSubtotal) {
+      const matchesAll =
+        isWithinTolerance(row.printedAmount - allAmountSum) &&
+        (row.quantityKg === 0 || row.quantityKg === allQtySum);
+      const matchesSegment =
+        segmentAmountSum > 0 &&
+        isWithinTolerance(row.printedAmount - segmentAmountSum) &&
+        (row.quantityKg === 0 || row.quantityKg === segmentQtySum);
+
+      if (matchesAll) {
+        detectedGrandTotal = row.printedAmount;
+        segmentAmountSum = 0;
+        segmentQtySum = 0;
+        continue;
+      }
+
+      if (matchesSegment) {
+        segmentAmountSum = 0;
+        segmentQtySum = 0;
+        continue;
+      }
     }
+
+    itemRows.push(row);
+    segmentAmountSum += row.printedAmount;
+    segmentQtySum += row.quantityKg;
+    allAmountSum += row.printedAmount;
+    allQtySum += row.quantityKg;
   }
-  return { itemRows: rows, effectivePrintedTotal: printedTotalAmount };
+
+  return {
+    itemRows,
+    effectivePrintedTotal: printedTotalAmount > 0 ? printedTotalAmount : detectedGrandTotal,
+  };
 }
 
 /**
@@ -217,7 +250,7 @@ export function auditBangKeData(data: ScannedBangKeData): BangKeAuditResult {
   const issues: BangKeAuditIssue[] = [];
   let hasRoundingNote = false;
 
-  const { itemRows, effectivePrintedTotal } = stripTrailingSubtotalRow(
+  const { itemRows, effectivePrintedTotal } = stripSubtotalRows(
     data.rows,
     data.printedTotalAmount
   );

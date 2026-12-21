@@ -93,6 +93,7 @@ export function proxy(request: NextRequest): NextResponse {
       !pathname.startsWith('/nhap-phieu-can') &&
       !pathname.startsWith('/loc-file-lua') &&
       !pathname.startsWith('/bang-ke') &&
+      !pathname.startsWith('/doi-chieu-phieu-lua') &&
       !pathname.startsWith('/tru-hop-dong') &&
       !pathname.startsWith('/api/')
     ) {
@@ -110,6 +111,7 @@ export function proxy(request: NextRequest): NextResponse {
       !pathname.startsWith('/nhap-phieu-can') &&
       !pathname.startsWith('/loc-file-lua') &&
       !pathname.startsWith('/bang-ke') &&
+      !pathname.startsWith('/doi-chieu-phieu-lua') &&
       !pathname.startsWith('/tru-hop-dong') &&
       !pathname.startsWith('/api/')
     ) {
@@ -123,10 +125,11 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.next();
   }
 
-  // 7. Phân quyền cho Kiểm Tra Lỗi Lúa ('kiemtra') với mật khẩu KIEMTRA: Vào /kiem-tra-lua và /loc-file-lua
+  // 7. Phân quyền cho Kiểm Tra Lỗi Lúa ('kiemtra') với mật khẩu KIEMTRA: Vào /kiem-tra-lua, /doi-chieu-phieu-lua và /loc-file-lua
   if (role === 'kiemtra') {
     if (
       !pathname.startsWith('/kiem-tra-lua') &&
+      !pathname.startsWith('/doi-chieu-phieu-lua') &&
       !pathname.startsWith('/loc-file-lua') &&
       !pathname.startsWith('/api/')
     ) {

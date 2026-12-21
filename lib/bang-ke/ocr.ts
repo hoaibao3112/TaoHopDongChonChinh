@@ -32,9 +32,13 @@ const BANG_KE_RESPONSE_SCHEMA = {
     printedRemainingAmount: { type: Type.NUMBER, description: 'Số tiền tuyệt đối ở dòng CÒN LẠI trên ảnh' },
     isAdvanceSurplus: {
       type: Type.BOOLEAN,
-      description: 'true nếu dòng CÒN LẠI ghi "Tạm ứng dư", "Dư tạm ứng", hoặc có dấu âm (-)',
+      description: 'true nếu dòng CÒN LẠI ghi "Tạm ứng dư", "Dư tạm ứng", "Nợ lại cty", "Nợ cty", "Khách nợ", hoặc có dấu âm (-)',
     },
     amountInWords: { type: Type.STRING, description: 'Dòng Bằng chữ trên ảnh' },
+    recoveryEvaluation: {
+      type: Type.STRING,
+      description: 'Nội dung dòng ĐÁNH GIÁ THU HỒI (vd: "15% - 13,5 - 8,4kg", "17% TT 13,2kg 8kg")',
+    },
   },
   required: [
     'kcsName',
@@ -78,14 +82,16 @@ Hãy đọc chính xác từng con số và chữ viết trên ảnh (cả chữ
    - sellerName: Tên Bên Bán (vd: "Tâm")
    - sellerAddress: Địa chỉ Bên Bán (vd: "An Giang")
 
-2. Bảng chi tiết hàng hóa (chỉ lấy các dòng hàng hóa thực sự, bỏ qua dòng trống và dòng cộng tạm):
+2. Bảng chi tiết hàng hóa (chỉ lấy các dòng hàng hóa thực sự có đơn giá/loại lúa, bỏ qua dòng trống và MỌI dòng cộng tạm):
    - stt: Số thứ tự (1, 2, 3...)
-   - vehicle: Phương tiện (vd: "Ghe tỉa đời")
-   - riceVariety: Loại lúa (vd: "ST vuông", "OM18")
+   - vehicle: Phương tiện (vd: "Ghe tỉa đời", "Sà lan Đô 46"). Nếu 1 phương tiện có 2 dòng nối tiếp khác giá/loại lúa mà dòng dưới để trống cột Phương tiện (vd dòng 2 "Lúa ngộp"), hãy để vehicle là "" (rỗng) hoặc lặp lại đúng tên phương tiện dòng trên.
+   - riceVariety: Loại lúa (vd: "ST vuông", "OM18", "Lúa ngộp")
    - quantityKg: Số lượng kg (lưu ý dấu "." hoặc "," đều có thể là phân cách hàng nghìn, vd "47.560" hay "91,350" -> 47560 hay 91350)
    - unitPrice: Đơn giá (vd "9.000" -> 9000)
    - printedAmount: Thành tiền đúng như số ghi trên ảnh (vd "428.040.000" -> 428040000). TUYỆT ĐỐI KHÔNG tự nhân lại, phải đọc đúng con số thực tế hiển thị trên ảnh!
-   - CHÚ Ý DÒNG CỘNG TRONG BẢNG: Đôi khi KCS ghi luôn dòng cộng tổng tiền ở ngay dòng kế tiếp trong bảng (không có tên loại lúa, không có đơn giá, cột số lượng là tổng kg và cột thành tiền là tổng tiền, vd dòng 3 ghi "114,700 | | 775,290,000"). KHÔNG đưa dòng cộng tổng này vào danh sách rows mà hãy ghi giá trị tiền đó vào printedTotalAmount!
+   - CHÚ Ý DÒNG CỘNG TẠM & DÒNG TỔNG TRONG BẢNG:
+     + Đôi khi KCS chèn dòng cộng phụ ngay giữa bảng cho 1 phương tiện có nhiều loại giá (tô màu xanh/đậm, không có loại lúa, không có đơn giá, vd dòng 3 ghi "95,669 | | 687,750,000"). KHÔNG đưa dòng cộng phụ này vào danh sách rows!
+     + Đôi khi KCS ghi luôn dòng tổng cộng toàn bộ bảng ở cuối bảng (không có tên loại lúa, không có đơn giá, vd dòng 5 ghi "221,961 | | 1,603,367,000") và bỏ trống ô TỔNG CỘNG bên dưới. KHÔNG đưa dòng tổng cộng này vào danh sách rows mà hãy ghi giá trị tiền đó vào printedTotalAmount!
 
 3. Phần tổng hợp & trừ tiền:
    - printedTotalAmount: Số tiền tổng cộng ghi trên ảnh (ở dòng "TỔNG CỘNG" HOẶC dòng cộng tổng viết ngay dưới các dòng hàng trong bảng). Nếu hoàn toàn không ghi tổng cộng ở đâu -> 0.
@@ -94,8 +100,9 @@ Hãy đọc chính xác từng con số và chữ viết trên ảnh (cả chữ
    - advanceAmount: Số tiền ở dòng "TRỪ TẠM ỨNG" (vd "450.000.000" -> 450000000, trống -> 0).
    - bagDeductionAmount: Số tiền ở dòng "TRỪ BAO" nếu có (không có -> 0).
    - printedRemainingAmount: Số tiền tuyệt đối ghi ở dòng "CÒN LẠI" trên ảnh (hoặc số tiền cuối cùng thực trả KCS viết tay ở khu vực dưới nếu đặt lệch ô). Nếu ô CÒN LẠI để trống hẳn -> trả về 0 (TUYỆT ĐỐI không tự bịa số).
-   - isAdvanceSurplus: true nếu dòng "CÒN LẠI" có ghi "Tạm ứng dư", "dư", hoặc số âm; ngược lại false.
+   - isAdvanceSurplus: true nếu dòng "CÒN LẠI" có ghi "Tạm ứng dư", "Dư tạm ứng", "Nợ lại cty", "Nợ cty", "Khách nợ", "Trả lại cty", hoặc số âm (-); ngược lại false.
    - amountInWords: Nội dung dòng "Bằng chữ".
+   - recoveryEvaluation: Nội dung ở dòng "ĐÁNH GIÁ THU HỒI" (vd "15% - 13,5 - 8,4kg", "17% TT 13,2kg 8kg"; để trống nếu không có).
 
 LƯU Ý ĐỌC CHỮ VIẾT TAY:
 - Phiếu có thể viết tay hoàn toàn bằng bút bi. Hãy đọc thật kỹ từng chữ số (phân biệt rõ 1/7, 4/9, 5/6, 3/8, 0/6).
@@ -183,6 +190,7 @@ LƯU Ý ĐỌC CHỮ VIẾT TAY:
           printedRemainingAmount: sanitizeNonNegativeInt(parsed.printedRemainingAmount),
           isAdvanceSurplus: Boolean(parsed.isAdvanceSurplus),
           amountInWords: String(parsed.amountInWords ?? '').trim(),
+          recoveryEvaluation: String(parsed.recoveryEvaluation ?? '').trim(),
         };
       } catch (err) {
         lastError = err;

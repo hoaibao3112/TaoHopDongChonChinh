@@ -59,6 +59,14 @@ const DASHBOARD_MODULES: DashboardModule[] = [
     borderColor: 'border-slate-200/80 hover:border-emerald-300',
     subTabs: [
       {
+        label: 'Đối Chiếu Phiếu Kiểm Hàng ↔ File Lúa Tươi',
+        href: '/doi-chieu-phieu-lua',
+        icon: '📋',
+        badge: 'Mới',
+        description:
+          'Bỏ nhiều ảnh Bảng Kê của các nhóm: kiểm tra phép tính (<1.000đ làm tròn) và báo thiếu dòng, thiếu cột, lệch SL / Trừ cọc / Tạm ứng trong File Lúa Tươi',
+      },
+      {
         label: 'Kiểm Tra Phiếu Kê (Bảng Kê Mua Hàng)',
         href: '/kiem-tra-phieu-ke',
         icon: '🧾',

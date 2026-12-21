@@ -32,6 +32,7 @@ export default function AppHeader() {
   const isTaoHopDong = pathname.startsWith('/tao-hop-dong') || pathname.startsWith('/contracts');
   const isTruHopDong = pathname.startsWith('/tru-hop-dong');
   const isBangKe = pathname.startsWith('/bang-ke');
+  const isDoiChieuPhieuLua = pathname.startsWith('/doi-chieu-phieu-lua');
   const isKiemTraPhieuKe = pathname.startsWith('/kiem-tra-phieu-ke');
   const isKiemTraHopDong = pathname.startsWith('/kiem-tra-hop-dong');
   const isPayroll = pathname.startsWith('/tinh-luong');
@@ -452,6 +453,23 @@ export default function AppHeader() {
             >
               <span className="text-sm sm:text-base">🔍</span>
               <span>Kiểm Tra Phiếu Kê</span>
+              <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+
+          {(canAccessBangKe || canAccessKiemTraLua) && (
+            <Link
+              href="/doi-chieu-phieu-lua"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isDoiChieuPhieuLua
+                  ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">📋</span>
+              <span>Đối Chiếu Phiếu → Lúa Tươi</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>

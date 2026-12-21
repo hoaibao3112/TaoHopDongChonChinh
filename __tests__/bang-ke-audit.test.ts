@@ -305,4 +305,34 @@ describe('auditBangKeData', () => {
     expect(audit.auditedRows).toHaveLength(2);
     expect(audit.hasError).toBe(false);
   });
+
+  it('loại bỏ đúng dòng cộng phụ giữa bảng (Sà lan Đô 46) và dòng tổng cuối bảng khi ô TỔNG CỘNG trống', () => {
+    const utBacHoa: ScannedBangKeData = {
+      kcsName: 'Đô',
+      dateDisplay: '19/12/2026',
+      sellerName: 'ÚT BẮC HOÀ',
+      sellerAddress: 'Bắc hoà - tây ninh',
+      rows: [
+        { stt: 1, vehicle: 'Sà lan Đô 46', riceVariety: 'Om18', quantityKg: 72268, unitPrice: 7250, printedAmount: 523943000 },
+        { stt: 2, vehicle: '', riceVariety: 'Lúa ngộp', quantityKg: 23401, unitPrice: 7000, printedAmount: 163807000 },
+        { stt: 3, vehicle: '', riceVariety: '', quantityKg: 95669, unitPrice: 0, printedAmount: 687750000 },
+        { stt: 4, vehicle: 'Ghe Hảo 50', riceVariety: 'Om18', quantityKg: 126292, unitPrice: 7250, printedAmount: 915617000 },
+        { stt: 5, vehicle: '', riceVariety: '', quantityKg: 221961, unitPrice: 0, printedAmount: 1603367000 },
+      ],
+      printedTotalAmount: 0,
+      depositContractNo: '01',
+      depositAmount: 60000000,
+      advanceAmount: 1000000000,
+      bagDeductionAmount: 0,
+      printedRemainingAmount: 543367000,
+      isAdvanceSurplus: false,
+      amountInWords: 'Năm trăm bốn mươi ba triệu ba trăm sáu mươi bảy ngàn',
+    };
+
+    const audit = auditBangKeData(utBacHoa);
+    expect(audit.auditedRows).toHaveLength(3);
+    expect(audit.expectedTotalFromExact).toBe(1603367000);
+    expect(audit.expectedRemainingSigned).toBe(543367000);
+    expect(audit.hasError).toBe(false);
+  });
 });
