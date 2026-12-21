@@ -27,6 +27,8 @@ interface LotInfo {
   ksc: string;
   nhaCungCap: string;
   diaDiemCan: string;
+  phuongTienMua: string;
+  phuongTienChoLuaKho: string;
   /** Các ngày xay của lô (cột "Ngày xay" bên Lúa Khô, "Ngày xay máy 1/2/NSX" bên Lúa Tươi), dạng yyyy-mm-dd. */
   xayDates: Set<string>;
 }
@@ -34,11 +36,13 @@ interface LotInfo {
 interface XaySheetRawRow {
   ngayThang: string | null;
   ngayXay: string | null;
+  maXay: string;
   tenPhuongTien: string;
   diemSay: string;
   nhaCungCap: string;
   loaiLua: string;
   maLo: string;
+  soLuongGaoSay: number | null;
   tyLe1: number | null;
   tyLe2: number | null;
   haoHut: number | null; // % ngót sau sấy (vd 14.52 nghĩa là 14.52%)
@@ -91,16 +95,18 @@ function findXayDateColumns(header: unknown[]): number[] {
 
 interface LotLookupBundle {
   map: Map<string, LotInfo>;
+  entriesByLot: Map<string, LotInfo[]>;
   byMaLauGroup: Map<string, LotInfo[]>;
 }
 
 /**
- * Dựng bảng tra cứu Mã Lô -> { KSC, Nhà cung cấp, Địa điểm cân, các ngày xay }
- * từ file Lúa Khô (ưu tiên) và file Lúa Tươi, kèm nhóm (sổ, Mã Lau, YYYY-MM)
- * để khi File Xay gom nhiều xe/ghe lên 1 dòng vẫn tra đủ thông tin các lô cùng Mã Lau trong tháng.
+ * Dựng bảng tra cứu Mã Lô -> { KSC, Nhà cung cấp, Địa điểm cân, phương tiện, các ngày xay }
+ * từ file Lúa Khô (ưu tiên) và file Lúa Tươi, kèm danh sách từng chuyến theo Mã Lô
+ * (tránh 2 chuyến dùng chung Mã Lô bị gộp nhầm ngày xay) và nhóm (sổ, Mã Lau, YYYY-MM).
  */
 function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): LotLookupBundle {
   const map = new Map<string, LotInfo>();
+  const entriesByLot = new Map<string, LotInfo[]>();
   const byMaLauGroup = new Map<string, LotInfo[]>();
 
   function ingest(rows: AOA | null, book: 'KHO' | 'TUOI') {
@@ -115,6 +121,8 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): LotLookupBun
     const colMaLau = findColumn(header, ['MA', 'LAU']);
     const colNcc = findColumn(header, ['NHA', 'CUNG', 'CAP']);
     const colKhachHang = colNcc === -1 ? findColumn(header, ['KHACH', 'HANG']) : -1;
+    const colPtLuaKho = findColumn(header, ['PHUONG', 'TIEN', 'LUA', 'KHO']);
+    const colPtMua = findColumn(header, ['PHUONG', 'TIEN'], ['TANG', 'BO', 'LUA', 'KHO']);
     const xayCols = findXayDateColumns(header);
 
     for (let r = 1; r < rows.length; r++) {
@@ -130,16 +138,11 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): LotLookupBun
       const ngayCanIso = colNgayCan !== -1 ? toDateKey(row[colNgayCan]) : null;
       const maLau = colMaLau !== -1 ? normalizeMaLau(row[colMaLau]) : '';
       const monthKey = resolveRiceMonthKey(ngayCanIso, lot);
-
-      const existing = map.get(lot);
-      if (existing) {
-        xayHere.forEach((d) => existing.xayDates.add(d));
-        if (!existing.maLau && maLau) existing.maLau = maLau;
-        if (!existing.monthKey && monthKey) existing.monthKey = monthKey;
-        continue;
-      }
       const ncc = colNcc !== -1 ? row[colNcc] : colKhachHang !== -1 ? row[colKhachHang] : '';
-      const info: LotInfo = {
+      const phuongTienMua = colPtMua !== -1 ? toTrimmedString(row[colPtMua]) : '';
+      const phuongTienChoLuaKho = colPtLuaKho !== -1 ? toTrimmedString(row[colPtLuaKho]) : '';
+
+      const entry: LotInfo = {
         book,
         lotCode: lot,
         maLau,
@@ -147,13 +150,37 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): LotLookupBun
         ksc: colKsc !== -1 ? toTrimmedString(row[colKsc]) : '',
         nhaCungCap: toTrimmedString(ncc),
         diaDiemCan: colDiaDiem !== -1 ? toTrimmedString(row[colDiaDiem]) : '',
+        phuongTienMua,
+        phuongTienChoLuaKho,
         xayDates: new Set(xayHere),
       };
-      map.set(lot, info);
+
+      const lotEntries = entriesByLot.get(lot) ?? [];
+      lotEntries.push(entry);
+      entriesByLot.set(lot, lotEntries);
+
+      const existing = map.get(lot);
+      if (existing) {
+        xayHere.forEach((d) => existing.xayDates.add(d));
+        if (!existing.maLau && maLau) existing.maLau = maLau;
+        if (!existing.monthKey && monthKey) existing.monthKey = monthKey;
+        if (!existing.ksc && entry.ksc) existing.ksc = entry.ksc;
+        if (!existing.diaDiemCan && entry.diaDiemCan) existing.diaDiemCan = entry.diaDiemCan;
+        if (!existing.phuongTienMua && phuongTienMua) existing.phuongTienMua = phuongTienMua;
+        if (!existing.phuongTienChoLuaKho && phuongTienChoLuaKho) {
+          existing.phuongTienChoLuaKho = phuongTienChoLuaKho;
+        }
+      } else {
+        map.set(lot, {
+          ...entry,
+          xayDates: new Set(xayHere),
+        });
+      }
+
       if (maLau && monthKey) {
         const gKey = `${book}|${maLau}|${monthKey}`;
         const list = byMaLauGroup.get(gKey) ?? [];
-        list.push(info);
+        list.push(entry);
         byMaLauGroup.set(gKey, list);
       }
     }
@@ -162,22 +189,68 @@ function buildLotLookup(khoRows: AOA | null, tuoiRows: AOA | null): LotLookupBun
   // Lúa Khô được ưu tiên: ingest trước để thông tin KSC/NCC/địa điểm lấy từ đây.
   ingest(khoRows, 'KHO');
   ingest(tuoiRows, 'TUOI');
-  return { map, byMaLauGroup };
+  return { map, entriesByLot, byMaLauGroup };
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasVehicleMatch(rowVehicle: string, candidateRaw: string): boolean {
+  const c = normalizeHeader(candidateRaw);
+  if (!c) return false;
+  const lines = rowVehicle
+    .split(/\r?\n/)
+    .map((line) => normalizeHeader(line))
+    .filter(Boolean);
+  if (lines.some((line) => line === c)) return true;
+  const whole = normalizeHeader(rowVehicle);
+  if (!whole) return false;
+  return new RegExp(`(^|[^A-Z0-9])${escapeRegExp(c)}([^A-Z0-9]|$)`).test(whole);
+}
+
+/**
+ * Khi 1 Mã Lô có nhiều chuyến xe/ghe trong File Lúa (vd HKG17122601 tách NN08 và NN01),
+ * ưu tiên lọc đúng chuyến khớp Tên Phương Tiện với File Xay.
+ */
+function pickEntriesForLot(
+  lotLookup: LotLookupBundle,
+  lotCode: string,
+  rowVehicle: string
+): LotInfo[] {
+  const entries = lotLookup.entriesByLot.get(lotCode) ?? [];
+  if (entries.length <= 1 || !rowVehicle.trim()) return entries;
+  const matched = entries.filter(
+    (entry) =>
+      hasVehicleMatch(rowVehicle, entry.phuongTienChoLuaKho) ||
+      hasVehicleMatch(rowVehicle, entry.phuongTienMua)
+  );
+  return matched.length > 0 ? matched : entries;
 }
 
 function expandWithSameMonthMaLau(
   lotLookup: LotLookupBundle,
-  lotCode: string
+  lotCode: string,
+  preferredEntries?: LotInfo[]
 ): LotInfo[] {
-  const direct = lotLookup.map.get(lotCode);
-  if (!direct) return [];
-  if (!direct.maLau || !direct.monthKey) return [direct];
-  const group = lotLookup.byMaLauGroup.get(`${direct.book}|${direct.maLau}|${direct.monthKey}`) ?? [];
-  if (group.length <= 1) return [direct];
-  return [direct, ...group.filter((g) => g.lotCode !== direct.lotCode)];
+  const baseEntries = preferredEntries ?? lotLookup.entriesByLot.get(lotCode) ?? [];
+  if (baseEntries.length === 0) {
+    const direct = lotLookup.map.get(lotCode);
+    return direct ? [direct] : [];
+  }
+
+  const out: LotInfo[] = [...baseEntries];
+  for (const direct of baseEntries) {
+    if (!direct.maLau || !direct.monthKey) continue;
+    const group = lotLookup.byMaLauGroup.get(`${direct.book}|${direct.maLau}|${direct.monthKey}`) ?? [];
+    for (const g of group) {
+      if (g.lotCode !== direct.lotCode) out.push(g);
+    }
+  }
+  return out;
 }
 
-/** Trích các dòng dữ liệu hợp lệ (có Mã Lô) từ 1 sheet xay (LỨC 1 / LỨC 2 / LỨC NSX). */
+/** Trích các dòng dữ liệu hợp lệ (có Mã Lô và đã có dữ liệu xay) từ 1 sheet xay (LỨC 1 / LỨC 2 / LỨC NSX). */
 function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
   if (!rows.length) return [];
   const headerIdx = findHeaderRowIndex(rows, [['MA', 'LO'], ['NGAY', 'THANG']], 10);
@@ -187,11 +260,13 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
   const col = {
     ngayThang: findColumn(header, ['NGAY', 'THANG']),
     ngayXay: findColumn(header, ['NGAY', 'XAY']),
+    maXay: findColumn(header, ['MA', 'XAY']),
     tenPhuongTien: findColumn(header, ['TEN', 'PHUONG', 'TIEN']),
     diemSay: findColumn(header, ['DIEM', 'SAY']),
     nhaCungCap: findColumn(header, ['MA', 'HIEU']),
     loaiLua: findColumn(header, ['LOAI', 'LUA']),
     maLo: findColumn(header, ['MA', 'LO']),
+    soLuongGaoSay: findColumn(header, ['SO', 'LUONG', 'GAO']),
     tyLe1: findColumn(header, ['TY', 'LE', 'THU', 'HOI'], ['HAO', 'HUT']),
     tyLe2: findColumn(header, ['THU', 'HOI', 'DAU', 'VAO']),
     haoHut: findColumn(header, ['HAO', 'HUT'], ['DU', 'KIEN']),
@@ -207,16 +282,39 @@ function extractXaySheetRows(rows: AOA): XaySheetRawRow[] {
     const maLoRaw = col.maLo !== -1 ? row[col.maLo] : null;
     if (typeof maLoRaw !== 'string' || !maLoRaw.trim()) continue; // bỏ dòng tổng / dòng trống
 
+    const ngayXay = col.ngayXay !== -1 ? toDateKey(row[col.ngayXay]) : null;
+    const maXay = col.maXay !== -1 ? toTrimmedString(row[col.maXay]) : '';
+    const hasGaoCol = col.soLuongGaoSay !== -1;
+    const soLuongGaoSay = hasGaoCol ? toNumberOrNull(row[col.soLuongGaoSay]) : null;
+    let tyLe1 = col.tyLe1 !== -1 ? toNumberOrNull(row[col.tyLe1]) : null;
+    let tyLe2 = col.tyLe2 !== -1 ? toNumberOrNull(row[col.tyLe2]) : null;
+
+    const hasMilledOutput =
+      (soLuongGaoSay !== null && soLuongGaoSay > 0) ||
+      (tyLe1 !== null && tyLe1 > 0) ||
+      (tyLe2 !== null && tyLe2 > 0);
+
+    // Bỏ qua dòng mới nhập cân đầu vào / lúa khô ghe nhưng chưa xay (trống Ngày Xay và chưa có gạo sầy/tỷ lệ > 0).
+    if (!ngayXay && !hasMilledOutput) continue;
+
+    // Khi cột Số Lượng Gạo Sầy trống (hoặc "KHÔNG CÂN") làm công thức Excel tính ra 0, không giữ số 0 làm tụt trung bình.
+    if (hasGaoCol && soLuongGaoSay === null && tyLe1 === 0 && tyLe2 === 0) {
+      tyLe1 = null;
+      tyLe2 = null;
+    }
+
     out.push({
       ngayThang: col.ngayThang !== -1 ? toDateKey(row[col.ngayThang]) : null,
-      ngayXay: col.ngayXay !== -1 ? toDateKey(row[col.ngayXay]) : null,
+      ngayXay,
+      maXay,
       tenPhuongTien: col.tenPhuongTien !== -1 ? toTrimmedString(row[col.tenPhuongTien]) : '',
       diemSay: col.diemSay !== -1 ? toTrimmedString(row[col.diemSay]) : '',
       nhaCungCap: col.nhaCungCap !== -1 ? toTrimmedString(row[col.nhaCungCap]) : '',
       loaiLua: col.loaiLua !== -1 ? toTrimmedString(row[col.loaiLua]) : '',
       maLo: maLoRaw.trim(),
-      tyLe1: col.tyLe1 !== -1 ? toNumberOrNull(row[col.tyLe1]) : null,
-      tyLe2: col.tyLe2 !== -1 ? toNumberOrNull(row[col.tyLe2]) : null,
+      soLuongGaoSay,
+      tyLe1,
+      tyLe2,
       haoHut: col.haoHut !== -1 ? parseHaoHutPercent(row[col.haoHut]) : null,
       chenhLech: col.chenhLech !== -1 ? toNumberOrNull(row[col.chenhLech]) : null,
       canDauVao: col.canDauVao !== -1 ? toNumberOrNull(row[col.canDauVao]) : null,
@@ -268,7 +366,8 @@ function resolveXayRowInfos(
   const lots = splitLots(e.maLo);
   if (lots.length === 0) return null;
 
-  // Ưu tiên cột "Ngày Xay" ngay trên File Xay; nếu trống (hoặc file mẫu cũ) mới fallback qua cột Ngày xay bên File Lúa
+  // Ưu tiên cột "Ngày Xay" ngay trên File Xay; nếu trống mới fallback qua ngày xay của đúng Mã Lô/chuyến đó bên File Lúa
+  // (không mở rộng sang Mã Lô khác qua Mã Lau khi đối chiếu ngày để tránh lây chéo ngày xay).
   let matchedLots: string[];
   if (matchesDate) {
     if (e.ngayXay) {
@@ -276,7 +375,7 @@ function resolveXayRowInfos(
       matchedLots = lots;
     } else {
       matchedLots = lots.filter((l) => {
-        for (const info of expandWithSameMonthMaLau(lotLookup, l)) {
+        for (const info of pickEntriesForLot(lotLookup, l, e.tenPhuongTien)) {
           for (const d of info.xayDates) {
             if (matchesDate(d)) return true;
           }
@@ -293,15 +392,18 @@ function resolveXayRowInfos(
     ...matchedLots,
     ...lots.filter((l) => !matchedLots.includes(l)),
   ];
-  const matchedInfoMap = new Map<string, LotInfo>();
+  const matchedInfos: LotInfo[] = [];
+  const seenInfo = new Set<string>();
   for (const l of orderedLots) {
-    for (const info of expandWithSameMonthMaLau(lotLookup, l)) {
-      if (!matchedInfoMap.has(info.lotCode)) {
-        matchedInfoMap.set(info.lotCode, info);
+    const preferred = pickEntriesForLot(lotLookup, l, e.tenPhuongTien);
+    for (const info of expandWithSameMonthMaLau(lotLookup, l, preferred)) {
+      const key = `${info.book}|${info.lotCode}|${info.ksc}|${info.nhaCungCap}|${info.diaDiemCan}|${info.phuongTienChoLuaKho}|${info.phuongTienMua}`;
+      if (!seenInfo.has(key)) {
+        seenInfo.add(key);
+        matchedInfos.push(info);
       }
     }
   }
-  const matchedInfos = Array.from(matchedInfoMap.values());
 
   const uniqueJoin = (values: string[]) =>
     Array.from(new Set(values.map((v) => v.trim()).filter(Boolean))).join('\n');

@@ -3,7 +3,7 @@ import path from 'path';
 import * as XLSX from 'xlsx';
 import { describe, it, expect } from 'vitest';
 import { extractNeededSheets } from '../lib/rice-recovery/slim-upload';
-import { buildRecoveryReport } from '../lib/rice-recovery/engine';
+import { buildRecoveryReport, extractRecoveryRowsInRange } from '../lib/rice-recovery/engine';
 import { buildRecoveryReportWorkbookBuffer } from '../lib/rice-recovery/export-excel';
 
 const blank = (n: number) => new Array(n).fill(null);
@@ -253,5 +253,151 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(tvdRow?.tenPhuongTien).toContain('NGUYÊN NGUYÊN 16');
     expect(tvdRow?.ksc).toBe('NHƠN');
     expect(tvdRow?.nhaCungCap).toBe('THÊM VĨNH ĐẠI');
+  });
+
+  it('bỏ qua dòng chưa xay (trống Ngày Xay và Số Lượng Gạo Sầy / Tỷ lệ = 0) kể cả khi trùng Mã Lô đã xay trong ngày', () => {
+    const tuoiHeader = blank(41);
+    tuoiHeader[1] = 'NGÀY \nCÂN';
+    tuoiHeader[2] = 'NHÂN VIÊN \nTHU MUA';
+    tuoiHeader[3] = 'KHÁCH HÀNG';
+    tuoiHeader[4] = 'PHƯƠNG TIỆN';
+    tuoiHeader[6] = 'MÃ LÔ';
+    tuoiHeader[32] = 'PHƯƠNG TIỆN CHỞ LÚA KHÔ\n(TĂNG BO SAU SẤY)';
+    tuoiHeader[33] = 'NGÀY XAY MÁY 1';
+    tuoiHeader[36] = 'MÃ LAU';
+    tuoiHeader[40] = 'ĐỊA ĐIỂM CÂN';
+
+    const rowNN08 = blank(41);
+    rowNN08[1] = '2026-12-17'; rowNN08[2] = 'THỨC'; rowNN08[3] = 'HẰNG KIÊN GIANG';
+    rowNN08[4] = 'ĐỜI TỈA'; rowNN08[6] = 'HKG17122601'; rowNN08[32] = 'NGUYÊN NGUYÊN 08';
+    rowNN08[33] = '2026-12-20'; rowNN08[36] = 58929; rowNN08[40] = 'KÊNH XẺO LỘP, VĨNH PHONG, AN GIANG';
+
+    const rowNN01 = blank(41);
+    rowNN01[1] = '2026-12-18'; rowNN01[2] = 'THỨC'; rowNN01[3] = 'HẰNG KIÊN GIANG';
+    rowNN01[4] = 'TÀU TỚI'; rowNN01[6] = 'HKG17122601'; rowNN01[32] = 'NGUYÊN NGUYÊN 01';
+    rowNN01[36] = 64273; rowNN01[40] = 'KÊNH XẺO LỘP, VĨNH PHONG, AN GIANG';
+
+    const fullXayHeader = [
+      'STT', 'Ngày Tháng', 'Mã Xay', 'Đội Nhập', 'Tên Phương Tiện', 'Điểm Sấy',
+      'Khách Hàng', 'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô', 'Cân Đầu Vào (kg)',
+      'Tổng Lúa Khô (kg)', 'Số Lượng Gạo Sầy (kg)', 'Tỷ Lệ Thu Hồi Lúa Khô (kg)',
+      'TL Thu Hồi Đầu Vào (Kg)', 'Chênh Lệch (LK- ĐV)', 'Tỷ Lệ Hao Hụt Lúa Khô (%)', 'Ngày Xay',
+    ];
+    const milledNN08 = [
+      '', '2026-12-20', 'M1STVT20122601', 'Hạnh', 'NGUYÊN NGUYÊN 08', 'CƠ SỞ I',
+      'Chơn Chính', 'HẰNG KIÊN GIANG', 'ST24 VT', 'HKG17122601', 58929,
+      53157, 39530, 14.87, 13.42, -5772, 0.0979, '2026-12-20',
+    ];
+    // Dòng mới cân về bồn chưa xay: trống Mã Xay, Số Lượng Gạo Sầy, Ngày Xay; công thức ra 0
+    const unmilledNN01 = [
+      '', '2026-12-20', '', 'Hạnh', 'NGUYÊN NGUYÊN 01', 'CƠ SỞ I',
+      'Chơn Chính', 'HẰNG KIÊN GIANG', 'ST24 VT', 'HKG17122601', 64273,
+      57569, '', 0, 0, -6704, 0.1043, '',
+    ];
+
+    const res = buildRecoveryReport({
+      tuoiSheets: { 'LUA TUOI (2)': [tuoiHeader, rowNN08, rowNN01] },
+      xayLucSheets: { 'LỨC 1': [fullXayHeader, milledNN08, unmilledNN01] },
+      targetDateKey: '2026-12-20',
+    });
+
+    expect(res.rows).toHaveLength(1);
+    expect(res.rows[0].tenPhuongTien).toBe('NGUYÊN NGUYÊN 08');
+    expect(res.summary.avgTyLeThuHoiLuaKho).toBeCloseTo(14.87, 2);
+    expect(res.summary.avgTlThuHoiDauVao).toBeCloseTo(13.42, 2);
+
+    const ranged = extractRecoveryRowsInRange({
+      tuoiSheets: { 'LUA TUOI (2)': [tuoiHeader, rowNN08, rowNN01] },
+      xayLucSheets: { 'LỨC 1': [fullXayHeader, milledNN08, unmilledNN01] },
+    });
+    expect(ranged.rows).toHaveLength(1);
+  });
+
+  it('phân biệt đúng chuyến theo Tên Phương Tiện khi trùng Mã Lô (đã có gạo sầy nhưng thiếu Ngày Xay bên file Xay) và không lây ngày qua Mã Lau', async () => {
+    const wb = XLSX.utils.book_new();
+    const tuoiHeader = blank(41);
+    tuoiHeader[1] = 'NGÀY \nCÂN';
+    tuoiHeader[2] = 'NHÂN VIÊN \nTHU MUA';
+    tuoiHeader[3] = 'KHÁCH HÀNG';
+    tuoiHeader[4] = 'PHƯƠNG TIỆN';
+    tuoiHeader[6] = 'MÃ LÔ';
+    tuoiHeader[32] = 'PHƯƠNG TIỆN CHỞ LÚA KHÔ\n(TĂNG BO SAU SẤY)';
+    tuoiHeader[33] = 'NGÀY XAY MÁY 1';
+    tuoiHeader[36] = 'MÃ LAU';
+    tuoiHeader[40] = 'ĐỊA ĐIỂM CÂN';
+
+    const mkTuoi = (ptKho: string, maLo: string, maLau: number, ngayXay: string | null) => {
+      const r = blank(41);
+      r[1] = '2026-12-18'; r[2] = 'THỨC'; r[3] = 'HẰNG KIÊN GIANG';
+      r[4] = 'TÀU'; r[6] = maLo; r[32] = ptKho; r[33] = ngayXay; r[36] = maLau; r[40] = 'AN GIANG';
+      return r;
+    };
+
+    const tuoiAoa = [
+      tuoiHeader,
+      mkTuoi('NGUYÊN NGUYÊN 08', 'HKG17122601', 64273, '2026-12-20'),
+      mkTuoi('NGUYÊN NGUYÊN 01', 'HKG17122601', 64273, '2026-12-21'),
+      // Lô khác hoàn toàn nhưng trùng số kg ở cột Mã Lau = 64273 và chưa xay
+      mkTuoi('NGUYÊN NGUYÊN 09', 'OTR18122601', 64273, null),
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(tuoiAoa), 'LUA TUOI (2)');
+    const tuoiBuf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const tuoiSheets = await extractNeededSheets(tuoiBuf);
+
+    const fullXayHeader = [
+      'STT', 'Ngày Tháng', 'Mã Xay', 'Tên Phương Tiện', 'Điểm Sấy',
+      'Mã Hiệu (Cò)', 'Loại Lúa', 'Mã Lô', 'Cân Đầu Vào (kg)',
+      'Tổng Lúa Khô (kg)', 'Số Lượng Gạo Sầy (kg)', 'Tỷ Lệ Thu Hồi Lúa Khô (kg)',
+      'TL Thu Hồi Đầu Vào (Kg)', 'Tỷ Lệ Hao Hụt Lúa Khô (%)', 'Ngày Xay',
+    ];
+    const mkXay = (pt: string, maLo: string, kg: number) => [
+      '', '2026-12-20', 'M1ST201226', pt, 'CƠ SỞ I', 'HẰNG KIÊN GIANG', 'ST24 VT',
+      maLo, kg, kg - 5000, 40000, 15.0, 13.5, 0.1, '',
+    ];
+
+    const xayLucSheets = {
+      'LỨC 1': [
+        fullXayHeader,
+        mkXay('NGUYÊN NGUYÊN 08', 'HKG17122601', 58929),
+        mkXay('NGUYÊN NGUYÊN 01', 'HKG17122601', 64273),
+        mkXay('NGUYÊN NGUYÊN 09', 'OTR18122601', 64273),
+      ],
+    };
+
+    const res20 = buildRecoveryReport({ tuoiSheets, xayLucSheets, targetDateKey: '2026-12-20' });
+    expect(res20.rows.map((r) => r.tenPhuongTien)).toEqual(['NGUYÊN NGUYÊN 08']);
+
+    const res21 = buildRecoveryReport({ tuoiSheets, xayLucSheets, targetDateKey: '2026-12-21' });
+    expect(res21.rows.map((r) => r.tenPhuongTien)).toEqual(['NGUYÊN NGUYÊN 01']);
+  });
+
+  it('kiểm tra 4 file Excel thật ngày 2026-12-20 không đưa dòng chưa xay NGUYÊN NGUYÊN 01 vào báo cáo', async () => {
+    const fKho = path.resolve(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
+    const fTuoi = path.resolve(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
+    const fLuc = path.resolve(process.cwd(), '1. FILE XAY_LUC 1 2_ 2026.xlsx');
+    const fNsx = path.resolve(process.cwd(), '1. XAY NONG SAN XANH_2026.xlsx');
+    if (!fs.existsSync(fKho) || !fs.existsSync(fTuoi) || !fs.existsSync(fLuc) || !fs.existsSync(fNsx)) {
+      return;
+    }
+
+    const toArrBuf = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    const [khoSheets, tuoiSheets, xayLucSheets, xayNsxSheets] = await Promise.all([
+      extractNeededSheets(toArrBuf(fs.readFileSync(fKho))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fTuoi))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fLuc))),
+      extractNeededSheets(toArrBuf(fs.readFileSync(fNsx))),
+    ]);
+
+    const res20 = buildRecoveryReport({
+      khoSheets,
+      tuoiSheets,
+      xayLucSheets,
+      xayNsxSheets,
+      targetDateKey: '2026-12-20',
+    });
+
+    expect(res20.rows.some((r) => r.tenPhuongTien.includes('NGUYÊN NGUYÊN 01') && r.maLo.includes('HKG17122601'))).toBe(false);
+    expect(res20.rows.some((r) => r.tenPhuongTien.includes('NGUYÊN NGUYÊN 08') && r.maLo.includes('HKG17122601'))).toBe(true);
+    expect(res20.rows.every((r) => (r.tyLeThuHoiLuaKho ?? 0) > 0 && (r.tlThuHoiDauVao ?? 0) > 0)).toBe(true);
   });
 });

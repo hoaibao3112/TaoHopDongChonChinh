@@ -498,7 +498,7 @@ export default function RiceRecoveryReportView() {
           )}
 
           <p className="basis-full text-xs text-slate-400">
-            Mặc định là ngày hôm qua. Lọc ưu tiên theo cột &quot;Ngày Xay&quot; của file Xay (fallback sang file Lúa Khô / Lúa Tươi nếu trống).
+            Mặc định là ngày hôm qua. Lọc ưu tiên theo cột &quot;Ngày Xay&quot; của file Xay (chỉ đối chiếu file Lúa khi dòng đã có số liệu xay; tự bỏ qua dòng chưa xay).
             {!readyToFilter && ' Hãy tải đủ file ở bước 1 để mở khóa nút Lọc / Tải Excel.'}
           </p>
         </div>

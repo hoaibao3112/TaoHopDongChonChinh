@@ -10,6 +10,7 @@ const KEEP_EXACT = new Set(['LUC 1', 'LUC 2', 'LUC NSX']);
 const MASTER_KEEP_TOKENS: string[][] = [
   ['MA', 'LO'],
   ['MA', 'LAU'],
+  ['PHUONG', 'TIEN'],
   ['NHAN', 'VIEN'],
   ['KHACH', 'HANG'],
   ['NHA', 'CUNG', 'CAP'],
