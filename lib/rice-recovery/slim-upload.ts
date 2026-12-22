@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { findColumn, findHeaderRowIndex, normalizeHeader } from './vn-text';
+import { findHeaderRowIndex, normalizeHeader } from './vn-text';
 import type { SheetAoaMap } from './types';
 
 // Chỉ giữ các sheet mà engine thực sự đọc: Lức 1 / Lức 2 / Lức NSX và các sheet Lúa khô / Lúa tươi.

@@ -371,7 +371,7 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(res21.rows.map((r) => r.tenPhuongTien)).toEqual(['NGUYÊN NGUYÊN 01']);
   });
 
-  it('kiểm tra 4 file Excel thật ngày 2026-12-20 không đưa dòng chưa xay NGUYÊN NGUYÊN 01 vào báo cáo', async () => {
+  it('kiểm tra 4 file Excel thật các ngày 2026-12-20..2026-12-22 không đưa dòng chưa xay (trống gạo sầy & ngày xay) vào báo cáo', async () => {
     const fKho = path.resolve(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
     const fTuoi = path.resolve(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
     const fLuc = path.resolve(process.cwd(), '1. FILE XAY_LUC 1 2_ 2026.xlsx');
@@ -388,16 +388,68 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
       extractNeededSheets(toArrBuf(fs.readFileSync(fNsx))),
     ]);
 
-    const res20 = buildRecoveryReport({
+    for (const dateKey of ['2026-12-20', '2026-12-21', '2026-12-22']) {
+      const res = buildRecoveryReport({
+        khoSheets,
+        tuoiSheets,
+        xayLucSheets,
+        xayNsxSheets,
+        targetDateKey: dateKey,
+      });
+      // Không bao giờ được lọt dòng chưa xay có tỷ lệ = 0 & làm tụt trung bình
+      expect(res.rows.every((r) => (r.tyLeThuHoiLuaKho ?? 0) > 0 && (r.tlThuHoiDauVao ?? 0) > 0)).toBe(true);
+    }
+
+    // Mọi dòng trong LỨC 1 chưa xay (trống Ngày Xay, Số Lượng Gạo Sầy & tỷ lệ <= 0) tuyệt đối không được xuất hiện
+    const luc1 = xayLucSheets['LỨC 1'] ?? [];
+    const header = (luc1[3] ?? []) as unknown[];
+    const colPt = header.findIndex((c) => String(c).toUpperCase().includes('PHƯƠNG TIỆN'));
+    const colLo = header.findIndex((c) => String(c).toUpperCase().includes('MÃ LÔ'));
+    const colGao = header.findIndex((c) => String(c).toUpperCase().includes('GẠO'));
+    const colTl1 = header.findIndex((c) => String(c).toUpperCase().includes('TỶ LỆ THU HỒI'));
+    const colTl2 = header.findIndex((c) => {
+      const u = String(c).toUpperCase();
+      return u.includes('THU HỒI') && u.includes('ĐẦU VÀO');
+    });
+    const colNgayXay = header.findIndex((c) => String(c).toUpperCase().includes('NGÀY XAY'));
+
+    let expectedMilledCount = 0;
+    const milledPairs = new Set<string>();
+    const unmilledOnlyCandidates: string[] = [];
+
+    for (const r of luc1.slice(4)) {
+      const lo = String(r[colLo] ?? '').trim();
+      if (!lo) continue;
+      const key = `${String(r[colPt] ?? '').trim()}|${lo}`;
+      const hasMilled =
+        (Number(r[colGao]) || 0) > 0 ||
+        (Number(r[colTl1]) || 0) > 0 ||
+        (Number(r[colTl2]) || 0) > 0 ||
+        Boolean(String(r[colNgayXay] ?? '').trim());
+      if (hasMilled) {
+        expectedMilledCount += 1;
+        milledPairs.add(key);
+      } else {
+        unmilledOnlyCandidates.push(key);
+      }
+    }
+
+    const unmilledOnlyPairs = unmilledOnlyCandidates.filter((k) => !milledPairs.has(k));
+    const allExtracted = extractRecoveryRowsInRange({
       khoSheets,
       tuoiSheets,
       xayLucSheets,
       xayNsxSheets,
-      targetDateKey: '2026-12-20',
     });
+    const luc1Extracted = allExtracted.rows.filter((r) => r.sheetSource === 'LỨC 1');
+    expect(luc1Extracted).toHaveLength(expectedMilledCount);
 
-    expect(res20.rows.some((r) => r.tenPhuongTien.includes('NGUYÊN NGUYÊN 01') && r.maLo.includes('HKG17122601'))).toBe(false);
-    expect(res20.rows.some((r) => r.tenPhuongTien.includes('NGUYÊN NGUYÊN 08') && r.maLo.includes('HKG17122601'))).toBe(true);
-    expect(res20.rows.every((r) => (r.tyLeThuHoiLuaKho ?? 0) > 0 && (r.tlThuHoiDauVao ?? 0) > 0)).toBe(true);
+    const extractedPairs = new Set(
+      luc1Extracted.map((r) => `${r.tenPhuongTien.trim()}|${r.maLo.trim()}`)
+    );
+    expect(unmilledOnlyPairs.length).toBeGreaterThan(0);
+    for (const pair of unmilledOnlyPairs) {
+      expect(extractedPairs.has(pair)).toBe(false);
+    }
   });
 });
