@@ -3,6 +3,17 @@ import type { ShipmentEntry, WorkbookMetadata } from './types'
 import { SHEET_NAMES } from './config'
 import { normalizeDate, safeFormatDate } from './validator'
 import { findActualMainLastRow, findSummaryBoxStartRow, isDateLikeCell } from './excelReader'
+import {
+  buildDailyHuskExportReport,
+  formatDateDDMMYYYY,
+  formatViNumber,
+  HuskShipmentRow,
+  isCoSoRow,
+  isOutsideContractRow,
+  pad2,
+} from './dailyExportReport'
+
+export { formatDateDDMMYYYY, formatViNumber }
 
 export interface DailyReportResult {
   dateDisplay: string // DD/MM/YYYY
@@ -14,23 +25,6 @@ export interface DailyReportResult {
   csKg: number
   totalRemainingKg: number
   contractCount: number
-}
-
-interface DailyVehicleDetail {
-  vehicleName: string
-  type: 'Xe' | 'Ghe'
-  weightKg: number
-  team: string
-  note: string
-  customer: string
-}
-
-interface DailyCustomerAgg {
-  displayName: string
-  totalKg: number
-  xeCount: number
-  gheCount: number
-  vehicles: DailyVehicleDetail[]
 }
 
 interface ParsedQ3ContractMeta {
@@ -52,68 +46,15 @@ export function findWorksheetSafe(
   )
 }
 
-/**
- * Format số kiểu Việt Nam dùng dấu chấm phân cách hàng nghìn (vd: 57610 -> 57.610).
- */
-export function formatViNumber(num: number): string {
-  return Math.round(num)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-}
-
-/**
- * Format số nguyên có tối thiểu 2 chữ số (vd: 2 -> 02, 11 -> 11).
- */
-function pad2(num: number): string {
-  return num < 10 ? `0${num}` : `${num}`
-}
-
-/**
- * Format YYYY-MM-DD -> DD/MM/YYYY
- */
-export function formatDateDDMMYYYY(dateStr: string): string {
-  const norm = normalizeDate(dateStr)
-  const parts = norm.split('-')
-  if (parts.length === 3) {
-    return `${parts[2]}/${parts[1]}/${parts[0]}`
+function readNumericCell(cellValue: ExcelJS.CellValue): number {
+  if (typeof cellValue === 'number') {
+    return Number.isFinite(cellValue) ? cellValue : 0
   }
-  return dateStr
-}
-
-/**
- * Chuyển tên khách hàng viết hoa trong sổ tổng thành tên hiển thị gọn đẹp trên báo cáo Zalo.
- */
-const REPORT_CUSTOMER_DISPLAY_MAP: Record<string, string> = {
-  'TRANG BẾN TRE': 'Trang Bến Tre',
-  'CHỊ MAI (TBN)': 'Chị Mai TBN',
-  'CÔ LIỄU': 'Cô Liễu',
-  'PHAN TIẾN': 'Phan Tiến',
-  'NAM HH': 'Nam HH',
-  'NAM HOÀNG HOANH': 'Nam HH',
-  'NAM HOÀNG OANH': 'Nam HH',
-  'CHỊ 7 (CTC)': 'Chị 7 (CTC)',
-  'CHỊ 7': 'Chị 7 (CTC)',
-  'CẨM THANH XUÂN': 'Cẩm Thanh Xuân',
-  'ĐĂNG THÀNH PHÁT': 'Đăng Thành Phát',
-  'GIANG THANH BÌNH': 'Giang Thanh Bình',
-  'CHỊ BÉ BA (LMA)': 'Chị Bé Ba (LMA)',
-  'CHỊ BÉ BA (TTM)': 'Chị Bé Ba (TTM)',
-  'CHỊ BÉ BA': 'Chị Bé Ba (TTM)',
-  'MY TÂM': 'My Tâm',
-  'TRÂM ANH': 'Trâm Anh',
-  'ĐƯỢC PHƯỜNG': 'Được Phường',
-}
-
-function getCustomerReportDisplayName(rawName: string): string {
-  const upper = rawName.normalize('NFC').trim().toUpperCase()
-  if (REPORT_CUSTOMER_DISPLAY_MAP[upper]) {
-    return REPORT_CUSTOMER_DISPLAY_MAP[upper]
+  if (cellValue && typeof cellValue === 'object' && 'result' in cellValue) {
+    const res = (cellValue as { result?: unknown }).result
+    return typeof res === 'number' && Number.isFinite(res) ? res : Number(res) || 0
   }
-  // Title case fallback
-  return rawName
-    .trim()
-    .toLowerCase()
-    .replace(/(^|\s)\S/g, (l) => l.toUpperCase())
+  return Number(cellValue) || 0
 }
 
 /**
@@ -212,16 +153,7 @@ export function generateDailyReports(
   const dateDisplay = formatDateDDMMYYYY(normTargetDate)
 
   // ─── 1. TỔNG HỢP BÁO CÁO XUẤT TRẤU TRONG NGÀY (ĐOẠN 1) ──────────────────────
-  interface DailyRowItem {
-    team: string
-    vehicleName: string
-    kgXe: number
-    kgGhe: number
-    customer: string
-    note: string
-  }
-
-  const dailyItems: DailyRowItem[] = []
+  const dailyRows: HuskShipmentRow[] = []
 
   // A. Quét các chuyến ĐÃ CÓ trong sổ tổng "Xuat Trấu Cty" của ngày targetDateStr
   const mainSheet = findWorksheetSafe(workbook, SHEET_NAMES.MAIN)
@@ -243,20 +175,31 @@ export function generateDailyReports(
       if (rowDateNorm === normTargetDate) {
         const team = String(row.getCell('B').value || '').trim()
         const vehicleName = String(row.getCell('C').value || '').trim()
-        const kgXe = Number(row.getCell('D').value) || 0
-        const kgGhe = Number(row.getCell('E').value) || 0
+        const kgXe = readNumericCell(row.getCell('D').value)
+        const kgGhe = readNumericCell(row.getCell('E').value)
         const customer = String(row.getCell('H').value || '').trim()
         const note = String(row.getCell('I').value || '').trim()
 
         if (kgXe > 0 || kgGhe > 0) {
-          dailyItems.push({ team, vehicleName, kgXe, kgGhe, customer, note })
+          dailyRows.push({
+            rowNumber: r,
+            dateIso: rowDateNorm,
+            dateDisplay,
+            team,
+            vehicleName,
+            kgXe,
+            kgGhe,
+            customer,
+            note,
+          })
         }
       }
     }
   }
 
   // B. Cộng thêm các phiếu ĐANG NHẬP MỚI trong pendingEntries có ngày = targetDateStr
-  for (const entry of pendingEntries) {
+  for (let i = 0; i < pendingEntries.length; i++) {
+    const entry = pendingEntries[i]
     if (normalizeDate(entry.date) !== normTargetDate) continue
     const kg = Number(entry.weightKg) || 0
     if (kg <= 0) continue
@@ -267,7 +210,10 @@ export function generateDailyReports(
     const customerName =
       sheetMeta?.mainCustomerName || entry.customer || entry.targetSheetName
 
-    dailyItems.push({
+    dailyRows.push({
+      rowNumber: 100000 + i,
+      dateIso: normTargetDate,
+      dateDisplay,
       team: entry.team || '',
       vehicleName: entry.vehicleName || '',
       kgXe: entry.type === 'Xe' ? kg : 0,
@@ -277,127 +223,12 @@ export function generateDailyReports(
     })
   }
 
-  // C. Tính toán các chỉ số tổng hợp của ngày
-  let totalKg = 0
-  let hdKg = 0
-  let csKg = 0
-  let xeKg = 0
-  let xeCount = 0
-  let gheKg = 0
-  let gheCount = 0
-
-  let nsxKg = 0
-  let nsxCount = 0
-  let xnkKg = 0
-  let xnkCount = 0
-
-  const customerAggMap = new Map<string, DailyCustomerAgg>()
-
-  for (const item of dailyItems) {
-    const rowKg = item.kgXe + item.kgGhe
-    totalKg += rowKg
-
-    if (/cơ\s*sở|cs\s*[12]/i.test(item.note)) {
-      csKg += rowKg
-    } else {
-      hdKg += rowKg
-    }
-
-    if (item.kgXe > 0) {
-      xeKg += item.kgXe
-      xeCount++
-      if (/nsx/i.test(item.team)) {
-        nsxKg += item.kgXe
-        nsxCount++
-      } else if (/xnk/i.test(item.team)) {
-        xnkKg += item.kgXe
-        xnkCount++
-      }
-    }
-
-    if (item.kgGhe > 0) {
-      gheKg += item.kgGhe
-      gheCount++
-    }
-
-    const displayCust = getCustomerReportDisplayName(item.customer)
-    const key = displayCust.toUpperCase()
-    const existing = customerAggMap.get(key) || {
-      displayName: displayCust,
-      totalKg: 0,
-      xeCount: 0,
-      gheCount: 0,
-      vehicles: [] as DailyVehicleDetail[],
-    }
-    existing.totalKg += rowKg
-    if (item.kgXe > 0) {
-      existing.xeCount++
-      existing.vehicles.push({
-        vehicleName: item.vehicleName,
-        type: 'Xe',
-        weightKg: item.kgXe,
-        team: item.team,
-        note: item.note,
-        customer: item.customer,
-      })
-    }
-    if (item.kgGhe > 0) {
-      existing.gheCount++
-      existing.vehicles.push({
-        vehicleName: item.vehicleName,
-        type: 'Ghe',
-        weightKg: item.kgGhe,
-        team: item.team,
-        note: item.note,
-        customer: item.customer,
-      })
-    }
-    customerAggMap.set(key, existing)
-  }
-
-  // D. Dựng chuỗi văn bản Đoạn 1
-  const lines1: string[] = []
-  lines1.push(`Dạ em gửi báo cáo xuất trấu ngày ${dateDisplay}`)
-  lines1.push(`Tổng lượng: ${formatViNumber(totalKg)} kg`)
-  lines1.push(`Xuất HĐ: ${hdKg > 0 ? `${formatViNumber(hdKg)} kg` : 'Không xuất'}`)
-  lines1.push(`Xuất Cơ sở: ${csKg > 0 ? `${formatViNumber(csKg)} kg` : 'Không xuất'}`)
-
-  if (xeKg > 0) {
-    lines1.push(`1_Xuất xe: ${formatViNumber(xeKg)} kg (${pad2(xeCount)} xe)`)
-    if (nsxCount > 0 || xnkCount > 0) {
-      if (nsxCount > 0) lines1.push(`+ NSX: ${formatViNumber(nsxKg)} kg (${pad2(nsxCount)} xe)`)
-      if (xnkCount > 0) lines1.push(`+ XNK: ${formatViNumber(xnkKg)} kg (${pad2(xnkCount)} xe)`)
-    }
-  } else {
-    lines1.push(`1_Xuất xe: Không xuất xe`)
-  }
-
-  if (gheKg > 0) {
-    lines1.push(`2_ Xuất ghe: ${formatViNumber(gheKg)} kg (${pad2(gheCount)} ghe)`)
-  } else {
-    lines1.push(`2_ Xuất ghe: Không xuất ghe`)
-  }
-
-  lines1.push(`* Trong đó:`)
-  let custIdx = 1
-  customerAggMap.forEach((agg) => {
-    const vehicleParts: string[] = []
-    if (agg.xeCount > 0) vehicleParts.push(`${pad2(agg.xeCount)} xe`)
-    if (agg.gheCount > 0) vehicleParts.push(`${pad2(agg.gheCount)} ghe`)
-    const vehText = vehicleParts.length > 0 ? ` (${vehicleParts.join(', ')})` : ''
-    lines1.push(`${custIdx}_${agg.displayName}: ${formatViNumber(agg.totalKg)} kg${vehText}`)
-    // Chi tiết từng xe/ghe
-    for (const v of agg.vehicles) {
-      const prefix = v.type === 'Xe' ? '+ Xe' : '+ Ghe'
-      lines1.push(`  ${prefix} ${v.vehicleName}: ${formatViNumber(v.weightKg)} kg`)
-    }
-    custIdx++
-  })
-  if (customerAggMap.size === 0) {
-    lines1.push(`(Chưa có chuyến xuất nào trong ngày ${dateDisplay})`)
-  }
-
-  const dailyShipmentText = lines1.join('\n')
+  // C. Tổng hợp chuẩn dùng chung với trang /bao-cao-xuat-trau
+  const dailyReport = buildDailyHuskExportReport(dailyRows, normTargetDate)
+  const dailyShipmentText = dailyReport.plainText
+  const totalKg = dailyReport.totalKg
+  const hdKg = dailyReport.hdKg
+  const csKg = dailyReport.csKg
 
   // ─── 2. TỔNG HỢP BÁO CÁO HỢP ĐỒNG & TỒN KHO (ĐOẠN 2) ──────────────────────
   const tongHdSheet = findWorksheetSafe(workbook, SHEET_NAMES.SUMMARY)
@@ -412,7 +243,12 @@ export function generateDailyReports(
     // Tính số kg mới xuất theo từng (sheetName, sumCell) từ pendingEntries (chỉ tính các phiếu xuất HĐ)
     const addedByTarget = new Map<string, number>()
     for (const entry of pendingEntries) {
-      if (/cơ\s*sở|cs\s*[12]/i.test(entry.note || '')) continue
+      if (
+        isCoSoRow(entry.note || '', entry.customer || '') ||
+        isOutsideContractRow(entry.note || '')
+      ) {
+        continue
+      }
       const kg = Number(entry.weightKg) || 0
       if (kg <= 0 || !entry.targetSheetName) continue
 

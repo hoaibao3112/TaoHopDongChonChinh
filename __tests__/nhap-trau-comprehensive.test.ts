@@ -695,8 +695,10 @@ describe('3. Kiểm tra Ghi Excel Toàn Diện (Excel Engine End-to-End)', () =>
     expect(report.dailyShipmentText).toContain('Xuất HĐ: 8.500 kg');
     expect(report.dailyShipmentText).toContain('Xuất Cơ sở: 25.000 kg');
     expect(report.dailyShipmentText).toContain('1_Xuất xe: 8.500 kg (01 xe)');
-    expect(report.dailyShipmentText).toContain('2_ Xuất ghe: 25.000 kg (01 ghe)');
-    expect(report.dailyShipmentText).toContain('1_Chị 7 (CTC): 33.500 kg (01 xe, 01 ghe)');
+    expect(report.dailyShipmentText).toContain('    + NSX: 8.500 kg (01 xe)');
+    expect(report.dailyShipmentText).toContain('2_Xuất ghe: 25.000 kg (01 ghe)_XNK');
+    expect(report.dailyShipmentText).toContain('    1_Chị 7: 8.500 kg (01 xe)');
+    expect(report.dailyShipmentText).toContain('    2_Ghe An Giang: 25.000 kg (01 ghe)');
   });
 
   describe('8. Quy tắc đặt tên tab khách hàng & số thứ tự hợp đồng (Naming Convention)', () => {

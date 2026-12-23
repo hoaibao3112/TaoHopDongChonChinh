@@ -74,18 +74,24 @@ export function proxy(request: NextRequest): NextResponse {
     }
   }
 
-  // 3. Phân quyền cho Đội Trấu ('husk') với mật khẩu teamlua: Chỉ vào Xuất Trấu (/xuat-trau)
+  // 3. Phân quyền cho Đội Trấu ('husk') với mật khẩu teamlua: Vào Xuất Trấu (/xuat-trau) và Báo Cáo Xuất Trấu (/bao-cao-xuat-trau)
   if (role === 'husk') {
-    if (!pathname.startsWith('/xuat-trau') && !pathname.startsWith('/api/husk')) {
+    if (
+      !pathname.startsWith('/xuat-trau') &&
+      !pathname.startsWith('/bao-cao-xuat-trau') &&
+      !pathname.startsWith('/api/husk') &&
+      !pathname.startsWith('/api/bao-cao-xuat-trau')
+    ) {
       return NextResponse.redirect(new URL('/xuat-trau', request.url));
     }
   }
 
-  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay, /bao-cao-luc-xay, /thong-ke-lua, /nhap-phieu-can, /loc-file-lua, /bang-ke và /tru-hop-dong
+  // 4. Phân quyền cho Báo Cáo ('baocao') với mật khẩu baocao: Chỉ vào /bao-cao-chua-xay, /bao-cao-luc-xay, /bao-cao-xuat-trau, /thong-ke-lua, /nhap-phieu-can, /loc-file-lua, /bang-ke và /tru-hop-dong
   if (role === 'baocao') {
     if (
       !pathname.startsWith('/bao-cao-chua-xay') &&
       !pathname.startsWith('/bao-cao-luc-xay') &&
+      !pathname.startsWith('/bao-cao-xuat-trau') &&
       !pathname.startsWith('/bao-cao-hop-dong') &&
       !pathname.startsWith('/bao-cao-tien-do') &&
       !pathname.startsWith('/ke-hoach-thu-mua') &&
@@ -101,10 +107,11 @@ export function proxy(request: NextRequest): NextResponse {
     }
   }
 
-  // 5. Phân quyền cho Chị Ngọc ('chingoc') với mật khẩu chingoc: Vào /bao-cao-nhap-ngay, /bao-cao-hop-dong, /nhap-phieu-can, /loc-file-lua, /bang-ke và /tru-hop-dong
+  // 5. Phân quyền cho Chị Ngọc ('chingoc') với mật khẩu chingoc: Vào /bao-cao-nhap-ngay, /bao-cao-xuat-trau, /bao-cao-hop-dong, /nhap-phieu-can, /loc-file-lua, /bang-ke và /tru-hop-dong
   if (role === 'chingoc') {
     if (
       !pathname.startsWith('/bao-cao-nhap-ngay') &&
+      !pathname.startsWith('/bao-cao-xuat-trau') &&
       !pathname.startsWith('/bao-cao-hop-dong') &&
       !pathname.startsWith('/bao-cao-tien-do') &&
       !pathname.startsWith('/ke-hoach-thu-mua') &&

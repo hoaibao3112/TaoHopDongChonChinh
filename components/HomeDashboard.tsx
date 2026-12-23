@@ -209,6 +209,13 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         description: 'Tổng hợp Lức 1, Lức 2 & Lức NSX theo ngày xay & tháng',
       },
       {
+        label: 'Báo Cáo Trấu',
+        href: '/bao-cao-xuat-trau',
+        icon: '🚛',
+        badge: 'Mới',
+        description: 'Tổng hợp file Xuất Trấu công ty theo ngày ra giao diện HTML chuẩn gửi Zalo',
+      },
+      {
         label: 'Báo Cáo Hợp Đồng',
         href: '/bao-cao-hop-dong',
         icon: '📑',

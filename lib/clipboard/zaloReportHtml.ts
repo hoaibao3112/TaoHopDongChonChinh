@@ -20,6 +20,7 @@ const ZALO_COLORS: Record<string, ZaloStyleSpec> = {
   tealBold: { color: '#15a85f', rgb: 'rgb(21, 168, 95)', bold: true },
   navyBold: { color: '#0f172a', rgb: 'rgb(15, 23, 42)', bold: true },
   darkBold: { color: '#0f172a', rgb: 'rgb(15, 23, 42)', bold: true },
+  darkItalicUnderline: { color: '#0f172a', rgb: 'rgb(15, 23, 42)', italic: true, underline: true },
   muted: { color: '#64748b', rgb: 'rgb(100, 116, 139)' },
 };
 
@@ -216,20 +217,15 @@ export function formatLucXayZaloHtml(plainText: string): string {
  */
 export function formatNhapTrauZaloHtml(plainText: string): string {
   const lines = plainText.split(/\r?\n/);
+  let inContractSection = false;
+
   const htmlLines = lines.map((line) => {
     if (!line.trim()) return '';
 
-    // Đoạn 1 header: "Dạ em gửi báo cáo xuất trấu ngày 10/11/2026"
-    const xuatHeaderMatch = line.match(
-      /^(Dạ\s+em\s+gửi\s+)(báo cáo xuất trấu)(\s+ngày\s+)(.+)$/i
-    );
-    if (xuatHeaderMatch) {
-      return (
-        escapeHtml(xuatHeaderMatch[1]) +
-        span(ZALO_COLORS.greenBold, xuatHeaderMatch[2]) +
-        escapeHtml(xuatHeaderMatch[3]) +
-        span(ZALO_COLORS.redBold, xuatHeaderMatch[4])
-      );
+    // Đoạn 1 header: "Dạ em gửi báo cáo xuất trấu ngày 22/12/2026" -> toàn dòng chữ đỏ
+    if (/^Dạ\s+em\s+gửi\s+báo cáo xuất trấu\s+ngày\s+.+$/i.test(line)) {
+      inContractSection = false;
+      return span(ZALO_COLORS.red, line);
     }
 
     // Đoạn 2 header: "Dạ em gửi báo cáo hợp đồng & xuất trấu:"
@@ -237,6 +233,7 @@ export function formatNhapTrauZaloHtml(plainText: string): string {
       /^(Dạ\s+em\s+gửi\s+)(báo cáo hợp đồng\s*&\s*xuất trấu:.*)$/i
     );
     if (hdHeaderMatch) {
+      inContractSection = true;
       return escapeHtml(hdHeaderMatch[1]) + span(ZALO_COLORS.blueBold, hdHeaderMatch[2]);
     }
 
@@ -245,21 +242,48 @@ export function formatNhapTrauZaloHtml(plainText: string): string {
       return span(ZALO_COLORS.redBold, line);
     }
 
-    // "Tổng lượng: ..." | "Tổng tồn: ..." | "Xuất HĐ: ..." | "Xuất Cơ sở: ..."
-    const keyMetricMatch = line.match(
-      /^((?:Tổng lượng|Tổng tồn|Xuất HĐ|Xuất Cơ sở):)(\s*)(.+)$/i
+    // Đoạn 2 metrics ("Tổng tồn: ..." hoặc "Xuất HĐ: ... (kg)")
+    if (inContractSection) {
+      const contractMetricMatch = line.match(
+        /^((?:Tổng tồn|Xuất HĐ):)(\s*)(.+)$/i
+      );
+      if (contractMetricMatch) {
+        const isTotal = /^tổng/i.test(contractMetricMatch[1]);
+        return (
+          span(ZALO_COLORS.darkBold, contractMetricMatch[1]) +
+          escapeHtml(contractMetricMatch[2]) +
+          span(isTotal ? ZALO_COLORS.redBold : ZALO_COLORS.blueBold, contractMetricMatch[3])
+        );
+      }
+    }
+
+    // Đoạn 1 metrics: "Tổng lượng:", "Xuất HĐ:", "Xuất Cơ sở:", "Xuất Ngoài HĐ:"
+    // -> Nhãn đỏ đậm + giá trị xanh lá đậm (khớp ảnh mẫu Zalo)
+    const dailyMetricMatch = line.match(
+      /^((?:Tổng lượng|Xuất HĐ|Xuất Cơ sở|Xuất Ngoài HĐ):)(\s*)(.+)$/i
     );
-    if (keyMetricMatch) {
-      const isTotal = /^tổng/i.test(keyMetricMatch[1]);
+    if (dailyMetricMatch) {
       return (
-        span(ZALO_COLORS.darkBold, keyMetricMatch[1]) +
-        escapeHtml(keyMetricMatch[2]) +
-        span(isTotal ? ZALO_COLORS.redBold : ZALO_COLORS.blueBold, keyMetricMatch[3])
+        span(ZALO_COLORS.redBold, dailyMetricMatch[1]) +
+        escapeHtml(dailyMetricMatch[2]) +
+        span(ZALO_COLORS.greenBold, dailyMetricMatch[3])
       );
     }
 
-    // "Tổng: 12 hợp đồng" | "* Trong đó:"
-    if (/^(Tổng:\s*\d+\s*hợp đồng|\*\s*Trong đó:)/i.test(line)) {
+    // "1_Xuất xe: ..." | "2_Xuất ghe: ..." -> đen đậm
+    if (/^[12]_\s*Xuất\s+(?:xe|ghe):/i.test(line)) {
+      return span(ZALO_COLORS.darkBold, line);
+    }
+
+    // "* Trong đó:" -> đen nghiêng gạch chân (Đoạn 1) hoặc đen đậm (Đoạn 2)
+    if (/^\*\s*Trong đó:/i.test(line)) {
+      return inContractSection
+        ? span(ZALO_COLORS.darkBold, line)
+        : span(ZALO_COLORS.darkItalicUnderline, line);
+    }
+
+    // "Tổng: 12 hợp đồng"
+    if (/^Tổng:\s*\d+\s*hợp đồng/i.test(line)) {
       return span(ZALO_COLORS.darkBold, line);
     }
 
@@ -284,6 +308,12 @@ export function formatNhapTrauZaloHtml(plainText: string): string {
           ? span(ZALO_COLORS.redBoldItalic, contractLineMatch[4])
           : '')
       );
+    }
+
+    // Giữ khoảng trắng thụt lề đầu dòng (&nbsp;) cho "+ XNK:", "+ NSX:", "1_Trang Bến Tre: ..."
+    const indentMatch = line.match(/^(\s+)(.+)$/);
+    if (indentMatch) {
+      return '&nbsp;'.repeat(indentMatch[1].length) + escapeHtml(indentMatch[2]);
     }
 
     return escapeHtml(line);

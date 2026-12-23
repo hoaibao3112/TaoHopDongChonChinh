@@ -42,6 +42,7 @@ export default function AppHeader() {
   const isXuatNSXTM = pathname.startsWith('/xuat-nsx-tm');
   const isChumLo = pathname.startsWith('/chum-lo');
   const isXuatTrau = pathname.startsWith('/xuat-trau');
+  const isBaoCaoXuatTrau = pathname.startsWith('/bao-cao-xuat-trau');
   const isBaoCao = pathname.startsWith('/bao-cao-chua-xay');
   const isBaoCaoNhapNgay = pathname.startsWith('/bao-cao-nhap-ngay');
   const isBaoCaoHopDong = pathname.startsWith('/bao-cao-hop-dong');
@@ -168,6 +169,14 @@ export default function AppHeader() {
     role === null;
   const canAccessPayroll = role === 'payroll' || role === 'admin' || role === null;
   const canAccessHusk = role === 'husk' || role === 'payroll' || role === 'admin' || role === null;
+  const canAccessBaoCaoXuatTrau =
+    role === 'husk' ||
+    role === 'payroll' ||
+    role === 'baocao' ||
+    role === 'chingoc' ||
+    role === 'dangtai' ||
+    role === 'admin' ||
+    role === null;
   const canAccessBaoCao = role === 'baocao' || role === 'admin';
   const canAccessBaoCaoNhapNgay = role === 'chingoc' || role === 'admin';
   const canAccessBaoCaoHopDong =
@@ -586,6 +595,23 @@ export default function AppHeader() {
             >
               <span className="text-sm sm:text-base">🚛</span>
               <span>Nhập Trấu (Xe &amp; Ghe)</span>
+              <span className="rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                Mới
+              </span>
+            </Link>
+          )}
+
+          {canAccessBaoCaoXuatTrau && (
+            <Link
+              href="/bao-cao-xuat-trau"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isBaoCaoXuatTrau
+                  ? 'bg-white text-amber-900 shadow-sm ring-1 ring-amber-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">🚛</span>
+              <span>Báo Cáo Trấu</span>
               <span className="rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
