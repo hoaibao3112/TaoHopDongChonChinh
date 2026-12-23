@@ -275,7 +275,7 @@ export default function BaoCaoXuatTrauView() {
   if (!isHydrated) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-slate-500">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-amber-200 border-t-amber-600 mb-3" />
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-teal-200 border-t-teal-600 mb-3" />
         <p className="text-sm font-semibold">Đang khởi tạo Báo Cáo Xuất Trấu Ngày...</p>
       </div>
     );
@@ -304,30 +304,30 @@ export default function BaoCaoXuatTrauView() {
         }}
         className={`rounded-3xl border p-6 text-white shadow-xl transition-all ${
           isDragging
-            ? 'border-amber-300 bg-gradient-to-r from-amber-800 via-orange-800 to-amber-900 ring-4 ring-amber-400/40'
-            : 'border-amber-200 bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900'
+            ? 'border-teal-300 bg-gradient-to-r from-teal-600 via-cyan-600 to-emerald-600 ring-4 ring-teal-300/50'
+            : 'border-teal-200 bg-gradient-to-r from-teal-700 via-cyan-700 to-emerald-700'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 text-lg">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/20 text-lg">
                 🚛
               </span>
-              <span className="rounded-full bg-amber-500/25 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-200 ring-1 ring-amber-400/30">
+              <span className="rounded-full bg-white/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-teal-50 ring-1 ring-white/30">
                 Tổng hợp từ sheet Xuat Trấu Cty
               </span>
             </div>
             <h1 className="mt-2.5 text-xl sm:text-2xl font-black tracking-tight text-white">
               Báo Cáo Xuất Trấu Hằng Ngày (HTML)
             </h1>
-            <p className="mt-1 text-xs sm:text-sm text-amber-100/85 max-w-2xl">
+            <p className="mt-1 text-xs sm:text-sm text-teal-50/90 max-w-2xl">
               Kéo-thả hoặc chọn file Excel xuất trấu công ty mỗi sáng để tự động tổng hợp báo cáo ngày hôm trước chuẩn màu Zalo PC.
             </p>
             {fileName && (
-              <div className="mt-2.5 inline-flex flex-wrap items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-medium text-amber-100 border border-white/15">
+              <div className="mt-2.5 inline-flex flex-wrap items-center gap-2 rounded-xl bg-white/15 px-3 py-1.5 text-[11px] font-medium text-teal-50 border border-white/25">
                 <span className="font-bold text-white">📎 {fileName}</span>
-                {sourceLabel && <span className="text-amber-200/80">• {sourceLabel}</span>}
+                {sourceLabel && <span className="text-teal-100/90">• {sourceLabel}</span>}
                 <span>• {rows.length.toLocaleString('vi-VN')} chuyến</span>
               </div>
             )}
@@ -345,7 +345,7 @@ export default function BaoCaoXuatTrauView() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isLoadingFile}
-              className="rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-md disabled:opacity-50 transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+              className="rounded-xl bg-white hover:bg-teal-50 px-4 py-2.5 text-xs font-black text-teal-800 shadow-md disabled:opacity-50 transition cursor-pointer flex items-center gap-1.5 active:scale-95"
             >
               <span>{isLoadingFile ? '⏳' : '📤'}</span>
               <span>{isLoadingFile ? 'Đang đọc file...' : 'Chọn / Thả File Xuất Trấu (.xlsx)'}</span>
@@ -354,7 +354,7 @@ export default function BaoCaoXuatTrauView() {
               type="button"
               onClick={() => void loadSampleFromServer()}
               disabled={isLoadingFile}
-              className="rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 px-3.5 py-2.5 text-xs font-bold text-white disabled:opacity-50 transition cursor-pointer"
+              className="rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 px-3.5 py-2.5 text-xs font-bold text-white disabled:opacity-50 transition cursor-pointer"
             >
               📄 Nạp File Hệ Thống
             </button>
@@ -383,11 +383,11 @@ export default function BaoCaoXuatTrauView() {
       )}
 
       {/* Thanh chọn ngày báo cáo */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-xs">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/55 p-4 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5">
           <label
             htmlFor="husk-report-date"
-            className="text-xs font-bold text-slate-800 whitespace-nowrap"
+            className="text-xs font-bold text-teal-950 whitespace-nowrap"
           >
             📅 Ngày xuất trấu báo cáo:
           </label>
@@ -396,7 +396,7 @@ export default function BaoCaoXuatTrauView() {
             type="date"
             value={reportDateIso}
             onChange={(e) => e.target.value && setReportDateIso(e.target.value)}
-            className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-amber-500 focus:outline-none"
+            className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-500 focus:outline-none"
           />
 
           {availableDates.length > 0 && (
@@ -404,7 +404,7 @@ export default function BaoCaoXuatTrauView() {
               aria-label="Chọn nhanh ngày có dữ liệu trong file"
               value={availableDates.includes(reportDateIso) ? reportDateIso : ''}
               onChange={(e) => e.target.value && setReportDateIso(e.target.value)}
-              className="rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-amber-500 focus:outline-none"
+              className="rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-teal-500 focus:outline-none"
             >
               <option value="">-- Chọn ngày có trong file --</option>
               {availableDates.slice(0, 60).map((d) => (
@@ -418,7 +418,7 @@ export default function BaoCaoXuatTrauView() {
           <button
             type="button"
             onClick={() => setReportDateIso(getYesterdayIsoVN())}
-            className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100/70 transition cursor-pointer"
+            className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100/70 transition cursor-pointer"
           >
             ⏪ Lùi 1 ngày ({formatDateDDMMYYYY(defaultYesterdayIso)})
           </button>

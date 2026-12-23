@@ -606,13 +606,13 @@ export default function AppHeader() {
               href="/bao-cao-xuat-trau"
               className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoXuatTrau
-                  ? 'bg-white text-amber-900 shadow-sm ring-1 ring-amber-500/30 font-black scale-[1.02]'
+                  ? 'bg-white text-teal-800 shadow-sm ring-1 ring-teal-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
               <span className="text-sm sm:text-base">🚛</span>
               <span>Báo Cáo Trấu</span>
-              <span className="rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+              <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
             </Link>
