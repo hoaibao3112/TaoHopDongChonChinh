@@ -4,7 +4,16 @@ import { finalizeWorkbookWithPrintSetup } from '@/lib/excel/excelPrintHelper';
 import { sanitizeExcelCell } from '@/lib/excel/sanitizeCell';
 import { requireAuthRoles } from '@/lib/auth';
 import { NSXTMEntry, NSXTMPayload } from '@/lib/rice-payroll/nsx-tm-types';
-import { parseDateSortKey, sortEntriesByDate } from '@/lib/rice-payroll/nsx-tm-utils';
+import {
+  resolveExportSayUnitPrices,
+  sortEntriesByDate,
+} from '@/lib/rice-payroll/nsx-tm-utils';
+
+function formatViDots(num: number): string {
+  return Math.round(num)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
 
 export const runtime = 'nodejs';
 
@@ -99,7 +108,9 @@ function buildSheetQuy(
   year: number,
   entries: NSXTMEntry[],
   preparerName = 'Võ Hoàng Cẩm Tiên',
-  approverName = 'Huỳnh Anh Phát Thịnh'
+  approverName = 'Huỳnh Anh Phát Thịnh',
+  sayXePrice = 25000,
+  sayGhePrice = 15000
 ) {
   const sortedEntries = sortEntriesByDate(entries);
   const mm = String(month).padStart(2, '0');
@@ -175,8 +186,8 @@ function buildSheetQuy(
   setCell(ws, 'E7', 's', 'KG', styleHeader());
   setCell(ws, 'F7', 's', 'TẤN', styleHeader());
   setCell(ws, 'G7', 's', 'BAO', styleHeader());
-  setCell(ws, 'H7', 's', 'XE\n(25.000Đ/TẤN)', styleHeader());
-  setCell(ws, 'I7', 's', 'GHE\n(15.000Đ/TẤN)', styleHeader());
+  setCell(ws, 'H7', 's', `XE\n(${formatViDots(sayXePrice)}Đ/TẤN)`, styleHeader());
+  setCell(ws, 'I7', 's', `GHE\n(${formatViDots(sayGhePrice)}Đ/TẤN)`, styleHeader());
   for (const c of ['J','K','L','M','N','O','P','Q','R','S']) setCell(ws, `${c}7`, 's', '', styleHeader());
 
   // Data rows
@@ -304,7 +315,9 @@ function buildSheetDuc(
   year: number,
   entries: NSXTMEntry[],
   preparerName = 'Võ Hoàng Cẩm Tiên',
-  approverName = 'Huỳnh Anh Phát Thịnh'
+  approverName = 'Huỳnh Anh Phát Thịnh',
+  sayXePrice = 25000,
+  sayGhePrice = 15000
 ) {
   const sortedEntries = sortEntriesByDate(entries);
   const mm = String(month).padStart(2, '0');
@@ -389,8 +402,8 @@ function buildSheetDuc(
   setCell(ws, 'H7', 's', 'KG', styleHeader());
   setCell(ws, 'I7', 's', 'TẤN', styleHeader());
   setCell(ws, 'J7', 's', 'BAO', styleHeader());
-  setCell(ws, 'K7', 's', 'XE\n(25.000Đ/TẤN)', styleHeader());
-  setCell(ws, 'L7', 's', 'GHE\n(15.000Đ/TẤN)', styleHeader());
+  setCell(ws, 'K7', 's', `XE\n(${formatViDots(sayXePrice)}Đ/TẤN)`, styleHeader());
+  setCell(ws, 'L7', 's', `GHE\n(${formatViDots(sayGhePrice)}Đ/TẤN)`, styleHeader());
   for (const c of ['M','N','O','P','Q','R','S','T','U','V']) setCell(ws, `${c}7`, 's', '', styleHeader());
 
   // Data rows
@@ -529,9 +542,17 @@ export async function POST(req: NextRequest) {
       year = 2026,
       targetTeam = 'QUÝ',
       entries = [],
+      sayXeUnitPrice,
+      sayGheUnitPrice,
       preparerName = 'Võ Hoàng Cẩm Tiên',
       approverName = 'Huỳnh Anh Phát Thịnh',
     } = body;
+
+    const { sayXePrice, sayGhePrice } = resolveExportSayUnitPrices(
+      entries,
+      sayXeUnitPrice,
+      sayGheUnitPrice
+    );
 
     const mm = String(month).padStart(2, '0');
     const yyyy = String(year);
@@ -543,15 +564,15 @@ export async function POST(req: NextRequest) {
     let fileName = '';
 
     if (targetTeam === 'ĐỨC') {
-      buildSheetDuc(wb, month, year, entriesDuc, preparerName, approverName);
+      buildSheetDuc(wb, month, year, entriesDuc, preparerName, approverName, sayXePrice, sayGhePrice);
       fileName = `LUONG_THANG_DOI_DUC_T${mm}_${yyyy}.xlsx`;
     } else if (targetTeam === 'QUÝ') {
-      buildSheetQuy(wb, month, year, entriesQuy, preparerName, approverName);
+      buildSheetQuy(wb, month, year, entriesQuy, preparerName, approverName, sayXePrice, sayGhePrice);
       fileName = `LUONG_THANG_DOI_QUY_T${mm}_${yyyy}.xlsx`;
     } else {
       // Trường hợp ALL: tạo cả 2 sheet trong 1 file tổng
-      buildSheetDuc(wb, month, year, entriesDuc, preparerName, approverName);
-      buildSheetQuy(wb, month, year, entriesQuy, preparerName, approverName);
+      buildSheetDuc(wb, month, year, entriesDuc, preparerName, approverName, sayXePrice, sayGhePrice);
+      buildSheetQuy(wb, month, year, entriesQuy, preparerName, approverName, sayXePrice, sayGhePrice);
       fileName = `TONG_HOP_LUONG_NSX_TM_T${mm}_${yyyy}.xlsx`;
     }
 

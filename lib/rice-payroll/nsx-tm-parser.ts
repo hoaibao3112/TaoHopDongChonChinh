@@ -7,6 +7,9 @@ import {
   autoAssignAlternating2Days,
   autoAssignAlternating1Day,
   parseVnDate,
+  DEFAULT_NSX_TM_SAY_XE_PRICE,
+  DEFAULT_NSX_TM_SAY_GHE_PRICE,
+  DEFAULT_NSX_TM_LUA_KHO_PRICE,
 } from './nsx-tm-utils';
 
 export {
@@ -69,7 +72,7 @@ export function parseLuaTuoiWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
     const vType = detectVehicleType(vehicle);
 
     // Đơn giá: Xe = 25.000 đ/tấn, Ghe = 15.000 đ/tấn
-    const pricePerTon = vType === 'XE' ? 25000 : 15000;
+    const pricePerTon = vType === 'XE' ? DEFAULT_NSX_TM_SAY_XE_PRICE : DEFAULT_NSX_TM_SAY_GHE_PRICE;
 
     // Tấn quy đổi làm tròn theo nguyên tắc: >= 600kg làm tròn lên 1 tấn, < 600kg làm tròn xuống
     const tons = roundRiceTons(kg);
@@ -102,8 +105,8 @@ export function parseLuaTuoiWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
       jobDescription: workDesc,
       weightKg: kg,
       roundedTons: tons,
-      unitPriceSayXe: vType === 'XE' ? 25000 : 0,
-      unitPriceSayGhe: vType === 'GHE' ? 15000 : 0,
+      unitPriceSayXe: vType === 'XE' ? DEFAULT_NSX_TM_SAY_XE_PRICE : 0,
+      unitPriceSayGhe: vType === 'GHE' ? DEFAULT_NSX_TM_SAY_GHE_PRICE : 0,
       thanhTienSay: amount,
       thanhTienLuaKho: 0,
       tongThanhTien: amount,
@@ -156,7 +159,7 @@ export function parseLuaKhoWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
     const vType = detectVehicleType(vehicle);
 
     // Đơn giá lúa khô NSX TM: 20.000 đ/tấn
-    const pricePerTon = 20000;
+    const pricePerTon = DEFAULT_NSX_TM_LUA_KHO_PRICE;
     const tons = roundRiceTons(kg);
     const amount = tons * pricePerTon;
 
@@ -187,7 +190,7 @@ export function parseLuaKhoWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
       jobDescription: workDesc,
       weightKg: kg,
       roundedTons: tons,
-      unitPriceLuaKho: 20000,
+      unitPriceLuaKho: DEFAULT_NSX_TM_LUA_KHO_PRICE,
       thanhTienSay: 0,
       thanhTienLuaKho: amount,
       tongThanhTien: amount,

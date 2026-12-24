@@ -29,6 +29,15 @@ import {
 import {
   autoAssignAlternating2Days,
   autoAssignAlternating1Day,
+  DEFAULT_NSX_TM_SAY_XE_PRICE,
+  DEFAULT_NSX_TM_SAY_GHE_PRICE,
+  DEFAULT_NSX_TM_LUA_KHO_PRICE,
+  DEFAULT_NSX_TM_TRAU_GHE_PRICE,
+  applySayUnitPricesToEntries,
+  applyTrauGheUnitPriceToEntries,
+  computeNSXTMEntryTotal,
+  isTrauGheEntry,
+  normalizeNonNegativePrice,
 } from '@/lib/rice-payroll/nsx-tm-utils';
 import { roundRiceTons } from '@/lib/rice-payroll/rounding';
 import { getCurrentMonthKey } from '@/lib/rice-payroll/month-utils';
@@ -45,15 +54,25 @@ function formatMoney(num: number): string {
 }
 
 const TRAU_GHE_PRICE_STORAGE_KEY = 'nsx_tm_trau_ghe_unit_price';
+const SAY_XE_PRICE_STORAGE_KEY = 'nsx_tm_say_xe_unit_price';
+const SAY_GHE_PRICE_STORAGE_KEY = 'nsx_tm_say_ghe_unit_price';
 
-function isTrauGheEntry(e: NSXTMEntry): boolean {
-  const isTrau =
-    Boolean(e.unitPriceXuatTrau && e.unitPriceXuatTrau > 0) ||
-    e.riceType === 'Trấu' ||
-    /trấu/i.test(e.jobDescription || '');
-  if (!isTrau) return false;
-  if (e.vehicleType === 'XE' && !/ghe/i.test(e.jobDescription || '')) return false;
-  return e.vehicleType === 'GHE' || /ghe/i.test(e.jobDescription || '');
+function readStoredPrice(storageKey: string, fallback: number): number {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    return saved !== null ? normalizeNonNegativePrice(saved, fallback) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredPrice(storageKey: string, price: number): void {
+  try {
+    localStorage.setItem(storageKey, String(price));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export default function RiceNhapNSXTMView() {
@@ -84,43 +103,91 @@ export default function RiceNhapNSXTMView() {
   const [manualType, setManualType] = useState<'TRAU' | 'GAO' | 'VO_BON' | 'SAY'>('TRAU');
 
   // Đơn giá Trấu Ghe toàn bảng (mặc định 11.000 đ/tấn, chỉnh 1 chỗ áp dụng cho toàn bộ Trấu Ghe)
-  const [trauGheUnitPrice, setTrauGheUnitPrice] = useState<number>(() => {
-    if (typeof window === 'undefined') return 11000;
-    try {
-      const saved = localStorage.getItem(TRAU_GHE_PRICE_STORAGE_KEY);
-      const parsed = saved !== null ? Number(saved) : NaN;
-      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 11000;
-    } catch {
-      return 11000;
-    }
-  });
+  const [trauGheUnitPrice, setTrauGheUnitPrice] = useState<number>(() =>
+    readStoredPrice(TRAU_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_TRAU_GHE_PRICE)
+  );
   const trauGheUnitPriceRef = useRef<number>(trauGheUnitPrice);
   useEffect(() => {
     trauGheUnitPriceRef.current = trauGheUnitPrice;
   }, [trauGheUnitPrice]);
+
+  // Đơn giá Sấy Lúa Tươi theo Xe (25.000 đ/tấn) & Ghe (15.000 đ/tấn) — tách biệt hoàn toàn với Lúa Khô & Trấu
+  const [sayXeUnitPrice, setSayXeUnitPrice] = useState<number>(() =>
+    readStoredPrice(SAY_XE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_XE_PRICE)
+  );
+  const [sayGheUnitPrice, setSayGheUnitPrice] = useState<number>(() =>
+    readStoredPrice(SAY_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_GHE_PRICE)
+  );
+  const [sayXePriceText, setSayXePriceText] = useState<string>(() =>
+    String(readStoredPrice(SAY_XE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_XE_PRICE))
+  );
+  const [sayGhePriceText, setSayGhePriceText] = useState<string>(() =>
+    String(readStoredPrice(SAY_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_GHE_PRICE))
+  );
+  const sayXeUnitPriceRef = useRef<number>(sayXeUnitPrice);
+  const sayGheUnitPriceRef = useRef<number>(sayGheUnitPrice);
+  useEffect(() => {
+    sayXeUnitPriceRef.current = sayXeUnitPrice;
+  }, [sayXeUnitPrice]);
+  useEffect(() => {
+    sayGheUnitPriceRef.current = sayGheUnitPrice;
+  }, [sayGheUnitPrice]);
+
+  const applyFreshRicePrices = useCallback((nextXe: number, nextGhe: number) => {
+    const safeXe = normalizeNonNegativePrice(nextXe, DEFAULT_NSX_TM_SAY_XE_PRICE);
+    const safeGhe = normalizeNonNegativePrice(nextGhe, DEFAULT_NSX_TM_SAY_GHE_PRICE);
+    setSayXeUnitPrice(safeXe);
+    setSayGheUnitPrice(safeGhe);
+    sayXeUnitPriceRef.current = safeXe;
+    sayGheUnitPriceRef.current = safeGhe;
+    writeStoredPrice(SAY_XE_PRICE_STORAGE_KEY, safeXe);
+    writeStoredPrice(SAY_GHE_PRICE_STORAGE_KEY, safeGhe);
+    setAllEntries((prev) => applySayUnitPricesToEntries(prev, safeXe, safeGhe));
+  }, []);
+
+  const handleChangeSayXePrice = (rawValue: string) => {
+    setSayXePriceText(rawValue);
+    if (rawValue.trim() === '') {
+      applyFreshRicePrices(0, sayGheUnitPriceRef.current);
+      return;
+    }
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    applyFreshRicePrices(Math.round(parsed), sayGheUnitPriceRef.current);
+  };
+
+  const handleChangeSayGhePrice = (rawValue: string) => {
+    setSayGhePriceText(rawValue);
+    if (rawValue.trim() === '') {
+      applyFreshRicePrices(sayXeUnitPriceRef.current, 0);
+      return;
+    }
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    applyFreshRicePrices(sayXeUnitPriceRef.current, Math.round(parsed));
+  };
+
+  const handleBlurSayXePrice = () => {
+    setSayXePriceText(String(sayXeUnitPriceRef.current));
+  };
+
+  const handleBlurSayGhePrice = () => {
+    setSayGhePriceText(String(sayGheUnitPriceRef.current));
+  };
+
+  const handleResetSayPrices = () => {
+    setSayXePriceText(String(DEFAULT_NSX_TM_SAY_XE_PRICE));
+    setSayGhePriceText(String(DEFAULT_NSX_TM_SAY_GHE_PRICE));
+    applyFreshRicePrices(DEFAULT_NSX_TM_SAY_XE_PRICE, DEFAULT_NSX_TM_SAY_GHE_PRICE);
+  };
 
   const handleUpdateTrauGhePrice = (rawValue: string) => {
     const parsed = Number(rawValue);
     const nextPrice = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
     setTrauGheUnitPrice(nextPrice);
     trauGheUnitPriceRef.current = nextPrice;
-    try {
-      localStorage.setItem(TRAU_GHE_PRICE_STORAGE_KEY, String(nextPrice));
-    } catch {
-      // ignore storage errors
-    }
-    setAllEntries((prev) =>
-      prev.map((e) => {
-        if (!isTrauGheEntry(e)) return e;
-        const amount = Math.round((e.roundedTons || 0) * nextPrice);
-        return {
-          ...e,
-          unitPriceXuatTrau: nextPrice,
-          thanhTienXuatTrau: amount,
-          tongThanhTien: amount,
-        };
-      })
-    );
+    writeStoredPrice(TRAU_GHE_PRICE_STORAGE_KEY, nextPrice);
+    setAllEntries((prev) => applyTrauGheUnitPriceToEntries(prev, nextPrice));
   };
 
   // ── State: Modal Tách Mẻ / Thêm Thông Tin Mẻ Sấy (NSX TM) ───────────────
@@ -399,6 +466,8 @@ export default function RiceNhapNSXTMView() {
     fileTuoiName: string;
     fileKhoName: string;
     trauGheUnitPrice: number;
+    sayXeUnitPrice?: number;
+    sayGheUnitPrice?: number;
   }
 
   const nsxAutoSavePayload = useMemo<NhapNSXTMSavedPayload>(
@@ -409,8 +478,19 @@ export default function RiceNhapNSXTMView() {
       fileTuoiName,
       fileKhoName,
       trauGheUnitPrice,
+      sayXeUnitPrice,
+      sayGheUnitPrice,
     }),
-    [allEntries, selectedMonthKey, viewMode, fileTuoiName, fileKhoName, trauGheUnitPrice]
+    [
+      allEntries,
+      selectedMonthKey,
+      viewMode,
+      fileTuoiName,
+      fileKhoName,
+      trauGheUnitPrice,
+      sayXeUnitPrice,
+      sayGheUnitPrice,
+    ]
   );
 
   const readLegacyNhapNSXTM = useCallback((): NhapNSXTMSavedPayload | null => {
@@ -423,15 +503,15 @@ export default function RiceNhapNSXTMView() {
       const savedMode = localStorage.getItem('nsx_tm_view_mode');
       const mode: NSXTMViewMode =
         savedMode === 'ALL' || savedMode === 'ĐỨC' || savedMode === 'QUÝ' ? savedMode : 'ALL';
-      const priceRaw = localStorage.getItem(TRAU_GHE_PRICE_STORAGE_KEY);
-      const price = priceRaw !== null && Number.isFinite(Number(priceRaw)) ? Number(priceRaw) : 11000;
       return {
         allEntries: parsed as NSXTMEntry[],
         selectedMonthKey: savedMonth,
         viewMode: mode,
         fileTuoiName: localStorage.getItem('nsx_tm_file_tuoi_name') || '',
         fileKhoName: localStorage.getItem('nsx_tm_file_kho_name') || '',
-        trauGheUnitPrice: price,
+        trauGheUnitPrice: readStoredPrice(TRAU_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_TRAU_GHE_PRICE),
+        sayXeUnitPrice: readStoredPrice(SAY_XE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_XE_PRICE),
+        sayGheUnitPrice: readStoredPrice(SAY_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_GHE_PRICE),
       };
     } catch {
       return null;
@@ -440,16 +520,53 @@ export default function RiceNhapNSXTMView() {
 
   const handleHydrateNhapNSXTM = useCallback((saved: NhapNSXTMSavedPayload | null) => {
     if (saved) {
-      if (Array.isArray(saved.allEntries)) setAllEntries(saved.allEntries);
+      const hasSavedXe =
+        typeof saved.sayXeUnitPrice === 'number' &&
+        Number.isFinite(saved.sayXeUnitPrice) &&
+        saved.sayXeUnitPrice >= 0;
+      const hasSavedGhe =
+        typeof saved.sayGheUnitPrice === 'number' &&
+        Number.isFinite(saved.sayGheUnitPrice) &&
+        saved.sayGheUnitPrice >= 0;
+
+      const nextXe = hasSavedXe
+        ? Math.round(saved.sayXeUnitPrice!)
+        : readStoredPrice(SAY_XE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_XE_PRICE);
+      const nextGhe = hasSavedGhe
+        ? Math.round(saved.sayGheUnitPrice!)
+        : readStoredPrice(SAY_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_GHE_PRICE);
+
+      setSayXeUnitPrice(nextXe);
+      setSayGheUnitPrice(nextGhe);
+      setSayXePriceText(String(nextXe));
+      setSayGhePriceText(String(nextGhe));
+      sayXeUnitPriceRef.current = nextXe;
+      sayGheUnitPriceRef.current = nextGhe;
+      writeStoredPrice(SAY_XE_PRICE_STORAGE_KEY, nextXe);
+      writeStoredPrice(SAY_GHE_PRICE_STORAGE_KEY, nextGhe);
+
+      if (Array.isArray(saved.allEntries)) {
+        const hydratedEntries =
+          hasSavedXe || hasSavedGhe
+            ? applySayUnitPricesToEntries(saved.allEntries, nextXe, nextGhe)
+            : saved.allEntries;
+        setAllEntries(hydratedEntries);
+      }
       if (saved.selectedMonthKey) setSelectedMonthKey(saved.selectedMonthKey);
       if (saved.viewMode === 'ALL' || saved.viewMode === 'ĐỨC' || saved.viewMode === 'QUÝ') {
         setViewMode(saved.viewMode);
       }
       if (typeof saved.fileTuoiName === 'string') setFileTuoiName(saved.fileTuoiName);
       if (typeof saved.fileKhoName === 'string') setFileKhoName(saved.fileKhoName);
-      if (typeof saved.trauGheUnitPrice === 'number') {
-        setTrauGheUnitPrice(saved.trauGheUnitPrice);
-        trauGheUnitPriceRef.current = saved.trauGheUnitPrice;
+      if (
+        typeof saved.trauGheUnitPrice === 'number' &&
+        Number.isFinite(saved.trauGheUnitPrice) &&
+        saved.trauGheUnitPrice >= 0
+      ) {
+        const nextTrau = Math.round(saved.trauGheUnitPrice);
+        setTrauGheUnitPrice(nextTrau);
+        trauGheUnitPriceRef.current = nextTrau;
+        writeStoredPrice(TRAU_GHE_PRICE_STORAGE_KEY, nextTrau);
       }
     }
     setNsxDbReady(true);
@@ -714,24 +831,26 @@ export default function RiceNhapNSXTMView() {
           updated.roundedTons = tons;
 
           if (updated.source === 'LUA_TUOI') {
+            const vType = updated.vehicleType === 'XE' ? 'XE' : 'GHE';
             const unitPrice =
-              updated.vehicleType === 'XE'
-                ? updated.unitPriceSayXe || 25000
-                : updated.unitPriceSayGhe || 15000;
+              vType === 'XE'
+                ? (updated.unitPriceSayXe ?? sayXeUnitPriceRef.current)
+                : (updated.unitPriceSayGhe ?? sayGheUnitPriceRef.current);
+            updated.unitPriceSayXe = vType === 'XE' ? unitPrice : 0;
+            updated.unitPriceSayGhe = vType === 'GHE' ? unitPrice : 0;
             updated.thanhTienSay = Math.round(tons * unitPrice);
-            updated.tongThanhTien = updated.thanhTienSay;
+            updated.tongThanhTien = computeNSXTMEntryTotal(updated);
           } else if (updated.source === 'LUA_KHO') {
-            const unitPrice = updated.unitPriceLuaKho || 20000;
+            const unitPrice = updated.unitPriceLuaKho ?? DEFAULT_NSX_TM_LUA_KHO_PRICE;
             updated.thanhTienLuaKho = Math.round(tons * unitPrice);
-            updated.tongThanhTien = updated.thanhTienLuaKho;
-          } else if (updated.unitPriceXuatTrau) {
-            updated.thanhTienXuatTrau = Math.round(
-              tons * updated.unitPriceXuatTrau
-            );
-            updated.tongThanhTien = updated.thanhTienXuatTrau;
+            updated.tongThanhTien = computeNSXTMEntryTotal(updated);
+          } else if ((updated.unitPriceXuatTrau ?? 0) > 0 || isTrauGheEntry(updated)) {
+            const unitPrice = updated.unitPriceXuatTrau ?? trauGheUnitPriceRef.current;
+            updated.thanhTienXuatTrau = Math.round(tons * unitPrice);
+            updated.tongThanhTien = computeNSXTMEntryTotal(updated);
           } else if (updated.unitPriceVoBon) {
             updated.thanhTienVoBon = Math.round(tons * updated.unitPriceVoBon);
-            updated.tongThanhTien = updated.thanhTienVoBon;
+            updated.tongThanhTien = computeNSXTMEntryTotal(updated);
           } else if (updated.unitPriceXuatGao) {
             const bao =
               field === 'weightKg'
@@ -741,19 +860,19 @@ export default function RiceNhapNSXTMView() {
             updated.thanhTienXuatGao = Math.round(
               bao * updated.unitPriceXuatGao
             );
-            updated.tongThanhTien = updated.thanhTienXuatGao;
+            updated.tongThanhTien = computeNSXTMEntryTotal(updated);
           } else if (updated.unitPriceLuaKho) {
             updated.thanhTienLuaKho = Math.round(
               tons * updated.unitPriceLuaKho
             );
-            updated.tongThanhTien = updated.thanhTienLuaKho;
+            updated.tongThanhTien = computeNSXTMEntryTotal(updated);
           } else if (updated.unitPriceSayXe || updated.unitPriceSayGhe) {
             const unitPrice =
               updated.vehicleType === 'XE'
-                ? updated.unitPriceSayXe || 25000
-                : updated.unitPriceSayGhe || 15000;
+                ? (updated.unitPriceSayXe ?? sayXeUnitPriceRef.current)
+                : (updated.unitPriceSayGhe ?? sayGheUnitPriceRef.current);
             updated.thanhTienSay = Math.round(tons * unitPrice);
-            updated.tongThanhTien = updated.thanhTienSay;
+            updated.tongThanhTien = computeNSXTMEntryTotal(updated);
           }
         }
 
@@ -841,8 +960,10 @@ export default function RiceNhapNSXTMView() {
     const teamLabel = otherTeam === 'ĐỨC' ? 'Đội Đức' : 'Đội Quý';
     const isKho = entry.source === 'LUA_KHO';
     const unitPrice = isKho
-      ? 20000
-      : (entry.vehicleType === 'XE' ? 25000 : 15000);
+      ? (entry.unitPriceLuaKho ?? DEFAULT_NSX_TM_LUA_KHO_PRICE)
+      : (entry.vehicleType === 'XE'
+          ? (entry.unitPriceSayXe ?? sayXeUnitPriceRef.current)
+          : (entry.unitPriceSayGhe ?? sayGheUnitPriceRef.current));
 
     const autoDesc = isKho
       ? `Nhập ${entry.vehicleName || 'ghe'} Lúa khô ${entry.riceType || ''} của ${entry.customerName || ''} (Làm tiếp)`
@@ -883,7 +1004,7 @@ export default function RiceNhapNSXTMView() {
       sourceType: 'LUA_TUOI',
       tons: '',
       kg: '',
-      unitPrice: '25000',
+      unitPrice: String(sayXeUnitPriceRef.current),
       jobDescription: 'Nhập 1 xe L5451 phát sinh',
       note: `Nhập sấy phát sinh ngày ${dateStr} - Đội Đức`,
       autoDeductOrigin: false,
@@ -926,9 +1047,14 @@ export default function RiceNhapNSXTMView() {
       return;
     }
 
-    const priceNum = parseInt(splitModal.unitPrice.replace(/\D/g, ''), 10) || 25000;
+    const parsedPrice = parseInt(splitModal.unitPrice.replace(/\D/g, ''), 10);
+    const fallbackSplitPrice =
+      splitModal.sourceType === 'LUA_KHO'
+        ? DEFAULT_NSX_TM_LUA_KHO_PRICE
+        : (splitModal.vehicleType === 'XE' ? sayXeUnitPriceRef.current : sayGheUnitPriceRef.current);
+    const priceNum = Number.isFinite(parsedPrice) ? parsedPrice : fallbackSplitPrice;
     const kgNum = parseInt(splitModal.kg.replace(/\D/g, ''), 10) || Math.round(tonsNum * 1000);
-    const money = tonsNum * priceNum;
+    const money = Math.round(tonsNum * priceNum);
 
     if (splitModal.mode === 'SPLIT' && splitModal.sourceEntry) {
       const src = splitModal.sourceEntry;
@@ -944,12 +1070,16 @@ export default function RiceNhapNSXTMView() {
             updated.roundedTons = remainingTons;
             updated.weightKg = Math.max(0, updated.weightKg - kgNum);
             if (updated.source === 'LUA_TUOI') {
-              const uPrice = updated.vehicleType === 'XE' ? 25000 : 15000;
-              updated.thanhTienSay = remainingTons * uPrice;
-              updated.tongThanhTien = updated.thanhTienSay;
+              const uPrice =
+                updated.vehicleType === 'XE'
+                  ? (updated.unitPriceSayXe ?? sayXeUnitPriceRef.current)
+                  : (updated.unitPriceSayGhe ?? sayGheUnitPriceRef.current);
+              updated.thanhTienSay = Math.round(remainingTons * uPrice);
+              updated.tongThanhTien = computeNSXTMEntryTotal(updated);
             } else if (updated.source === 'LUA_KHO') {
-              updated.thanhTienLuaKho = remainingTons * 20000;
-              updated.tongThanhTien = updated.thanhTienLuaKho;
+              const uPrice = updated.unitPriceLuaKho ?? DEFAULT_NSX_TM_LUA_KHO_PRICE;
+              updated.thanhTienLuaKho = Math.round(remainingTons * uPrice);
+              updated.tongThanhTien = computeNSXTMEntryTotal(updated);
             }
             return updated;
           })
@@ -1028,12 +1158,16 @@ export default function RiceNhapNSXTMView() {
             updated.roundedTons = restoredTons;
             updated.weightKg = updated.weightKg + entry.weightKg;
             if (updated.source === 'LUA_TUOI') {
-              const uPrice = updated.vehicleType === 'XE' ? 25000 : 15000;
-              updated.thanhTienSay = restoredTons * uPrice;
-              updated.tongThanhTien = updated.thanhTienSay;
+              const uPrice =
+                updated.vehicleType === 'XE'
+                  ? (updated.unitPriceSayXe ?? sayXeUnitPriceRef.current)
+                  : (updated.unitPriceSayGhe ?? sayGheUnitPriceRef.current);
+              updated.thanhTienSay = Math.round(restoredTons * uPrice);
+              updated.tongThanhTien = computeNSXTMEntryTotal(updated);
             } else if (updated.source === 'LUA_KHO') {
-              updated.thanhTienLuaKho = restoredTons * 20000;
-              updated.tongThanhTien = updated.thanhTienLuaKho;
+              const uPrice = updated.unitPriceLuaKho ?? DEFAULT_NSX_TM_LUA_KHO_PRICE;
+              updated.thanhTienLuaKho = Math.round(restoredTons * uPrice);
+              updated.tongThanhTien = computeNSXTMEntryTotal(updated);
             }
             return updated;
           })
@@ -1067,7 +1201,14 @@ export default function RiceNhapNSXTMView() {
         throw new Error(errMsg);
       }
       const data = await res.json();
-      setAllEntries(data.entries || []);
+      const parsedEntries: NSXTMEntry[] = data.entries || [];
+      setAllEntries(
+        applySayUnitPricesToEntries(
+          parsedEntries,
+          sayXeUnitPriceRef.current,
+          sayGheUnitPriceRef.current
+        )
+      );
       setFileTuoiName('THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx (Mẫu)');
       setFileKhoName('THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx (Mẫu)');
     } catch (err) {
@@ -1116,7 +1257,11 @@ export default function RiceNhapNSXTMView() {
         throw new Error(errMsg);
       }
       const data = await res.json();
-      const newItems: NSXTMEntry[] = data.entries || [];
+      const newItems: NSXTMEntry[] = applySayUnitPricesToEntries(
+        data.entries || [],
+        sayXeUnitPriceRef.current,
+        sayGheUnitPriceRef.current
+      );
 
       setAllEntries((prev) => {
         // Nếu upload Lúa Tươi: giữ lại Lúa Khô và Thủ công
@@ -1153,6 +1298,8 @@ export default function RiceNhapNSXTMView() {
       year,
       targetTeam: team,
       entries: monthEntries,
+      sayXeUnitPrice: sayXeUnitPriceRef.current,
+      sayGheUnitPrice: sayGheUnitPriceRef.current,
       preparerName: 'Võ Hoàng Cẩm Tiên',
       approverName: 'Huỳnh Anh Phát Thịnh',
     };
@@ -1590,21 +1737,83 @@ export default function RiceNhapNSXTMView() {
 
             <div className="flex flex-wrap items-center gap-2">
               <div
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs"
+                title="Nhập đơn giá Sấy Xe Lúa Tươi (đ/tấn) — tự động áp dụng xuống toàn bộ các dòng Lúa Tươi Xe, không ảnh hưởng Lúa Khô & Trấu"
+              >
+                <label
+                  htmlFor="nsx-tm-say-xe-price"
+                  className="font-bold text-blue-900 whitespace-nowrap"
+                >
+                  🚛 Giá Xe (Tươi):
+                </label>
+                <input
+                  id="nsx-tm-say-xe-price"
+                  name="sayXeUnitPrice"
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={sayXePriceText}
+                  onChange={(evt) => handleChangeSayXePrice(evt.target.value)}
+                  onBlur={handleBlurSayXePrice}
+                  className="w-24 rounded border border-blue-300 bg-white px-2 py-0.5 text-right font-mono font-bold tabular-nums text-blue-900 max-sm:text-base focus:border-blue-500 focus:outline-none"
+                />
+                <span className="font-semibold text-blue-700">đ/tấn</span>
+              </div>
+              <div
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-200 bg-cyan-50/70 px-2.5 py-1 text-xs"
+                title="Nhập đơn giá Sấy Ghe Lúa Tươi (đ/tấn) — tự động áp dụng xuống toàn bộ các dòng Lúa Tươi Ghe, không ảnh hưởng Lúa Khô & Trấu"
+              >
+                <label
+                  htmlFor="nsx-tm-say-ghe-price"
+                  className="font-bold text-cyan-900 whitespace-nowrap"
+                >
+                  🚤 Giá Ghe (Tươi):
+                </label>
+                <input
+                  id="nsx-tm-say-ghe-price"
+                  name="sayGheUnitPrice"
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={sayGhePriceText}
+                  onChange={(evt) => handleChangeSayGhePrice(evt.target.value)}
+                  onBlur={handleBlurSayGhePrice}
+                  className="w-24 rounded border border-cyan-300 bg-white px-2 py-0.5 text-right font-mono font-bold tabular-nums text-cyan-900 max-sm:text-base focus:border-cyan-500 focus:outline-none"
+                />
+                <span className="font-semibold text-cyan-700">đ/tấn</span>
+              </div>
+              {(sayXeUnitPrice !== DEFAULT_NSX_TM_SAY_XE_PRICE ||
+                sayGheUnitPrice !== DEFAULT_NSX_TM_SAY_GHE_PRICE) && (
+                <button
+                  type="button"
+                  onClick={handleResetSayPrices}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-all cursor-pointer"
+                  title="Khôi phục Giá Xe (25.000) & Giá Ghe (15.000) Lúa Tươi về mặc định"
+                >
+                  ↺ 25k/15k
+                </button>
+              )}
+              <div
                 className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50/70 px-2.5 py-1 text-xs"
                 title="Chỉnh đơn giá Trấu Ghe (đ/tấn) — tự động tính lại toàn bộ các dòng Trấu Ghe"
               >
-                <span className="font-bold text-purple-900 whitespace-nowrap">
+                <label
+                  htmlFor="nsx-tm-trau-ghe-price"
+                  className="font-bold text-purple-900 whitespace-nowrap"
+                >
                   Giá Trấu Ghe:
-                </span>
+                </label>
                 <input
+                  id="nsx-tm-trau-ghe-price"
+                  name="trauGheUnitPrice"
                   type="number"
                   min={0}
                   step={500}
                   value={trauGheUnitPrice}
                   onChange={(evt) => handleUpdateTrauGhePrice(evt.target.value)}
-                  className="w-24 rounded border border-purple-300 bg-white px-2 py-0.5 text-right font-mono font-bold text-purple-900 focus:border-purple-500 focus:outline-none"
+                  className="w-24 rounded border border-purple-300 bg-white px-2 py-0.5 text-right font-mono font-bold tabular-nums text-purple-900 max-sm:text-base focus:border-purple-500 focus:outline-none"
                 />
-                <span className="text-[11px] font-semibold text-purple-700">đ/tấn</span>
+                <span className="font-semibold text-purple-700">đ/tấn</span>
               </div>
               <button
                 onClick={handleAssignAlternating2Days}
@@ -1998,12 +2207,22 @@ export default function RiceNhapNSXTMView() {
                       {dayEntries.map((e, idx) => {
                         const isDuc = e.team === 'ĐỨC';
                         const unitPriceDisplay = e.source === 'LUA_TUOI'
-                          ? (e.vehicleType === 'XE' ? '25.000 (Xe)' : '15.000 (Ghe)')
+                          ? (e.vehicleType === 'XE'
+                              ? `${formatMoney(e.unitPriceSayXe ?? sayXeUnitPrice)} (Xe)`
+                              : `${formatMoney(e.unitPriceSayGhe ?? sayGheUnitPrice)} (Ghe)`)
                           : e.source === 'LUA_KHO'
-                          ? '20.000 (Khô)'
+                          ? `${formatMoney(e.unitPriceLuaKho ?? DEFAULT_NSX_TM_LUA_KHO_PRICE)} (Khô)`
                           : e.unitPriceXuatTrau !== undefined && (e.unitPriceXuatTrau > 0 || isTrauGheEntry(e))
                           ? `${formatMoney(e.unitPriceXuatTrau)} (${isTrauGheEntry(e) ? 'Trấu ghe' : 'Trấu'})`
-                          : formatMoney(e.unitPriceVoBon || e.unitPriceXuatGao || 0);
+                          : e.unitPriceVoBon
+                          ? `${formatMoney(e.unitPriceVoBon)} (Vô bồn)`
+                          : e.unitPriceXuatGao
+                          ? `${formatMoney(e.unitPriceXuatGao)} (Gạo)`
+                          : e.unitPriceSayXe
+                          ? `${formatMoney(e.unitPriceSayXe)} (Sấy xe)`
+                          : e.unitPriceSayGhe
+                          ? `${formatMoney(e.unitPriceSayGhe)} (Sấy ghe)`
+                          : '0';
 
                         return (
                           <tr key={e.id} className="hover:bg-slate-50/70 transition-colors">
@@ -2345,7 +2564,11 @@ export default function RiceNhapNSXTMView() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono font-semibold text-emerald-700 focus:border-orange-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    {splitModal.sourceType === 'LUA_KHO' ? 'Khô 20.000' : (splitModal.vehicleType === 'XE' ? 'Xe 25.000' : 'Ghe 15.000')}
+                    {splitModal.sourceType === 'LUA_KHO'
+                      ? `Khô ${formatMoney(DEFAULT_NSX_TM_LUA_KHO_PRICE)}`
+                      : (splitModal.vehicleType === 'XE'
+                          ? `Xe ${formatMoney(sayXeUnitPrice)}`
+                          : `Ghe ${formatMoney(sayGheUnitPrice)}`)}
                   </span>
                 </div>
               </div>

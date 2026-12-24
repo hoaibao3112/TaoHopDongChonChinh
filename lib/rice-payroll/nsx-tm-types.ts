@@ -71,6 +71,8 @@ export interface NSXTMPayload {
   year: number;
   targetTeam: NSXTMViewMode; // 'ALL' | 'ĐỨC' | 'QUÝ'
   entries: NSXTMEntry[];
+  sayXeUnitPrice?: number;
+  sayGheUnitPrice?: number;
   preparerName?: string;     // Võ Hoàng Cẩm Tiên
   approverName?: string;     // Huỳnh Anh Phát Thịnh
 }
