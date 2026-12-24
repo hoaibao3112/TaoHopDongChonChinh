@@ -16,7 +16,7 @@ import {
   recordSessionHeartbeatDebounced,
 } from '@/lib/security/accessControl';
 
-const PUBLIC_ROUTES = ['/login', '/api/auth/login'];
+const PUBLIC_ROUTES = ['/login', '/api/auth/login', '/tau', '/api/ship-checkin'];
 
 function buildBlockedResponse(
   request: NextRequest,
