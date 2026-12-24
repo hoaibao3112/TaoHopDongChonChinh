@@ -10,7 +10,9 @@ import {
   HuskShipmentRow,
   isCoSoRow,
   isOutsideContractRow,
+  normalizeRowWithOutsideColumn,
   pad2,
+  resolveXuatTrauCtyColumnIndices,
 } from './dailyExportReport'
 
 export { formatDateDDMMYYYY, formatViNumber }
@@ -160,9 +162,16 @@ export function generateDailyReports(
   if (mainSheet) {
     const lastRow = findActualMainLastRow(mainSheet)
     const scanStart = Math.max(4, lastRow - 400)
+    const headerCells: unknown[] = []
+    const headerExcelRow = mainSheet.getRow(3)
+    for (let c = 1; c <= 20; c++) {
+      headerCells.push(headerExcelRow.getCell(c).value)
+    }
+    const cols = resolveXuatTrauCtyColumnIndices(headerCells)
+
     for (let r = scanStart; r <= lastRow; r++) {
       const row = mainSheet.getRow(r)
-      const dateVal = row.getCell('A').value
+      const dateVal = row.getCell(cols.colDate + 1).value
       if (!isDateLikeCell(dateVal)) continue
 
       let rowDateNorm = ''
@@ -173,24 +182,37 @@ export function generateDailyReports(
       }
 
       if (rowDateNorm === normTargetDate) {
-        const team = String(row.getCell('B').value || '').trim()
-        const vehicleName = String(row.getCell('C').value || '').trim()
-        const kgXe = readNumericCell(row.getCell('D').value)
-        const kgGhe = readNumericCell(row.getCell('E').value)
-        const customer = String(row.getCell('H').value || '').trim()
-        const note = String(row.getCell('I').value || '').trim()
+        const team = String(row.getCell(cols.colTeam + 1).value || '').trim()
+        const vehicleName = String(row.getCell(cols.colVehicle + 1).value || '').trim()
+        const rawXe = readNumericCell(row.getCell(cols.colXe + 1).value)
+        const rawGhe = readNumericCell(row.getCell(cols.colGhe + 1).value)
+        const customer = String(row.getCell(cols.colCustomer + 1).value || '').trim()
+        const note = String(row.getCell(cols.colNote + 1).value || '').trim()
+        const rawOutsideCell =
+          cols.colOutside >= 0 ? row.getCell(cols.colOutside + 1).value : undefined
 
-        if (kgXe > 0 || kgGhe > 0) {
+        const normalized = normalizeRowWithOutsideColumn({
+          rawOutsideCell,
+          vehicleName,
+          kgXe: rawXe,
+          kgGhe: rawGhe,
+          customer,
+          note,
+        })
+
+        if (normalized.kgXe > 0 || normalized.kgGhe > 0) {
           dailyRows.push({
             rowNumber: r,
             dateIso: rowDateNorm,
             dateDisplay,
             team,
             vehicleName,
-            kgXe,
-            kgGhe,
+            kgXe: normalized.kgXe,
+            kgGhe: normalized.kgGhe,
             customer,
             note,
+            outsideKg: normalized.outsideKg,
+            isOutsideExplicit: normalized.isOutsideExplicit,
           })
         }
       }

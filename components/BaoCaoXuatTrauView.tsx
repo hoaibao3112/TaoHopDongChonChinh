@@ -337,6 +337,8 @@ export default function BaoCaoXuatTrauView() {
             <input
               ref={fileInputRef}
               type="file"
+              name="huskReportExcelFile"
+              aria-label="Chọn file Excel xuất trấu (.xlsx hoặc .xls)"
               accept=".xlsx,.xls"
               onChange={(e) => void handleFileInputChange(e)}
               className="hidden"
@@ -363,13 +365,20 @@ export default function BaoCaoXuatTrauView() {
       </section>
 
       {statusMsg && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800 shadow-2xs">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800 shadow-2xs"
+        >
           ✅ {statusMsg}
         </div>
       )}
 
       {errorMsg && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800 shadow-2xs">
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800 shadow-2xs"
+        >
           ⚠️ {errorMsg}
         </div>
       )}
@@ -393,18 +402,20 @@ export default function BaoCaoXuatTrauView() {
           </label>
           <input
             id="husk-report-date"
+            name="reportDate"
             type="date"
             value={reportDateIso}
             onChange={(e) => e.target.value && setReportDateIso(e.target.value)}
-            className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-500 focus:outline-none"
+            className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 max-sm:text-base focus:border-teal-500 focus:outline-none"
           />
 
           {availableDates.length > 0 && (
             <select
+              name="quickReportDate"
               aria-label="Chọn nhanh ngày có dữ liệu trong file"
               value={availableDates.includes(reportDateIso) ? reportDateIso : ''}
               onChange={(e) => e.target.value && setReportDateIso(e.target.value)}
-              className="rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-teal-500 focus:outline-none"
+              className="rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 max-sm:text-base focus:border-teal-500 focus:outline-none"
             >
               <option value="">-- Chọn ngày có trong file --</option>
               {availableDates.slice(0, 60).map((d) => (
@@ -463,20 +474,20 @@ export default function BaoCaoXuatTrauView() {
             </div>
           )}
 
-          {/* 3 Thẻ KPI Tóm Tắt */}
-          <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {/* 4 Thẻ KPI Tóm Tắt (Tổng lượng, Xuất HĐ, Xuất Cơ sở, Xuất Ngoài HĐ) */}
+          <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-4 shadow-2xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
                 Tổng Lượng Ngày {report.dateDisplay}
               </span>
               <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-emerald-700 font-mono">
+                <span className="text-2xl font-black text-emerald-700 font-mono tabular-nums">
                   {formatViNumber(report.totalKg)}
                 </span>
                 <span className="text-xs font-bold text-emerald-700">kg</span>
               </div>
               <div className="mt-1 text-[11px] text-slate-600 font-medium">
-                {pad2(report.xeCount)} xe • {pad2(report.gheCount)} ghe
+                {pad2(report.xeCount)} xe • {pad2(report.gheCount)} ghe • {report.customerBreakdown.length} đầu mối
               </div>
             </div>
 
@@ -485,31 +496,49 @@ export default function BaoCaoXuatTrauView() {
                 Xuất Hợp Đồng (HĐ)
               </span>
               <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-emerald-700 font-mono">
+                <span className="text-2xl font-black text-emerald-700 font-mono tabular-nums">
                   {formatViNumber(report.hdKg)}
                 </span>
                 <span className="text-xs font-bold text-emerald-700">kg</span>
               </div>
               <div className="mt-1 text-[11px] text-slate-600 font-medium">
-                XNK: {formatViNumber(report.xeXnkKg + report.gheXnkKg)} kg • NSX:{' '}
-                {formatViNumber(report.xeNsxKg + report.gheNsxKg)} kg
+                XNK: {formatViNumber(report.hdXnkKg)} kg • NSX: {formatViNumber(report.hdNsxKg)} kg
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
-                Xuất Cơ Sở {report.outsideHdKg > 0 ? '& Ngoài HĐ' : ''}
+                Xuất Cơ Sở
               </span>
               <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span className="text-2xl font-black text-slate-900 font-mono">
+                <span className="text-2xl font-black text-slate-900 font-mono tabular-nums">
                   {formatViNumber(report.csKg)}
                 </span>
                 <span className="text-xs font-bold text-slate-700">kg</span>
               </div>
               <div className="mt-1 text-[11px] text-slate-600 font-medium">
+                {pad2(report.csXeCount)} xe • {pad2(report.csGheCount)} ghe • {report.csCustomerCount} đầu mối
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/65 p-4 shadow-2xs">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                Xuất Ngoài HĐ
+              </span>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span
+                  className={`text-2xl font-black font-mono tabular-nums ${
+                    report.outsideHdKg > 0 ? 'text-amber-700' : 'text-slate-700'
+                  }`}
+                >
+                  {formatViNumber(report.outsideHdKg)}
+                </span>
+                <span className="text-xs font-bold text-amber-800">kg</span>
+              </div>
+              <div className="mt-1 text-[11px] text-amber-900/80 font-medium">
                 {report.outsideHdKg > 0
-                  ? `Ngoài HĐ / Bán lẻ: ${formatViNumber(report.outsideHdKg)} kg`
-                  : `${report.customerBreakdown.length} đầu mối trong ngày`}
+                  ? `${pad2(report.outsideXeCount)} xe • ${pad2(report.outsideGheCount)} ghe • ${report.outsideCustomerCount} đầu mối`
+                  : '00 xe • 00 ghe • Không phát sinh'}
               </div>
             </div>
           </section>

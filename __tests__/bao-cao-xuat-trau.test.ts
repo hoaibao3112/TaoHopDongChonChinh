@@ -31,8 +31,14 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     expect(report.dateDisplay).toBe('22/12/2026');
     expect(report.totalKg).toBe(118673);
     expect(report.hdKg).toBe(97190);
+    expect(report.hdXnkKg).toBe(75800);
+    expect(report.hdNsxKg).toBe(21390);
     expect(report.csKg).toBe(21483);
+    expect(report.csGheCount).toBe(2);
+    expect(report.csCustomerCount).toBe(1);
     expect(report.outsideHdKg).toBe(0);
+    expect(report.outsideXeCount).toBe(0);
+    expect(report.outsideGheCount).toBe(0);
     expect(report.xeCount).toBe(14);
     expect(report.xeXnkCount).toBe(11);
     expect(report.xeNsxCount).toBe(3);
@@ -46,6 +52,7 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
       'Tổng lượng: 118.673 kg',
       'Xuất HĐ: 97.190 kg',
       'Xuất Cơ sở: 21.483 kg',
+      'Xuất Ngoài HĐ: Không xuất',
       '1_Xuất xe: 97.190 kg (14 xe)',
       '    + XNK: 75.800 kg (11 xe)',
       '    + NSX: 21.390 kg (03 xe)',
@@ -65,9 +72,11 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     expect(report.html).toContain('color: rgb(219, 52, 46)');
     expect(report.html).toContain('<font color="#db342e">Dạ em gửi báo cáo xuất trấu ngày 22/12/2026</font>');
     expect(report.html).toContain('<font color="#db342e"><b>Tổng lượng: </b></font>');
+    expect(report.html).toContain('<font color="#db342e"><b>Xuất Ngoài HĐ: </b></font>');
     expect(report.html).toContain('<font color="#15a85f"><b>118.673 kg</b></font>');
     expect(report.html).toContain('<font color="#15a85f"><b>97.190 kg</b></font>');
     expect(report.html).toContain('<font color="#15a85f"><b>21.483 kg</b></font>');
+    expect(report.html).toContain('<font color="#15a85f"><b>Không xuất</b></font>');
     expect(report.html).toContain('<font color="#0f172a"><b>1_Xuất xe: 97.190 kg (14 xe)</b></font>');
     expect(report.html).toContain('<font color="#0f172a"><b>2_Xuất ghe: 21.483 kg (02 ghe)_XNK</b></font>');
     expect(report.html).toContain('<u><i>* Trong đó:</i></u>');
@@ -84,6 +93,8 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     // Ngày 16/12/2026 có ghe XNK (HẠNH), ghe NSX (ĐỘI QUÝ) và ghe NGOÀI HĐ - 1.900Đ
     const r16 = buildDailyHuskExportReport(rows, '2026-12-16');
     expect(r16.outsideHdKg).toBe(14534);
+    expect(r16.outsideGheCount).toBe(1);
+    expect(r16.outsideCustomerCount).toBe(1);
     expect(r16.gheXnkCount).toBe(2);
     expect(r16.gheNsxCount).toBe(1);
     expect(r16.plainText).toContain('Xuất Ngoài HĐ: 14.534 kg');
@@ -92,8 +103,13 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     expect(r16.plainText).toContain('    + NSX: 85.053 kg (01 ghe)');
     expect(r16.hdKg + r16.csKg + r16.outsideHdKg).toBe(r16.totalKg);
 
-    // Ngày 20/12/2026 có cả ghe XNK (HẠNH) và ghe NSX (ĐỘI QUÝ)
+    // Ngày 20/12/2026 có cả xe + ghe XNK (HẠNH) và NSX (ĐỘI QUÝ)
     const r20 = buildDailyHuskExportReport(rows, '2026-12-20');
+    expect(r20.totalKg).toBe(205042);
+    expect(r20.hdKg).toBe(194125);
+    expect(r20.csKg).toBe(10917);
+    expect(r20.outsideHdKg).toBe(0);
+    expect(r20.plainText).toContain('Xuất Ngoài HĐ: Không xuất');
     expect(r20.gheXnkCount).toBe(2);
     expect(r20.gheNsxCount).toBe(1);
     expect(r20.plainText).toContain('2_Xuất ghe: 133.102 kg (03 ghe)');
@@ -153,13 +169,78 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     const nsxOnly = buildDailyHuskExportReport([syntheticRows[0]], '2026-12-25');
     expect(nsxOnly.plainText).toContain('2_Xuất ghe: 40.000 kg (01 ghe)_NSX');
 
-    // Ngày không có dữ liệu
+    // Ngày không có dữ liệu vẫn hiển thị đầy đủ 4 dòng chỉ tiêu
     const emptyDay = buildDailyHuskExportReport(syntheticRows, '2026-12-26');
     expect(emptyDay.totalKg).toBe(0);
     expect(emptyDay.plainText).toContain('Xuất HĐ: Không xuất');
     expect(emptyDay.plainText).toContain('Xuất Cơ sở: Không xuất');
+    expect(emptyDay.plainText).toContain('Xuất Ngoài HĐ: Không xuất');
     expect(emptyDay.plainText).toContain('1_Xuất xe: Không xuất');
     expect(emptyDay.plainText).toContain('2_Xuất ghe: Không xuất');
+  });
+
+  it('Đọc chính xác cột Excel riêng tên "Ngoài HĐ" (kể cả ở cột mở rộng bên phải) mà không cộng trùng tổng lượng', () => {
+    const header = new Array(16).fill('');
+    header[0] = 'Ngày Tháng';
+    header[1] = 'Đội Xuất';
+    header[2] = 'Tên Phương Tiện';
+    header[3] = 'Xuất Xe (kg)';
+    header[4] = 'Xuất Ghe (kg)';
+    header[7] = 'Khách Hàng';
+    header[8] = 'Ghi Chú';
+    header[14] = 'Ngoài HĐ (kg)'; // Cột O — ngoài vùng A..L cũ
+
+    // Dòng 1: Chỉ điền vào cột Ngoài HĐ (Xuất Xe = 0, Xuất Ghe = 0) -> tự nhận Xe từ biển số
+    const r1 = new Array(16).fill('');
+    r1[0] = '24/12/2026';
+    r1[1] = 'HẠNH';
+    r1[2] = '63H-12345';
+    r1[7] = 'TOÀN VINH';
+    r1[14] = 12500;
+
+    // Dòng 2: Điền cả Xuất Ghe lẫn cột Ngoài HĐ bằng nhau -> KHÔNG cộng trùng thành 60.000
+    const r2 = new Array(16).fill('');
+    r2[0] = '24/12/2026';
+    r2[1] = 'ĐỘI QUÝ (NSX)';
+    r2[2] = 'GHE CHĂNG';
+    r2[4] = 30000;
+    r2[7] = 'ĐƯỢC PHƯỜNG';
+    r2[8] = 'HĐ';
+    r2[14] = 30000;
+
+    // Dòng 3: Tách một phần trên cùng 1 xe (Xuất Xe 10.000 trong đó 4.000 Ngoài HĐ)
+    const r3 = new Array(16).fill('');
+    r3[0] = '24/12/2026';
+    r3[1] = 'HẠNH';
+    r3[2] = '62H-99999';
+    r3[3] = 10000;
+    r3[7] = 'CÔ LIỄU';
+    r3[8] = 'HĐ';
+    r3[14] = 4000;
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([['BÁO CÁO'], [], header, r1, r2, r3]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Xuat Trấu Cty');
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    const { rows } = parseXuatTrauCtyFromBuffer(buf);
+    expect(rows).toHaveLength(3);
+
+    const report = buildDailyHuskExportReport(rows, '2026-12-24');
+    expect(report.totalKg).toBe(52500); // 12500 + 30000 + 10000
+    expect(report.outsideHdKg).toBe(46500); // 12500 + 30000 + 4000
+    expect(report.hdKg).toBe(6000); // Phần còn lại của dòng 3
+    expect(report.csKg).toBe(0);
+    expect(report.hdKg + report.csKg + report.outsideHdKg).toBe(report.totalKg);
+    expect(report.outsideXeCount).toBe(2);
+    expect(report.outsideGheCount).toBe(1);
+    expect(report.outsideCustomerCount).toBe(3);
+    expect(report.plainText).toContain('Tổng lượng: 52.500 kg');
+    expect(report.plainText).toContain('Xuất HĐ: 6.000 kg');
+    expect(report.plainText).toContain('Xuất Cơ sở: Không xuất');
+    expect(report.plainText).toContain('Xuất Ngoài HĐ: 46.500 kg');
+    expect(report.plainText).toContain('1_Xuất xe: 22.500 kg (02 xe)');
+    expect(report.plainText).toContain('2_Xuất ghe: 30.000 kg (01 ghe)_NSX');
   });
 
   it('Ném lỗi rõ ràng khi thiếu sheet Xuat Trấu Cty và escape XSS khi xuất standalone HTML', () => {

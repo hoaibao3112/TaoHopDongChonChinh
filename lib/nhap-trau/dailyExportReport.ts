@@ -5,6 +5,7 @@ import {
   StyledLine,
 } from '@/lib/clipboard/richZaloCopy';
 import { getYesterdayDateStr } from '@/lib/rice-payroll/daily-intake-report';
+import { detectVehicleType } from '@/lib/rice-payroll/nsx-tm-utils';
 import { normalizeDate, safeFormatDate } from './validator';
 
 export interface HuskShipmentRow {
@@ -17,6 +18,8 @@ export interface HuskShipmentRow {
   kgGhe: number;
   customer: string;
   note: string;
+  outsideKg?: number;
+  isOutsideExplicit?: boolean;
 }
 
 export interface HuskCustomerBreakdownItem {
@@ -33,8 +36,18 @@ export interface DailyHuskExportReportResult {
   dateDisplay: string;
   totalKg: number;
   hdKg: number;
+  hdXeCount: number;
+  hdGheCount: number;
+  hdXnkKg: number;
+  hdNsxKg: number;
   csKg: number;
+  csXeCount: number;
+  csGheCount: number;
+  csCustomerCount: number;
   outsideHdKg: number;
+  outsideXeCount: number;
+  outsideGheCount: number;
+  outsideCustomerCount: number;
   xeKg: number;
   xeCount: number;
   xeXnkKg: number;
@@ -57,7 +70,7 @@ export interface DailyHuskExportReportResult {
 export type HuskTeamGroup = 'XNK' | 'NSX';
 
 const TARGET_SHEET_NAME = 'Xuat Trấu Cty';
-const MAX_SCAN_COLS = 11; // Cột A..L
+const MAX_SCAN_COLS = 19; // Cột A..T (bao phủ cả trường hợp thêm cột Ngoài HĐ mở rộng bên phải)
 
 const HUSK_CUSTOMER_DISPLAY_MAP: Record<string, string> = {
   'TRANG BẾN TRE': 'Trang Bến Tre',
@@ -289,9 +302,127 @@ function findMatchingSheetName(sheetNames: string[]): string | undefined {
   );
 }
 
+export interface XuatTrauCtyColIndices {
+  colDate: number;
+  colTeam: number;
+  colVehicle: number;
+  colXe: number;
+  colGhe: number;
+  colCustomer: number;
+  colNote: number;
+  colOutside: number;
+}
+
+/**
+ * Dò vị trí cột trên dòng tiêu đề sheet "Xuat Trấu Cty" (fallback về A, B, C, D, E, H, I),
+ * tự nhận diện thêm cột "Ngoài HĐ" / "Xuất ngoài HĐ" nếu có.
+ */
+export function resolveXuatTrauCtyColumnIndices(
+  headerRow: unknown[]
+): XuatTrauCtyColIndices {
+  let colDate = 0;
+  let colTeam = 1;
+  let colVehicle = 2;
+  let colXe = 3;
+  let colGhe = 4;
+  let colCustomer = 7;
+  let colNote = 8;
+  let colOutside = -1;
+
+  (headerRow || []).forEach((cell, idx) => {
+    const txt = String(cell || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!txt) return;
+    if (txt.includes('ngày tháng')) colDate = idx;
+    else if (txt.includes('đội xuất')) colTeam = idx;
+    else if (txt.includes('tên phương tiện')) colVehicle = idx;
+    else if (txt.includes('xuất xe')) colXe = idx;
+    else if (txt.includes('xuất ghe')) colGhe = idx;
+    else if (colOutside === -1 && /ngoài\s*(?:hđ|hợp\s*đồng)/i.test(txt)) colOutside = idx;
+    else if (txt.includes('khách hàng')) colCustomer = idx;
+    else if (txt === 'ghi chú' && idx >= 7) colNote = Math.min(colNote, idx);
+  });
+
+  return {
+    colDate,
+    colTeam,
+    colVehicle,
+    colXe,
+    colGhe,
+    colCustomer,
+    colNote,
+    colOutside,
+  };
+}
+
+/**
+ * Chuẩn hóa số kg Xe, kg Ghe và số lượng Ngoài HĐ cho 1 dòng Excel:
+ * - Nếu cột Ngoài HĐ có số > 0 và Xuất Xe/Xuất Ghe đều = 0 -> tự phân loại Xe/Ghe theo phương tiện.
+ * - Nếu Xuất Xe/Xuất Ghe đã có số và cột Ngoài HĐ cũng có số -> tránh cộng trùng tổng lượng.
+ */
+export function normalizeRowWithOutsideColumn(params: {
+  rawOutsideCell: unknown;
+  vehicleName: string;
+  kgXe: number;
+  kgGhe: number;
+  customer: string;
+  note: string;
+}): {
+  kgXe: number;
+  kgGhe: number;
+  outsideKg?: number;
+  isOutsideExplicit?: boolean;
+} {
+  let { kgXe, kgGhe } = params;
+  const outsideVal = parseKgValue(params.rawOutsideCell);
+  const outsideText = String(params.rawOutsideCell ?? '').normalize('NFC').trim();
+  const isCoSo = isCoSoRow(params.note, params.customer);
+  const hasExplicitMarker = Boolean(
+    !isCoSo &&
+      outsideVal === 0 &&
+      outsideText &&
+      !/^(0|không|hđ|-)$/i.test(outsideText)
+  );
+
+  if (kgXe <= 0 && kgGhe <= 0 && outsideVal > 0) {
+    const vType = detectVehicleType(params.vehicleName);
+    if (vType === 'XE') {
+      kgXe = outsideVal;
+    } else {
+      kgGhe = outsideVal;
+    }
+    return {
+      kgXe,
+      kgGhe,
+      outsideKg: isCoSo ? 0 : outsideVal,
+      isOutsideExplicit: !isCoSo,
+    };
+  }
+
+  const baseKg = kgXe + kgGhe;
+  if (!isCoSo && outsideVal > 0 && baseKg > 0) {
+    return {
+      kgXe,
+      kgGhe,
+      outsideKg: Math.min(outsideVal, baseKg),
+      isOutsideExplicit: true,
+    };
+  }
+
+  if (hasExplicitMarker && baseKg > 0) {
+    return {
+      kgXe,
+      kgGhe,
+      outsideKg: baseKg,
+      isOutsideExplicit: true,
+    };
+  }
+
+  return { kgXe, kgGhe };
+}
+
 /**
  * Đọc nhanh dữ liệu chuyến xuất trấu từ sheet "Xuat Trấu Cty" của file Excel.
- * Chỉ nạp 1 sheet và giới hạn 12 cột đầu để đạt tốc độ cao trên trình duyệt.
+ * Chỉ nạp 1 sheet và giới hạn các cột đầu (A..T) để đạt tốc độ cao trên trình duyệt.
  */
 export function parseXuatTrauCtyFromBuffer(
   buffer: ArrayBuffer | Uint8Array | Buffer
@@ -333,26 +464,7 @@ export function parseXuatTrauCtyFromBuffer(
   });
 
   // Dò vị trí cột trên dòng tiêu đề (dòng 3 -> index 2), fallback về A, B, C, D, E, H, I
-  let colDate = 0;
-  let colTeam = 1;
-  let colVehicle = 2;
-  let colXe = 3;
-  let colGhe = 4;
-  let colCustomer = 7;
-  let colNote = 8;
-
-  const headerRow = rawRows[2] || [];
-  headerRow.forEach((cell, idx) => {
-    const txt = String(cell || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
-    if (!txt) return;
-    if (txt.includes('ngày tháng')) colDate = idx;
-    else if (txt.includes('đội xuất')) colTeam = idx;
-    else if (txt.includes('tên phương tiện')) colVehicle = idx;
-    else if (txt.includes('xuất xe')) colXe = idx;
-    else if (txt.includes('xuất ghe')) colGhe = idx;
-    else if (txt.includes('khách hàng')) colCustomer = idx;
-    else if (txt === 'ghi chú' && idx >= 7) colNote = Math.min(colNote, idx);
-  });
+  const cols = resolveXuatTrauCtyColumnIndices(rawRows[2] || []);
 
   const rows: HuskShipmentRow[] = [];
 
@@ -374,23 +486,39 @@ export function parseXuatTrauCtyFromBuffer(
     }
     if (isSummaryBox) break;
 
-    const dateParsed = parseExcelDateCell(row[colDate]);
+    const dateParsed = parseExcelDateCell(row[cols.colDate]);
     if (!dateParsed) continue;
 
-    const kgXe = parseKgValue(row[colXe]);
-    const kgGhe = parseKgValue(row[colGhe]);
-    if (kgXe <= 0 && kgGhe <= 0) continue;
+    const rawXe = parseKgValue(row[cols.colXe]);
+    const rawGhe = parseKgValue(row[cols.colGhe]);
+    const vehicleName = String(row[cols.colVehicle] ?? '').normalize('NFC').trim();
+    const customer = String(row[cols.colCustomer] ?? '').normalize('NFC').trim();
+    const note = String(row[cols.colNote] ?? '').normalize('NFC').trim();
+    const rawOutsideCell = cols.colOutside >= 0 ? row[cols.colOutside] : undefined;
+
+    const normalized = normalizeRowWithOutsideColumn({
+      rawOutsideCell,
+      vehicleName,
+      kgXe: rawXe,
+      kgGhe: rawGhe,
+      customer,
+      note,
+    });
+
+    if (normalized.kgXe <= 0 && normalized.kgGhe <= 0) continue;
 
     rows.push({
       rowNumber: i + 1,
       dateIso: dateParsed.dateIso,
       dateDisplay: dateParsed.dateDisplay,
-      team: String(row[colTeam] ?? '').normalize('NFC').trim(),
-      vehicleName: String(row[colVehicle] ?? '').normalize('NFC').trim(),
-      kgXe,
-      kgGhe,
-      customer: String(row[colCustomer] ?? '').normalize('NFC').trim(),
-      note: String(row[colNote] ?? '').normalize('NFC').trim(),
+      team: String(row[cols.colTeam] ?? '').normalize('NFC').trim(),
+      vehicleName,
+      kgXe: normalized.kgXe,
+      kgGhe: normalized.kgGhe,
+      customer,
+      note,
+      outsideKg: normalized.outsideKg,
+      isOutsideExplicit: normalized.isOutsideExplicit,
     });
   }
 
@@ -422,8 +550,16 @@ export function buildDailyHuskExportReport(
 
   let totalKg = 0;
   let hdKg = 0;
+  let hdXeCount = 0;
+  let hdGheCount = 0;
+  let hdXnkKg = 0;
+  let hdNsxKg = 0;
   let csKg = 0;
+  let csXeCount = 0;
+  let csGheCount = 0;
   let outsideHdKg = 0;
+  let outsideXeCount = 0;
+  let outsideGheCount = 0;
 
   let xeKg = 0;
   let xeCount = 0;
@@ -440,6 +576,8 @@ export function buildDailyHuskExportReport(
   let gheNsxCount = 0;
 
   const unknownTeams = new Set<string>();
+  const csCustomerKeys = new Set<string>();
+  const outsideCustomerKeys = new Set<string>();
   const breakdownMap = new Map<string, HuskCustomerBreakdownItem>();
 
   for (const item of dayRows) {
@@ -448,20 +586,50 @@ export function buildDailyHuskExportReport(
 
     totalKg += rowKg;
 
-    const isCoSo = isCoSoRow(item.note, item.customer);
-    const isOutside = !isCoSo && isOutsideContractRow(item.note);
-
-    if (isCoSo) {
-      csKg += rowKg;
-    } else if (isOutside) {
-      outsideHdKg += rowKg;
-    } else {
-      hdKg += rowKg;
-    }
-
     const teamInfo = classifyHuskTeam(item.team);
     if (teamInfo.isUnknown) {
       unknownTeams.add(item.team || '(Trống)');
+    }
+
+    const isCoSo = isCoSoRow(item.note, item.customer);
+    const { key, displayName } = formatHuskCustomerDisplay(
+      item.customer,
+      item.vehicleName,
+      isCoSo
+    );
+
+    if (isCoSo) {
+      csKg += rowKg;
+      if (item.kgXe > 0) csXeCount++;
+      if (item.kgGhe > 0) csGheCount++;
+      csCustomerKeys.add(key);
+    } else {
+      const explicitOutside =
+        typeof item.outsideKg === 'number' && item.outsideKg > 0
+          ? Math.min(item.outsideKg, rowKg)
+          : isOutsideContractRow(item.note) || item.isOutsideExplicit
+          ? rowKg
+          : 0;
+      const rowHdKg = Math.max(0, rowKg - explicitOutside);
+
+      outsideHdKg += explicitOutside;
+      hdKg += rowHdKg;
+
+      if (explicitOutside > 0) {
+        if (item.kgXe > 0) outsideXeCount++;
+        if (item.kgGhe > 0) outsideGheCount++;
+        outsideCustomerKeys.add(key);
+      }
+
+      if (rowHdKg > 0) {
+        if (item.kgXe > 0) hdXeCount++;
+        if (item.kgGhe > 0) hdGheCount++;
+        if (teamInfo.group === 'NSX') {
+          hdNsxKg += rowHdKg;
+        } else {
+          hdXnkKg += rowHdKg;
+        }
+      }
     }
 
     if (item.kgXe > 0) {
@@ -488,11 +656,6 @@ export function buildDailyHuskExportReport(
       }
     }
 
-    const { key, displayName } = formatHuskCustomerDisplay(
-      item.customer,
-      item.vehicleName,
-      isCoSo
-    );
     const existing = breakdownMap.get(key) || {
       key,
       displayName,
@@ -529,13 +692,14 @@ export function buildDailyHuskExportReport(
   styledLines.push({ segments: [{ text: headerLine, color: 'red' }] });
   plainLines.push(headerLine);
 
-  // Dòng 2-4 (+ Ngoài HĐ nếu có)
+  // Dòng 2-5: Tổng lượng, Xuất HĐ, Xuất Cơ sở, Xuất Ngoài HĐ (luôn hiển thị đủ 4 mục)
   pushMetricLine('Tổng lượng:', `${formatViNumber(totalKg)} kg`);
   pushMetricLine('Xuất HĐ:', hdKg > 0 ? `${formatViNumber(hdKg)} kg` : 'Không xuất');
   pushMetricLine('Xuất Cơ sở:', csKg > 0 ? `${formatViNumber(csKg)} kg` : 'Không xuất');
-  if (outsideHdKg > 0) {
-    pushMetricLine('Xuất Ngoài HĐ:', `${formatViNumber(outsideHdKg)} kg`);
-  }
+  pushMetricLine(
+    'Xuất Ngoài HĐ:',
+    outsideHdKg > 0 ? `${formatViNumber(outsideHdKg)} kg` : 'Không xuất'
+  );
 
   // Mục 1_Xuất xe
   if (xeKg > 0) {
@@ -624,8 +788,18 @@ export function buildDailyHuskExportReport(
     dateDisplay,
     totalKg,
     hdKg,
+    hdXeCount,
+    hdGheCount,
+    hdXnkKg,
+    hdNsxKg,
     csKg,
+    csXeCount,
+    csGheCount,
+    csCustomerCount: csCustomerKeys.size,
     outsideHdKg,
+    outsideXeCount,
+    outsideGheCount,
+    outsideCustomerCount: outsideCustomerKeys.size,
     xeKg,
     xeCount,
     xeXnkKg,
