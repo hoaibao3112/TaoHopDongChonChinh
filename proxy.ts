@@ -1,18 +1,57 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { isRequestAuthenticated, getRequestUserRole } from '@/lib/auth';
+import { NextFetchEvent, NextRequest, NextResponse } from 'next/server';
+import {
+  clearAuthCookie,
+  SESSION_COOKIE_NAME,
+  verifySessionJwt,
+} from '@/lib/auth';
+import {
+  extractClientIp,
+  extractGeoLabel,
+  getRoleDisplayLabel,
+  parseUserAgentSummary,
+} from '@/lib/security/ipUtils';
+import {
+  evaluateIpAndSessionAccess,
+  getSecurityConfig,
+  recordSessionHeartbeatDebounced,
+} from '@/lib/security/accessControl';
 
 const PUBLIC_ROUTES = ['/login', '/api/auth/login'];
 
-export function proxy(request: NextRequest): NextResponse {
-  const { pathname } = request.nextUrl;
-
-  // Bỏ qua các đường dẫn công khai (bao gồm gate riêng cho trang quản lý mật khẩu nếu chưa đăng nhập)
-  if (
-    PUBLIC_ROUTES.some((route) => pathname.startsWith(route)) ||
-    (pathname === '/admin-mat-khau' && !isRequestAuthenticated(request))
-  ) {
-    return NextResponse.next();
+function buildBlockedResponse(
+  request: NextRequest,
+  pathname: string,
+  reason: 'IP_BLOCKED' | 'SESSION_REVOKED'
+): NextResponse {
+  if (pathname.startsWith('/api/')) {
+    const res = NextResponse.json(
+      {
+        error:
+          reason === 'IP_BLOCKED'
+            ? 'Địa chỉ IP hiện tại đã bị Quản trị viên tạm chặn truy cập.'
+            : 'Phiên đăng nhập đã bị Quản trị viên thu hồi từ xa. Vui lòng đăng nhập lại.',
+      },
+      { status: reason === 'IP_BLOCKED' ? 403 : 401 }
+    );
+    clearAuthCookie(res, request);
+    return res;
   }
+
+  const loginUrl = new URL('/login', request.url);
+  loginUrl.searchParams.set(
+    'reason',
+    reason === 'IP_BLOCKED' ? 'ip_blocked' : 'session_revoked'
+  );
+  const res = NextResponse.redirect(loginUrl);
+  clearAuthCookie(res, request);
+  return res;
+}
+
+export async function proxy(
+  request: NextRequest,
+  event?: NextFetchEvent
+): Promise<NextResponse> {
+  const { pathname } = request.nextUrl;
 
   // Bỏ qua static assets
   if (
@@ -23,9 +62,36 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.next();
   }
 
-  // Kiểm tra xác thực JWT từ cookie HttpOnly
-  const role = getRequestUserRole(request);
-  if (!role) {
+  const ip = extractClientIp(request);
+  const securityConfig = await getSecurityConfig();
+
+  // Kiểm tra chặn IP ở phạm vi toàn website (trừ /login để tránh vòng lặp redirect; /api/auth/login sẽ trả 403)
+  if (securityConfig.blockScope === 'ALL') {
+    const globalCheck = evaluateIpAndSessionAccess({ ip, config: securityConfig });
+    if (!globalCheck.allowed && globalCheck.reason === 'IP_BLOCKED') {
+      if (pathname.startsWith('/login')) {
+        return NextResponse.next();
+      }
+      return buildBlockedResponse(request, pathname, 'IP_BLOCKED');
+    }
+  }
+
+  // Giải mã JWT từ cookie HttpOnly (nếu có)
+  const rawToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const jwtPayload = rawToken ? verifySessionJwt(rawToken) : null;
+
+  // Bỏ qua các đường dẫn công khai (bao gồm gate riêng cho /admin-mat-khau và /quan-ly-ip nếu chưa có phiên hợp lệ)
+  if (
+    PUBLIC_ROUTES.some((route) => pathname.startsWith(route)) ||
+    ((pathname === '/admin-mat-khau' ||
+      pathname === '/quan-ly-ip' ||
+      pathname === '/api/admin/security/unlock') &&
+      !jwtPayload)
+  ) {
+    return NextResponse.next();
+  }
+
+  if (!jwtPayload) {
     // Nếu là API route -> trả JSON 401
     if (pathname.startsWith('/api/')) {
       return NextResponse.json(
@@ -38,6 +104,42 @@ export function proxy(request: NextRequest): NextResponse {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
+  }
+
+  const role = jwtPayload.role;
+  const effectiveRoleKey = jwtPayload.rk || role;
+
+  // Kiểm tra đá phiên từ xa (jti / roleRevokedBefore) & chặn IP theo vai trò nhạy cảm (SENSITIVE_ONLY)
+  const sessionCheck = evaluateIpAndSessionAccess({
+    ip,
+    config: securityConfig,
+    role,
+    roleKey: effectiveRoleKey,
+    jti: jwtPayload.jti,
+    iat: jwtPayload.iat,
+  });
+
+  if (!sessionCheck.allowed && sessionCheck.reason) {
+    return buildBlockedResponse(request, pathname, sessionCheck.reason);
+  }
+
+  // Ghi nhận IP & thiết bị hoạt động ở chế độ nền (debounce 2 phút theo phiên + IP)
+  if (!pathname.startsWith('/api/admin/security')) {
+    const userAgent = request.headers.get('user-agent') || '';
+    const hbPromise = recordSessionHeartbeatDebounced({
+      ip,
+      geo: extractGeoLabel(request),
+      device: parseUserAgentSummary(userAgent),
+      userAgent,
+      path: pathname,
+      roleKey: effectiveRoleKey,
+      roleLabel: getRoleDisplayLabel(effectiveRoleKey, role),
+      jti: jwtPayload.jti,
+    }).catch(() => {});
+
+    if (event && typeof event.waitUntil === 'function') {
+      event.waitUntil(hbPromise);
+    }
   }
 
   // 1. Phân quyền cho Hoài Bảo ('payroll'): Chỉ vào Tính Lương Nông Sản (không vào Báo cáo chưa xay)
@@ -59,6 +161,7 @@ export function proxy(request: NextRequest): NextResponse {
   if (role === 'contracts') {
     if (
       pathname.startsWith('/admin-mat-khau') ||
+      pathname.startsWith('/quan-ly-ip') ||
       pathname.startsWith('/api/admin') ||
       pathname.startsWith('/tinh-luong') ||
       pathname.startsWith('/nhap-say') ||
@@ -142,6 +245,31 @@ export function proxy(request: NextRequest): NextResponse {
     ) {
       return NextResponse.redirect(new URL('/kiem-tra-lua', request.url));
     }
+  }
+
+  // 8. Phân quyền riêng cho Xem Quản Lý IP ('ip_viewer') với mật khẩu mở trang IP:
+  // Chỉ được vào /quan-ly-ip, /api/admin/security(/unlock), /api/auth/logout; chặn mọi trang và API khác.
+  if (role === 'ip_viewer') {
+    const allowedApi =
+      pathname === '/api/admin/security' ||
+      pathname === '/api/admin/security/unlock' ||
+      pathname === '/api/auth/logout';
+
+    if (pathname.startsWith('/api/')) {
+      if (!allowedApi) {
+        return NextResponse.json(
+          { error: 'Tài khoản Quản lý IP chỉ được phép truy cập khu vực IP' },
+          { status: 403 }
+        );
+      }
+      return NextResponse.next();
+    }
+
+    if (pathname !== '/quan-ly-ip' && !pathname.startsWith('/quan-ly-ip/')) {
+      return NextResponse.redirect(new URL('/quan-ly-ip', request.url));
+    }
+
+    return NextResponse.next();
   }
 
   // 4. Phân quyền Quản trị viên ('admin'): Toàn quyền truy cập tất cả phân hệ

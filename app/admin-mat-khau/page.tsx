@@ -1,8 +1,10 @@
 import React from 'react';
 import { cookies } from 'next/headers';
 import {
+  IP_PANEL_COOKIE_NAME,
   SESSION_COOKIE_NAME,
   verifyAdminSessionFromToken,
+  verifyIpPanelSessionFromToken,
 } from '@/lib/auth';
 import AppHeader from '@/components/AppHeader';
 import AdminPasswordsView from '@/components/AdminPasswordsView';
@@ -22,12 +24,15 @@ export default async function AdminMatKhauPage() {
     return <AdminPasswordGate />;
   }
 
+  const ipPanelToken = cookieStore.get(IP_PANEL_COOKIE_NAME)?.value;
+  const ipPanelAuth = verifyIpPanelSessionFromToken(ipPanelToken);
+
   return (
     <div className="min-h-screen bg-slate-50/70 text-slate-900 pb-20 antialiased">
       <AppHeader />
 
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
-        <AdminPasswordsView />
+        <AdminPasswordsView initialIpPanelUnlocked={ipPanelAuth.ok} />
       </main>
     </div>
   );

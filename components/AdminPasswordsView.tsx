@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { ConfigurableRoleKey } from '@/lib/passwordStore';
+import AdminSecurityPanel from './AdminSecurityPanel';
 
 interface PasswordRowItem {
   key: ConfigurableRoleKey;
@@ -13,7 +14,13 @@ interface PasswordRowItem {
   password: string;
 }
 
-export default function AdminPasswordsView() {
+interface AdminPasswordsViewProps {
+  initialIpPanelUnlocked?: boolean;
+}
+
+export default function AdminPasswordsView({
+  initialIpPanelUnlocked = false,
+}: AdminPasswordsViewProps) {
   const [items, setItems] = useState<PasswordRowItem[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [visibleMap, setVisibleMap] = useState<Record<string, boolean>>({});
@@ -284,6 +291,8 @@ export default function AdminPasswordsView() {
           </button>
         </div>
       </form>
+
+      <AdminSecurityPanel initialUnlocked={initialIpPanelUnlocked} />
     </div>
   );
 }

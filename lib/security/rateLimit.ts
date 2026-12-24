@@ -7,6 +7,8 @@
  * nhưng vẫn hữu ích để chống brute-force cơ bản trong cùng instance.
  */
 
+import { extractClientIp } from './ipUtils';
+
 interface RateLimitEntry {
   count: number;
   resetAt: number;
@@ -18,11 +20,7 @@ const rateLimitStore = new Map<string, RateLimitEntry>();
  * Lấy địa chỉ IP từ request headers
  */
 export function getClientIp(req: { headers: { get: (key: string) => string | null } }): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.headers.get('x-real-ip') || 'unknown';
+  return extractClientIp(req);
 }
 
 export interface RateLimitResult {

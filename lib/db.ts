@@ -188,6 +188,26 @@ export async function ensureTables(): Promise<void> {
         ON contract_deduction_ledger (target_date_iso, status);
       CREATE INDEX IF NOT EXISTS idx_contract_deduction_ledger_slip_key
         ON contract_deduction_ledger (slip_key, status);
+      CREATE TABLE IF NOT EXISTS app_security_settings (
+        setting_key VARCHAR(64) PRIMARY KEY,
+        setting_value JSONB NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS app_ip_access_logs (
+        id VARCHAR(80) PRIMARY KEY,
+        event_type VARCHAR(24) NOT NULL,
+        role_key VARCHAR(32) NOT NULL DEFAULT '',
+        role_label VARCHAR(100) NOT NULL DEFAULT '',
+        ip VARCHAR(64) NOT NULL,
+        geo VARCHAR(120) NOT NULL DEFAULT '',
+        device VARCHAR(120) NOT NULL DEFAULT '',
+        path VARCHAR(255) NOT NULL DEFAULT '',
+        jti VARCHAR(64) NOT NULL DEFAULT '',
+        user_agent TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_ip_access_logs_created
+        ON app_ip_access_logs (created_at DESC);
     `);
     tablesEnsured = true;
   } catch (err) {
@@ -1501,6 +1521,138 @@ export async function insertLedgerEntriesToDb(
     return inserted;
   } catch (err) {
     console.warn('[DB insertLedgerEntries Warning]:', err);
+    return null;
+  }
+}
+
+export interface DbIpAccessLogInput {
+  id: string;
+  eventType: string;
+  roleKey: string;
+  roleLabel: string;
+  ip: string;
+  geo: string;
+  device: string;
+  path: string;
+  jti: string;
+  userAgent: string;
+  createdAt?: string;
+}
+
+export async function getSecurityConfigFromDb<T>(
+  settingKey = 'ip_security_v1'
+): Promise<T | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      'SELECT setting_value FROM app_security_settings WHERE setting_key = $1 LIMIT 1',
+      [settingKey]
+    );
+    if (!res.rows || res.rows.length === 0) return null;
+    return res.rows[0].setting_value as T;
+  } catch (err) {
+    console.warn('[DB getSecurityConfig Warning]:', err);
+    return null;
+  }
+}
+
+export async function saveSecurityConfigToDb(
+  value: unknown,
+  settingKey = 'ip_security_v1'
+): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query(
+      `INSERT INTO app_security_settings (setting_key, setting_value, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (setting_key) DO UPDATE SET
+         setting_value = EXCLUDED.setting_value,
+         updated_at = NOW()`,
+      [settingKey, JSON.stringify(value)]
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB saveSecurityConfig Warning]:', err);
+    return false;
+  }
+}
+
+export async function insertIpAccessLogToDb(entry: DbIpAccessLogInput): Promise<boolean> {
+  const db = getDbPool();
+  if (!db) return false;
+  try {
+    await ensureTables();
+    await db.query(
+      `INSERT INTO app_ip_access_logs
+        (id, event_type, role_key, role_label, ip, geo, device, path, jti, user_agent, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, NOW()))
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        entry.id,
+        entry.eventType,
+        entry.roleKey,
+        entry.roleLabel,
+        entry.ip,
+        entry.geo,
+        entry.device,
+        entry.path,
+        entry.jti,
+        entry.userAgent,
+        entry.createdAt || null,
+      ]
+    );
+    // Dọn dẹp định kỳ, giữ tối đa 500 bản ghi gần nhất
+    await db.query(
+      `DELETE FROM app_ip_access_logs
+       WHERE id IN (
+         SELECT id FROM app_ip_access_logs
+         ORDER BY created_at DESC
+         OFFSET 500
+       )`
+    );
+    return true;
+  } catch (err) {
+    console.warn('[DB insertIpAccessLog Warning]:', err);
+    return false;
+  }
+}
+
+export type DbIpAccessLogRow = Required<DbIpAccessLogInput>;
+
+export async function listIpAccessLogsFromDb(
+  limit = 150
+): Promise<DbIpAccessLogRow[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const safeLimit = Math.max(1, Math.min(500, Math.round(limit)));
+    const res = await db.query(
+      `SELECT id, event_type, role_key, role_label, ip, geo, device, path, jti, user_agent, created_at
+       FROM app_ip_access_logs
+       ORDER BY created_at DESC
+       LIMIT $1`,
+      [safeLimit]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      eventType: String(r.event_type || 'LOGIN_SUCCESS'),
+      roleKey: String(r.role_key || ''),
+      roleLabel: String(r.role_label || ''),
+      ip: String(r.ip || 'unknown'),
+      geo: String(r.geo || ''),
+      device: String(r.device || ''),
+      path: String(r.path || ''),
+      jti: String(r.jti || ''),
+      userAgent: String(r.user_agent || ''),
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[DB listIpAccessLogs Warning]:', err);
     return null;
   }
 }

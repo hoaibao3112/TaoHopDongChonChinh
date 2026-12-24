@@ -6,11 +6,19 @@ import { useSearchParams } from 'next/navigation';
 
 function LoginFormContent() {
   const searchParams = useSearchParams();
+  const reason = searchParams.get('reason');
 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const reasonBanner =
+    reason === 'ip_blocked'
+      ? '🚫 Địa chỉ IP hiện tại đang bị Quản trị viên tạm chặn truy cập. Vui lòng liên hệ Admin.'
+      : reason === 'session_revoked'
+      ? '🔒 Phiên đăng nhập của máy này đã được Quản trị viên thu hồi từ xa. Vui lòng đăng nhập lại.'
+      : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,8 +87,20 @@ function LoginFormContent() {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+          {reasonBanner && !error && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900 shadow-2xs"
+            >
+              {reasonBanner}
+            </div>
+          )}
+
           {error && (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50/90 p-3.5 text-xs font-semibold text-rose-800 shadow-2xs">
+            <div
+              role="alert"
+              className="rounded-2xl border border-rose-200 bg-rose-50/90 p-3.5 text-xs font-semibold text-rose-800 shadow-2xs"
+            >
               ⚠️ {error}
             </div>
           )}

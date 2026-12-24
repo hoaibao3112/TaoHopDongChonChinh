@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
       { headers: NO_STORE_HEADERS }
     );
 
-    setAuthCookie(res, cookieRole, req, pwVersion);
+    setAuthCookie(res, cookieRole, req, pwVersion, targetRole);
     return res;
   } catch (err: unknown) {
     console.error('[API Admin Switch Role Error]:', err);

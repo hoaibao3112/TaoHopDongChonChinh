@@ -272,7 +272,7 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     expect(standalone).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   });
 
-  it('Phân quyền proxy cho phép husk/baocao/chingoc/payroll/admin truy cập /bao-cao-xuat-trau và chặn contracts', () => {
+  it('Phân quyền proxy cho phép husk/baocao/chingoc/payroll/admin truy cập /bao-cao-xuat-trau và chặn contracts', async () => {
     const makeReq = (role: Parameters<typeof signSessionToken>[0], urlPath: string) => {
       const token = signSessionToken(role);
       return new NextRequest(`http://localhost${urlPath}`, {
@@ -281,13 +281,13 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     };
 
     for (const allowedRole of ['husk', 'baocao', 'chingoc', 'payroll', 'admin', 'dangtai'] as const) {
-      const pageRes = proxy(makeReq(allowedRole, '/bao-cao-xuat-trau'));
+      const pageRes = await proxy(makeReq(allowedRole, '/bao-cao-xuat-trau'));
       expect(pageRes.status).toBe(200);
-      const apiRes = proxy(makeReq(allowedRole, '/api/bao-cao-xuat-trau/sample'));
+      const apiRes = await proxy(makeReq(allowedRole, '/api/bao-cao-xuat-trau/sample'));
       expect(apiRes.status).toBe(200);
     }
 
-    const huskDenied = proxy(makeReq('husk', '/tao-hop-dong'));
+    const huskDenied = await proxy(makeReq('husk', '/tao-hop-dong'));
     expect(huskDenied.status).toBe(307);
   });
 });

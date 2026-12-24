@@ -5,13 +5,25 @@ import { getRolePasswords } from '@/lib/passwordStore';
 
 export const SESSION_COOKIE_NAME = 'auth_contract_session';
 export const ROLE_COOKIE_NAME = 'auth_user_role';
+export const IP_PANEL_COOKIE_NAME = 'auth_ip_panel_session';
 export const SESSION_COOKIE_MAX_AGE = 60 * 60 * 12; // 12 giờ
 
 const JWT_ISSUER = 'chonchinh-internal';
 const JWT_AUDIENCE = 'chonchinh-web';
 const JWT_SUBJECT = 'session';
+const IP_PANEL_SUBJECT = 'ip_panel';
+const DEFAULT_IP_PANEL_PASSWORD = 'kimloan123';
 
-export type UserRole = 'payroll' | 'contracts' | 'admin' | 'husk' | 'baocao' | 'dangtai' | 'chingoc' | 'kiemtra';
+export type UserRole =
+  | 'payroll'
+  | 'contracts'
+  | 'admin'
+  | 'husk'
+  | 'baocao'
+  | 'dangtai'
+  | 'chingoc'
+  | 'kiemtra'
+  | 'ip_viewer';
 
 const VALID_ROLES: readonly UserRole[] = [
   'payroll',
@@ -22,11 +34,13 @@ const VALID_ROLES: readonly UserRole[] = [
   'dangtai',
   'chingoc',
   'kiemtra',
+  'ip_viewer',
 ] as const;
 
 export interface AuthCheckResult {
   isAuthenticated: boolean;
   role?: UserRole;
+  roleKey?: string;
   redirectUrl?: string;
 }
 
@@ -39,6 +53,17 @@ export interface SessionJwtPayload {
   exp: number;
   jti: string;
   pv?: string;
+  rk?: string;
+}
+
+export interface IpPanelJwtPayload {
+  sub: string;
+  iss: string;
+  aud: string;
+  iat: number;
+  exp: number;
+  jti: string;
+  pv: string;
 }
 
 /**
@@ -91,23 +116,8 @@ export function computePasswordVersion(password: string): string {
     .slice(0, 16);
 }
 
-/**
- * Tạo chuẩn JSON Web Token (JWT) ký bằng HMAC-SHA256 (HS256) với iat, exp, jti, iss, aud.
- */
-export function signSessionToken(role: UserRole, passwordVersion?: string): string {
-  const now = Math.floor(Date.now() / 1000);
+function signHs256Jwt(payload: object): string {
   const header = { alg: 'HS256', typ: 'JWT' };
-  const payload: SessionJwtPayload = {
-    sub: JWT_SUBJECT,
-    role,
-    iss: JWT_ISSUER,
-    aud: JWT_AUDIENCE,
-    iat: now,
-    exp: now + SESSION_COOKIE_MAX_AGE,
-    jti: randomBytes(16).toString('hex'),
-    ...(passwordVersion ? { pv: passwordVersion } : {}),
-  };
-
   const encodedHeader = toBase64Url(JSON.stringify(header));
   const encodedPayload = toBase64Url(JSON.stringify(payload));
   const signingInput = `${encodedHeader}.${encodedPayload}`;
@@ -119,10 +129,9 @@ export function signSessionToken(role: UserRole, passwordVersion?: string): stri
   return `${signingInput}.${toBase64Url(signature)}`;
 }
 
-/**
- * Xác thực JWT (HS256): kiểm tra cấu trúc 3 phần, header alg=HS256, chữ ký timing-safe, iss/aud/sub và hạn dùng exp.
- */
-export function verifySessionJwt(token: string): SessionJwtPayload | null {
+function verifyHs256Jwt<
+  T extends { iss?: unknown; aud?: unknown; sub?: unknown; iat?: unknown; exp?: unknown }
+>(token: string, expectedSub: string): T | null {
   try {
     if (!token || typeof token !== 'string') return null;
     const parts = token.split('.');
@@ -148,23 +157,111 @@ export function verifySessionJwt(token: string): SessionJwtPayload | null {
 
     // 3. Kiểm tra Payload & các trường chuẩn JWT
     const payloadRaw = fromBase64Url(encodedPayload).toString('utf8');
-    const payload = JSON.parse(payloadRaw) as Partial<SessionJwtPayload>;
+    const payload = JSON.parse(payloadRaw) as Partial<T>;
 
     if (payload.iss !== JWT_ISSUER) return null;
     if (payload.aud !== JWT_AUDIENCE) return null;
-    if (payload.sub !== JWT_SUBJECT) return null;
+    if (payload.sub !== expectedSub) return null;
     if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number') return null;
 
     const now = Math.floor(Date.now() / 1000);
     if (payload.exp <= now) return null;
     if (payload.iat > now + 60) return null; // Chặn token phát hành từ tương lai
 
-    if (!payload.role || !VALID_ROLES.includes(payload.role)) return null;
-
-    return payload as SessionJwtPayload;
+    return payload as T;
   } catch {
     return null;
   }
+}
+
+/**
+ * Tạo chuẩn JSON Web Token (JWT) ký bằng HMAC-SHA256 (HS256) với iat, exp, jti, iss, aud.
+ */
+export function signSessionToken(
+  role: UserRole,
+  passwordVersion?: string,
+  roleKey?: string
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload: SessionJwtPayload = {
+    sub: JWT_SUBJECT,
+    role,
+    iss: JWT_ISSUER,
+    aud: JWT_AUDIENCE,
+    iat: now,
+    exp: now + SESSION_COOKIE_MAX_AGE,
+    jti: randomBytes(16).toString('hex'),
+    ...(passwordVersion ? { pv: passwordVersion } : {}),
+    ...(roleKey ? { rk: roleKey } : {}),
+  };
+
+  return signHs256Jwt(payload);
+}
+
+/**
+ * Xác thực JWT (HS256): kiểm tra cấu trúc 3 phần, header alg=HS256, chữ ký timing-safe, iss/aud/sub và hạn dùng exp.
+ */
+export function verifySessionJwt(token: string): SessionJwtPayload | null {
+  const payload = verifyHs256Jwt<SessionJwtPayload>(token, JWT_SUBJECT);
+  if (!payload) return null;
+  if (!payload.role || !VALID_ROLES.includes(payload.role)) return null;
+  return payload;
+}
+
+/**
+ * Lấy mật khẩu mở trang Quản lý IP phía server (mặc định cấu hình hoặc biến môi trường IP_PANEL_PASSWORD).
+ */
+export function getExpectedIpPanelPassword(): string {
+  return (process.env.IP_PANEL_PASSWORD || DEFAULT_IP_PANEL_PASSWORD).trim();
+}
+
+/**
+ * Kiểm tra mật khẩu mở khóa trang Quản lý IP bằng so sánh timing-safe.
+ */
+export function checkIpPanelPassword(password: string): boolean {
+  const clean = password.trim();
+  const expected = getExpectedIpPanelPassword();
+  if (!clean || !expected) return false;
+  return safeEqual(clean, expected);
+}
+
+/**
+ * Ký JWT riêng cho phiên mở khóa trang Quản lý IP.
+ */
+export function signIpPanelToken(): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload: IpPanelJwtPayload = {
+    sub: IP_PANEL_SUBJECT,
+    iss: JWT_ISSUER,
+    aud: JWT_AUDIENCE,
+    iat: now,
+    exp: now + SESSION_COOKIE_MAX_AGE,
+    jti: randomBytes(16).toString('hex'),
+    pv: computePasswordVersion(getExpectedIpPanelPassword()),
+  };
+  return signHs256Jwt(payload);
+}
+
+/**
+ * Giải mã & kiểm tra chữ ký JWT của cookie mở khóa trang IP.
+ */
+export function verifyIpPanelJwt(token: string): IpPanelJwtPayload | null {
+  const payload = verifyHs256Jwt<IpPanelJwtPayload>(token, IP_PANEL_SUBJECT);
+  if (!payload || typeof payload.pv !== 'string' || !payload.pv) return null;
+  return payload;
+}
+
+/**
+ * Xác thực cookie mở khóa trang IP có khớp mật khẩu hiện tại hay không.
+ */
+export function verifyIpPanelSessionFromToken(
+  token: string | undefined | null
+): { ok: boolean } {
+  if (!token) return { ok: false };
+  const payload = verifyIpPanelJwt(token);
+  if (!payload) return { ok: false };
+  const expectedPv = computePasswordVersion(getExpectedIpPanelPassword());
+  return { ok: safeEqual(payload.pv, expectedPv) };
 }
 
 /**
@@ -196,34 +293,38 @@ export function checkPassword(password: string): AuthCheckResult {
   const clean = password.trim();
 
   if (safeEqual(clean, 'hoaibao')) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'payroll', redirectUrl: '/' };
   }
   if (safeEqual(clean, 'baocao')) {
-    return { isAuthenticated: true, role: 'baocao', redirectUrl: '/bao-cao-chua-xay' };
+    return { isAuthenticated: true, role: 'baocao', roleKey: 'baocao', redirectUrl: '/bao-cao-chua-xay' };
   }
   if (safeEqual(clean, 'hopdong')) {
-    return { isAuthenticated: true, role: 'contracts', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'contracts', roleKey: 'contracts', redirectUrl: '/' };
   }
   if (safeEqual(clean, 'teamlua')) {
-    return { isAuthenticated: true, role: 'husk', redirectUrl: '/xuat-trau' };
+    return { isAuthenticated: true, role: 'husk', roleKey: 'husk', redirectUrl: '/xuat-trau' };
   }
   if (safeEqual(clean, 'chonchinh')) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'dangtai', redirectUrl: '/' };
   }
   if (safeEqual(clean, 'chingoc')) {
-    return { isAuthenticated: true, role: 'chingoc', redirectUrl: '/bao-cao-nhap-ngay' };
+    return { isAuthenticated: true, role: 'chingoc', roleKey: 'chingoc', redirectUrl: '/bao-cao-nhap-ngay' };
   }
   if (safeEqual(clean, 'KIEMTRA')) {
-    return { isAuthenticated: true, role: 'kiemtra', redirectUrl: '/kiem-tra-lua' };
+    return { isAuthenticated: true, role: 'kiemtra', roleKey: 'kiemtra', redirectUrl: '/kiem-tra-lua' };
   }
 
   const adminPw = process.env.APP_PASSWORD;
   if (adminPw && safeEqual(clean, adminPw)) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'env_admin', redirectUrl: '/' };
   }
 
   if (process.env.NODE_ENV !== 'production' && safeEqual(clean, 'matkhau123')) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'dev_admin', redirectUrl: '/' };
+  }
+
+  if (checkIpPanelPassword(clean)) {
+    return { isAuthenticated: true, role: 'ip_viewer', roleKey: 'ip_viewer', redirectUrl: '/quan-ly-ip' };
   }
 
   return { isAuthenticated: false };
@@ -239,34 +340,38 @@ export async function checkPasswordAsync(password: string): Promise<AuthCheckRes
   const map = await getRolePasswords();
 
   if (safeEqual(clean, map.payroll)) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'payroll', redirectUrl: '/' };
   }
   if (safeEqual(clean, map.baocao)) {
-    return { isAuthenticated: true, role: 'baocao', redirectUrl: '/bao-cao-chua-xay' };
+    return { isAuthenticated: true, role: 'baocao', roleKey: 'baocao', redirectUrl: '/bao-cao-chua-xay' };
   }
   if (safeEqual(clean, map.contracts)) {
-    return { isAuthenticated: true, role: 'contracts', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'contracts', roleKey: 'contracts', redirectUrl: '/' };
   }
   if (safeEqual(clean, map.husk)) {
-    return { isAuthenticated: true, role: 'husk', redirectUrl: '/xuat-trau' };
+    return { isAuthenticated: true, role: 'husk', roleKey: 'husk', redirectUrl: '/xuat-trau' };
   }
   if (safeEqual(clean, map.dangtai)) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'dangtai', redirectUrl: '/' };
   }
   if (safeEqual(clean, map.chingoc)) {
-    return { isAuthenticated: true, role: 'chingoc', redirectUrl: '/bao-cao-nhap-ngay' };
+    return { isAuthenticated: true, role: 'chingoc', roleKey: 'chingoc', redirectUrl: '/bao-cao-nhap-ngay' };
   }
   if (safeEqual(clean, map.kiemtra)) {
-    return { isAuthenticated: true, role: 'kiemtra', redirectUrl: '/kiem-tra-lua' };
+    return { isAuthenticated: true, role: 'kiemtra', roleKey: 'kiemtra', redirectUrl: '/kiem-tra-lua' };
   }
 
   const adminPw = process.env.APP_PASSWORD;
   if (adminPw && safeEqual(clean, adminPw)) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'env_admin', redirectUrl: '/' };
   }
 
   if (process.env.NODE_ENV !== 'production' && safeEqual(clean, 'matkhau123')) {
-    return { isAuthenticated: true, role: 'admin', redirectUrl: '/' };
+    return { isAuthenticated: true, role: 'admin', roleKey: 'dev_admin', redirectUrl: '/' };
+  }
+
+  if (checkIpPanelPassword(clean)) {
+    return { isAuthenticated: true, role: 'ip_viewer', roleKey: 'ip_viewer', redirectUrl: '/quan-ly-ip' };
   }
 
   return { isAuthenticated: false };
@@ -301,9 +406,10 @@ export function setAuthCookie(
   response: NextResponse,
   role: UserRole = 'admin',
   request?: NextRequest,
-  passwordVersion?: string
-): void {
-  const signedJwt = signSessionToken(role, passwordVersion);
+  passwordVersion?: string,
+  roleKey?: string
+): SessionJwtPayload | null {
+  const signedJwt = signSessionToken(role, passwordVersion, roleKey);
   const isSecure = shouldUseSecureCookie(request);
 
   response.cookies.set(SESSION_COOKIE_NAME, signedJwt, {
@@ -322,6 +428,41 @@ export function setAuthCookie(
     maxAge: SESSION_COOKIE_MAX_AGE,
     path: '/',
   });
+
+  return verifySessionJwt(signedJwt);
+}
+
+/**
+ * Thiết lập cookie mở khóa trang Quản lý IP (HttpOnly + Secure + SameSite=Lax).
+ */
+export function setIpPanelAuthCookie(response: NextResponse, request?: NextRequest): void {
+  const signedJwt = signIpPanelToken();
+  const isSecure = shouldUseSecureCookie(request);
+
+  response.cookies.set(IP_PANEL_COOKIE_NAME, signedJwt, {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: 'lax',
+    maxAge: SESSION_COOKIE_MAX_AGE,
+    path: '/',
+  });
+}
+
+/**
+ * Xóa cookie mở khóa trang Quản lý IP.
+ */
+export function clearIpPanelAuthCookie(response: NextResponse, request?: NextRequest): void {
+  const isSecure = shouldUseSecureCookie(request);
+
+  response.cookies.set(IP_PANEL_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: 'lax',
+    maxAge: 0,
+    path: '/',
+    expires: new Date(0),
+  });
+  response.cookies.delete(IP_PANEL_COOKIE_NAME);
 }
 
 /**
@@ -348,6 +489,7 @@ export function clearAuthCookie(response: NextResponse, request?: NextRequest): 
   });
   response.cookies.delete(SESSION_COOKIE_NAME);
   response.cookies.delete(ROLE_COOKIE_NAME);
+  clearIpPanelAuthCookie(response, request);
 }
 
 /**

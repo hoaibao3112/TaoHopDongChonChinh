@@ -20,7 +20,8 @@ export default function AppHeader() {
         val === 'baocao' ||
         val === 'dangtai' ||
         val === 'chingoc' ||
-        val === 'kiemtra'
+        val === 'kiemtra' ||
+        val === 'ip_viewer'
       ) {
         return val;
       }
@@ -61,6 +62,7 @@ export default function AppHeader() {
   const isKiemTraLua = pathname.startsWith('/kiem-tra-lua');
   const isDieuPhoiPT = pathname.startsWith('/dieu-phoi-pt');
   const isAdminMatKhau = pathname.startsWith('/admin-mat-khau');
+  const isQuanLyIp = pathname.startsWith('/quan-ly-ip');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Điều khiển cuộn ngang thanh menu tabs (nút mũi tên trái/phải + lăn chuột + tự căn tab đang mở)
@@ -150,7 +152,8 @@ export default function AppHeader() {
   };
 
   // Quyền truy cập các tab
-  const canAccessContracts = role === 'contracts' || role === 'dangtai' || role === 'admin' || role === null;
+  const canAccessContracts =
+    role === 'contracts' || role === 'dangtai' || role === 'admin' || role === null;
   const canAccessTruHopDong =
     role === 'admin' ||
     role === 'contracts' ||
@@ -213,8 +216,8 @@ export default function AppHeader() {
         <div className="flex items-center justify-between gap-4">
           {/* Logo + Tên công ty trải dài ngang — bấm để quay về Trang Chủ */}
           <Link
-            href="/"
-            title="Quay về Trang Chủ"
+            href={role === 'ip_viewer' ? '/quan-ly-ip' : '/'}
+            title={role === 'ip_viewer' ? 'Quản Lý & Nhận Diện IP' : 'Quay về Trang Chủ'}
             className="group flex items-center gap-3.5 min-w-0 cursor-pointer transition-opacity hover:opacity-90"
           >
             {/* Logo */}
@@ -307,19 +310,40 @@ export default function AppHeader() {
               </div>
             )}
 
+            {role === 'ip_viewer' && (
+              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800 shadow-2xs">
+                <span>🛡️</span>
+                <span>Quản Lý IP</span>
+              </div>
+            )}
+
             {role === 'admin' && (
-              <Link
-                href="/admin-mat-khau"
-                className={`hidden sm:inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-bold transition-all shadow-2xs ${
-                  isAdminMatKhau
-                    ? 'border-rose-400 bg-rose-600 text-white shadow-sm'
-                    : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-300'
-                }`}
-                title="Quản lý mật khẩu tất cả các tab"
-              >
-                <span>🔐</span>
-                <span>QL Mật Khẩu</span>
-              </Link>
+              <>
+                <Link
+                  href="/quan-ly-ip"
+                  className={`hidden sm:inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-bold transition-all shadow-2xs ${
+                    isQuanLyIp
+                      ? 'border-indigo-400 bg-indigo-600 text-white shadow-sm'
+                      : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300'
+                  }`}
+                  title="Trang Quản lý & Nhận diện IP"
+                >
+                  <span>🛡️</span>
+                  <span>Quản Lý IP</span>
+                </Link>
+                <Link
+                  href="/admin-mat-khau"
+                  className={`hidden sm:inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-bold transition-all shadow-2xs ${
+                    isAdminMatKhau
+                      ? 'border-rose-400 bg-rose-600 text-white shadow-sm'
+                      : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-300'
+                  }`}
+                  title="Quản lý mật khẩu tất cả các tab"
+                >
+                  <span>🔐</span>
+                  <span>QL Mật Khẩu</span>
+                </Link>
+              </>
             )}
 
             <form action="/api/auth/logout" method="POST" onSubmit={handleLogout}>
@@ -390,18 +414,20 @@ export default function AppHeader() {
           className="overflow-x-auto no-scrollbar scrollbar-none py-0.5 px-1"
         >
           <div className="mx-auto flex w-max min-w-full items-center justify-center gap-1.5 sm:gap-2.5 px-7">
-          {/* Tab Trang Chủ - hiển thị cho tất cả người dùng đã đăng nhập */}
-          <Link
-            href="/"
-            className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
-              isHome
-                ? 'bg-white text-slate-800 shadow-sm ring-2 ring-slate-400/30 font-black scale-[1.02]'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
-            }`}
-          >
-            <span className="text-sm sm:text-base">🏠</span>
-            <span>Trang Chủ</span>
-          </Link>
+          {/* Tab Trang Chủ - hiển thị cho tất cả người dùng đã đăng nhập trừ ip_viewer */}
+          {role !== 'ip_viewer' && (
+            <Link
+              href="/"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isHome
+                  ? 'bg-white text-slate-800 shadow-sm ring-2 ring-slate-400/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">🏠</span>
+              <span>Trang Chủ</span>
+            </Link>
+          )}
 
           {canAccessContracts && (
             <Link
@@ -896,6 +922,23 @@ export default function AppHeader() {
               <span>Xếp Phương Tiện</span>
               <span className="rounded-full bg-yellow-100 text-amber-900 border border-yellow-300 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
+              </span>
+            </Link>
+          )}
+
+          {(role === 'admin' || role === 'ip_viewer') && (
+            <Link
+              href="/quan-ly-ip"
+              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                isQuanLyIp
+                  ? 'bg-white text-indigo-700 shadow-sm ring-2 ring-indigo-500/30 font-black scale-[1.02]'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+              }`}
+            >
+              <span className="text-sm sm:text-base">🛡️</span>
+              <span>Quản Lý IP</span>
+              <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
+                IP
               </span>
             </Link>
           )}
