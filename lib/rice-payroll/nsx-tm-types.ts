@@ -26,10 +26,20 @@ export type NSXTMTeamKey = 'ĐỨC' | 'QUÝ';
 export type NSXTMViewMode = 'ALL' | 'ĐỨC' | 'QUÝ';
 export type NSXTMSource = 'LUA_TUOI' | 'LUA_KHO' | 'MANUAL';
 export type NSXTMVehicleType = 'XE' | 'GHE';
+export type NSXTMEntryOrigin =
+  | 'FILE_TUOI'
+  | 'FILE_KHO'
+  | 'FILE_XAY_NSX'
+  | 'TUOI_CHUYEN_NSX'
+  | 'MANUAL';
 
 export interface NSXTMEntry {
   id: string;
   source: NSXTMSource;
+  entryOrigin?: NSXTMEntryOrigin;
+  sourceFacility?: string;   // Nơi sấy nguồn (CƠ SỞ I, CƠ SỞ II, LỢI CHẲNG...)
+  lotCodes?: string[];       // Mã Lô chuẩn hóa UPPERCASE để chống trùng giữa File Xay NSX & Lúa Tươi
+  teamLockedFromSource?: boolean; // True khi cột Đội nhập lúa khô trong file nguồn đã ghi rõ ĐỨC/QUÝ
   date: string;              // DD/MM/YYYY
   team: NSXTMTeamKey;        // 'ĐỨC' | 'QUÝ'
   customerName: string;      // Khách hàng / Nhà cung cấp

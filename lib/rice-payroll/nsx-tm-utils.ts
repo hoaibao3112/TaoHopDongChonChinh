@@ -1,4 +1,4 @@
-import { NSXTMEntry, NSXTMVehicleType } from './nsx-tm-types';
+import { NSXTMEntry, NSXTMTeamKey, NSXTMVehicleType } from './nsx-tm-types';
 
 export const DEFAULT_NSX_TM_SAY_XE_PRICE = 25_000;
 export const DEFAULT_NSX_TM_SAY_GHE_PRICE = 15_000;
@@ -280,26 +280,150 @@ export function parseVnDate(str: string): number {
 }
 
 /**
+ * Loại bỏ dấu tiếng Việt (an toàn cả chuỗi Unicode tổ hợp NFD & dựng sẵn NFC).
+ */
+export function stripVietnameseDiacritics(input: string): string {
+  return (input || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D');
+}
+
+/**
+ * Tách danh sách Mã Lô từ ô Excel (cách nhau bởi khoảng trắng, xuống dòng, dấu phẩy hoặc chấm phẩy),
+ * chuẩn hóa UPPERCASE và loại bỏ trùng lặp.
+ */
+export function extractLotCodes(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  const text = String(raw).normalize('NFC').trim().toUpperCase();
+  if (!text) return [];
+  const tokens = text
+    .split(/[\s,;|]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  return Array.from(new Set(tokens));
+}
+
+/**
+ * Chuẩn hóa tên Đội (ĐỨC / QUÝ) từ ô Excel; trả về null nếu trống hoặc không rõ.
+ */
+export function normalizeTeamFromCell(raw: unknown): NSXTMTeamKey | null {
+  if (raw === undefined || raw === null) return null;
+  const normalized = stripVietnameseDiacritics(String(raw).normalize('NFC').trim()).toUpperCase();
+  if (!normalized) return null;
+  if (normalized === 'DUC' || /\bDUC\b/.test(normalized)) return 'ĐỨC';
+  if (normalized === 'QUY' || /\bQUY\b/.test(normalized)) return 'QUÝ';
+  return null;
+}
+
+/**
+ * Kiểm tra Điểm Sấy thuộc nhóm chuyển lúa khô về NSX TM xay (CS1, CS2, lò ngoài...)
+ * Loại trừ:
+ *  - Ô trống
+ *  - "Lúa khô" (mua ngoài — đã có ở File Lúa Khô)
+ *  - Chứa "NSX" hoặc bằng "CCĐTM" (sấy trực tiếp tại NSX TM/ĐTM — đã tính ở File Lúa Tươi)
+ */
+export function isNonNsxDryFacility(facility: string): boolean {
+  const nfc = (facility || '').normalize('NFC').trim();
+  if (!nfc) return false;
+  const strippedUpper = stripVietnameseDiacritics(nfc).toUpperCase();
+  if (strippedUpper === 'LUA KHO') return false;
+  if (strippedUpper.includes('NSX') || strippedUpper === 'CCDTM') return false;
+  return true;
+}
+
+/**
+ * Định dạng cụm phương tiện thống nhất theo chuẩn bảng lương (giữ nguyên tiền tố TÀU/GHE/SALAN/XE).
+ */
+export function formatVehiclePrefixText(
+  vehicleName: string,
+  vehicleType: NSXTMVehicleType
+): string {
+  const vehicle = (vehicleName || '').trim();
+  const vUpper = vehicle.toUpperCase();
+  if (
+    vUpper.startsWith('TÀU') ||
+    vUpper.startsWith('GHE') ||
+    vUpper.startsWith('SALAN') ||
+    vUpper.startsWith('SÀ LAN') ||
+    vUpper.startsWith('XE')
+  ) {
+    return vehicle;
+  }
+  if (vehicleType === 'XE') {
+    return vehicle ? `1 xe ${vehicle}` : '1 xe';
+  }
+  return vehicle ? `ghe ${vehicle}` : 'ghe';
+}
+
+/**
+ * Tạo câu mô tả công việc chuẩn bảng lương cho các chuyến nhập lúa khô (CS1/CS2/Lò ngoài chuyển xuống).
+ */
+export function buildDryTransferJobDescription(params: {
+  vehicleName: string;
+  vehicleType: NSXTMVehicleType;
+  riceType: string;
+  customerName: string;
+}): string {
+  const ptText = formatVehiclePrefixText(params.vehicleName, params.vehicleType);
+  const cleanRiceType = (params.riceType || '').replace(/^lúa\s+/i, '').trim();
+  const customer = (params.customerName || '').trim();
+  const parts = [`Nhập ${ptText} lúa khô`];
+  if (cleanRiceType) parts.push(cleanRiceType);
+  if (customer) parts.push(`của ${customer}`);
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Kiểm tra nghiêm ngặt giá trị ô ngày (Excel serial hợp lệ hoặc dd/mm/yyyy hợp lệ),
+ * trả về '' nếu là text tự do hoặc số không phải ngày.
+ */
+export function parseStrictVnDateStr(val: unknown): string {
+  if (val === undefined || val === null || val === '') return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val) || val < 35000 || val > 65000) return '';
+    return formatToDateStr(val);
+  }
+  const formatted = formatToDateStr(val);
+  const m = formatted.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return '';
+  const day = parseInt(m[1], 10);
+  const month = parseInt(m[2], 10);
+  const year = parseInt(m[3], 10);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 2000 || year > 2100) {
+    return '';
+  }
+  return formatted;
+}
+
+/**
  * Tự động phân chia ĐỘI xen kẽ 2 ngày (2 ngày Đức - 2 ngày Quý):
- * Nhóm theo ngày tăng dần.
- * Ngày 1 & 2 -> ĐỨC
- * Ngày 3 & 4 -> QUÝ
- * Ngày 5 & 6 -> ĐỨC
- * ...
+ * Bảo toàn những dòng đã khóa đội từ file nguồn (`teamLockedFromSource === true`,
+ * ví dụ cột `Đội nhập lúa khô` trong `LỨC NSX`); chỉ tính và chia cho các dòng chưa khóa.
  */
 export function autoAssignAlternating2Days(entries: NSXTMEntry[]): NSXTMEntry[] {
-  // Lấy danh sách các ngày duy nhất có trong dữ liệu và sắp xếp theo thứ tự thời gian
-  const uniqueDates = Array.from(new Set(entries.map((e) => e.date).filter(Boolean)));
+  const uniqueDates = Array.from(
+    new Set(
+      entries
+        .filter((e) => !e.teamLockedFromSource)
+        .map((e) => e.date)
+        .filter(Boolean)
+    )
+  );
   uniqueDates.sort((a, b) => parseVnDate(a) - parseVnDate(b));
 
   // Gán đội cho từng ngày theo chu kỳ 2 ngày: 0,1 -> ĐỨC; 2,3 -> QUÝ; 4,5 -> ĐỨC...
-  const dateToTeamMap = new Map<string, 'ĐỨC' | 'QUÝ'>();
+  const dateToTeamMap = new Map<string, NSXTMTeamKey>();
   uniqueDates.forEach((dateStr, index) => {
     const cycle = Math.floor(index / 2) % 2;
     dateToTeamMap.set(dateStr, cycle === 0 ? 'ĐỨC' : 'QUÝ');
   });
 
   return entries.map((e) => {
+    if (e.teamLockedFromSource) {
+      return e;
+    }
     const assignedTeam = dateToTeamMap.get(e.date) || 'ĐỨC';
     return {
       ...e,
@@ -370,6 +494,33 @@ export function sortEntriesByDate(list: NSXTMEntry[]): NSXTMEntry[] {
       return a.originalIndex - b.originalIndex;
     })
     .map(({ item }) => item);
+}
+
+/**
+ * Loại bỏ các dòng `TUOI_CHUYEN_NSX` nếu bất kỳ Mã Lô nào của dòng đó đã có mặt
+ * trong các dòng `FILE_XAY_NSX` hoặc tập `extraXayLotCodes`.
+ */
+export function dedupDryTransferEntries(
+  entries: NSXTMEntry[],
+  extraXayLotCodes?: Set<string>
+): NSXTMEntry[] {
+  const xayLotSet = new Set<string>(
+    extraXayLotCodes ? Array.from(extraXayLotCodes).map((c) => c.toUpperCase()) : []
+  );
+  for (const entry of entries) {
+    if (entry.entryOrigin === 'FILE_XAY_NSX' && Array.isArray(entry.lotCodes)) {
+      for (const code of entry.lotCodes) {
+        if (code) xayLotSet.add(code.toUpperCase());
+      }
+    }
+  }
+  if (xayLotSet.size === 0) return entries;
+
+  return entries.filter((entry) => {
+    if (entry.entryOrigin !== 'TUOI_CHUYEN_NSX') return true;
+    if (!entry.lotCodes || entry.lotCodes.length === 0) return true;
+    return !entry.lotCodes.some((code) => xayLotSet.has(code.toUpperCase()));
+  });
 }
 
 

@@ -24,6 +24,7 @@ import Link from 'next/link';
 import {
   NSXTMEntry,
   NSXTMTeamKey,
+  NSXTMVehicleType,
   NSXTMViewMode,
 } from '@/lib/rice-payroll/nsx-tm-types';
 import {
@@ -35,7 +36,9 @@ import {
   DEFAULT_NSX_TM_TRAU_GHE_PRICE,
   applySayUnitPricesToEntries,
   applyTrauGheUnitPriceToEntries,
+  buildDryTransferJobDescription,
   computeNSXTMEntryTotal,
+  dedupDryTransferEntries,
   isTrauGheEntry,
   normalizeNonNegativePrice,
 } from '@/lib/rice-payroll/nsx-tm-utils';
@@ -83,24 +86,35 @@ export default function RiceNhapNSXTMView() {
   // Input file refs
   const fileTuoiRef = useRef<HTMLInputElement>(null);
   const fileKhoRef = useRef<HTMLInputElement>(null);
+  const fileXayNsxRef = useRef<HTMLInputElement>(null);
   const [fileTuoiName, setFileTuoiName] = useState<string>('');
   const [fileKhoName, setFileKhoName] = useState<string>('');
+  const [fileXayNsxName, setFileXayNsxName] = useState<string>('');
 
   // Trạng thái xử lý
   const [isParsing, setIsParsing] = useState(false);
-  const [parsingType, setParsingType] = useState<'TUOI' | 'KHO' | 'SAMPLE' | null>(null);
+  const [parsingType, setParsingType] = useState<'TUOI' | 'KHO' | 'XAY_NSX' | 'SAMPLE' | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatusText, setExportStatusText] = useState<string>('');
   const [exportError, setExportError] = useState<string | null>(null);
 
-  // Form thêm công việc thủ công (xuất trấu, xuất gạo, lúa nền...)
+  // Form thêm công việc thủ công (chuyển lúa khô CS1/CS2, xuất trấu, xuất gạo, lúa nền...)
   const [showAddManual, setShowAddManual] = useState(false);
   const [manualDate, setManualDate] = useState(() => `01/${getCurrentMonthKey()}`);
   const [manualTeam, setManualTeam] = useState<NSXTMTeamKey>('ĐỨC');
   const [manualDesc, setManualDesc] = useState('');
+  const [manualDescDirty, setManualDescDirty] = useState(false);
   const [manualKg, setManualKg] = useState('');
-  const [manualType, setManualType] = useState<'TRAU' | 'GAO' | 'VO_BON' | 'SAY'>('TRAU');
+  const [manualType, setManualType] = useState<'KHO_CHUYEN' | 'TRAU' | 'GAO' | 'VO_BON' | 'SAY'>('KHO_CHUYEN');
+  const [manualSourceFacility, setManualSourceFacility] = useState('CƠ SỞ I');
+  const [manualVehicleType, setManualVehicleType] = useState<NSXTMVehicleType>('GHE');
+  const [manualVehicleName, setManualVehicleName] = useState('');
+  const [manualCustomer, setManualCustomer] = useState('');
+  const [manualRiceType, setManualRiceType] = useState('');
+  const [manualTonsOverride, setManualTonsOverride] = useState('');
+  const [manualUnitPrice, setManualUnitPrice] = useState(String(DEFAULT_NSX_TM_LUA_KHO_PRICE));
+  const [manualFeedback, setManualFeedback] = useState<string | null>(null);
 
   // Đơn giá Trấu Ghe toàn bảng (mặc định 11.000 đ/tấn, chỉnh 1 chỗ áp dụng cho toàn bộ Trấu Ghe)
   const [trauGheUnitPrice, setTrauGheUnitPrice] = useState<number>(() =>
@@ -202,6 +216,7 @@ export default function RiceNhapNSXTMView() {
     vehicleName: string;
     vehicleType: 'XE' | 'GHE';
     sourceType: 'LUA_TUOI' | 'LUA_KHO';
+    sourceFacility: string;
     tons: string;
     kg: string;
     unitPrice: string;
@@ -218,6 +233,7 @@ export default function RiceNhapNSXTMView() {
     vehicleName: '',
     vehicleType: 'XE',
     sourceType: 'LUA_TUOI',
+    sourceFacility: '',
     tons: '',
     kg: '',
     unitPrice: '25000',
@@ -465,6 +481,7 @@ export default function RiceNhapNSXTMView() {
     viewMode: NSXTMViewMode;
     fileTuoiName: string;
     fileKhoName: string;
+    fileXayNsxName?: string;
     trauGheUnitPrice: number;
     sayXeUnitPrice?: number;
     sayGheUnitPrice?: number;
@@ -477,6 +494,7 @@ export default function RiceNhapNSXTMView() {
       viewMode,
       fileTuoiName,
       fileKhoName,
+      fileXayNsxName,
       trauGheUnitPrice,
       sayXeUnitPrice,
       sayGheUnitPrice,
@@ -487,6 +505,7 @@ export default function RiceNhapNSXTMView() {
       viewMode,
       fileTuoiName,
       fileKhoName,
+      fileXayNsxName,
       trauGheUnitPrice,
       sayXeUnitPrice,
       sayGheUnitPrice,
@@ -509,6 +528,7 @@ export default function RiceNhapNSXTMView() {
         viewMode: mode,
         fileTuoiName: localStorage.getItem('nsx_tm_file_tuoi_name') || '',
         fileKhoName: localStorage.getItem('nsx_tm_file_kho_name') || '',
+        fileXayNsxName: localStorage.getItem('nsx_tm_file_xay_nsx_name') || '',
         trauGheUnitPrice: readStoredPrice(TRAU_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_TRAU_GHE_PRICE),
         sayXeUnitPrice: readStoredPrice(SAY_XE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_XE_PRICE),
         sayGheUnitPrice: readStoredPrice(SAY_GHE_PRICE_STORAGE_KEY, DEFAULT_NSX_TM_SAY_GHE_PRICE),
@@ -558,6 +578,7 @@ export default function RiceNhapNSXTMView() {
       }
       if (typeof saved.fileTuoiName === 'string') setFileTuoiName(saved.fileTuoiName);
       if (typeof saved.fileKhoName === 'string') setFileKhoName(saved.fileKhoName);
+      if (typeof saved.fileXayNsxName === 'string') setFileXayNsxName(saved.fileXayNsxName);
       if (
         typeof saved.trauGheUnitPrice === 'number' &&
         Number.isFinite(saved.trauGheUnitPrice) &&
@@ -631,15 +652,25 @@ export default function RiceNhapNSXTMView() {
     }
   }, [fileKhoName]);
 
+  useEffect(() => {
+    if (fileXayNsxName) {
+      try {
+        localStorage.setItem('nsx_tm_file_xay_nsx_name', fileXayNsxName);
+      } catch {}
+    }
+  }, [fileXayNsxName]);
+
   // Xóa toàn bộ dữ liệu bảng kê để nạp file mới từ đầu
   const handleClearAllEntries = async () => {
     if (window.confirm('Bạn có chắc muốn xóa sạch toàn bộ bảng kê hiện tại để bắt đầu nạp lại file mới không?')) {
       setAllEntries([]);
       setFileTuoiName('');
       setFileKhoName('');
+      setFileXayNsxName('');
       localStorage.removeItem('nsx_tm_payroll_entries');
       localStorage.removeItem('nsx_tm_file_tuoi_name');
       localStorage.removeItem('nsx_tm_file_kho_name');
+      localStorage.removeItem('nsx_tm_file_xay_nsx_name');
       await resetSavedState();
     }
   };
@@ -887,24 +918,91 @@ export default function RiceNhapNSXTMView() {
   };
 
   // ─── Thêm công việc thủ công ───────────────────────────────────────────
-  const handleAddManualEntry = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualDesc.trim()) return;
+  const syncManualKhoDescription = (
+    nextVehicle: string,
+    nextVehicleType: NSXTMVehicleType,
+    nextRice: string,
+    nextCustomer: string,
+    dirtyFlag = manualDescDirty
+  ) => {
+    if (manualType === 'KHO_CHUYEN' && !dirtyFlag) {
+      setManualDesc(
+        buildDryTransferJobDescription({
+          vehicleName: nextVehicle,
+          vehicleType: nextVehicleType,
+          riceType: nextRice,
+          customerName: nextCustomer,
+        })
+      );
+    }
+  };
 
+  const handleManualTypeChange = (nextType: 'KHO_CHUYEN' | 'TRAU' | 'GAO' | 'VO_BON' | 'SAY') => {
+    setManualType(nextType);
+    setManualFeedback(null);
+    if (nextType === 'KHO_CHUYEN') {
+      setManualUnitPrice(String(DEFAULT_NSX_TM_LUA_KHO_PRICE));
+      setManualDescDirty(false);
+      setManualDesc(
+        buildDryTransferJobDescription({
+          vehicleName: manualVehicleName,
+          vehicleType: manualVehicleType,
+          riceType: manualRiceType,
+          customerName: manualCustomer,
+        })
+      );
+    } else {
+      setManualDescDirty(false);
+      setManualDesc('');
+    }
+  };
+
+  const submitManualEntry = (keepOpen: boolean) => {
+    setManualFeedback(null);
     const kg = parseFloat(manualKg) || 0;
-    const tons = roundRiceTons(kg);
+    const customTons = parseFloat(manualTonsOverride.replace(/[^\d.]/g, ''));
+    const tons =
+      manualType === 'KHO_CHUYEN' && manualTonsOverride.trim() !== '' && Number.isFinite(customTons)
+        ? customTons
+        : roundRiceTons(kg);
+
+    const computedDesc =
+      manualDesc.trim() ||
+      (manualType === 'KHO_CHUYEN'
+        ? buildDryTransferJobDescription({
+            vehicleName: manualVehicleName,
+            vehicleType: manualVehicleType,
+            riceType: manualRiceType,
+            customerName: manualCustomer,
+          })
+        : '');
+
+    if (!computedDesc) {
+      setManualFeedback('Vui lòng nhập nội dung công việc hoặc thông tin phương tiện / loại lúa.');
+      return;
+    }
+
+    if (manualType === 'KHO_CHUYEN' && tons <= 0) {
+      setManualFeedback('Vui lòng nhập Số lượng (Kg) hoặc Số tấn quy đổi > 0.');
+      return;
+    }
 
     const unitPriceXe = 0;
     let unitPriceGhe = 0;
+    let unitPriceKho = 0;
     let sayMoney = 0;
-    const khoMoney = 0;
+    let khoMoney = 0;
     let voBonMoney = 0;
     let gaoMoney = 0;
     let trauMoney = 0;
     let manualBagCount = 0;
     let total = 0;
 
-    if (manualType === 'TRAU') {
+    if (manualType === 'KHO_CHUYEN') {
+      unitPriceKho = normalizeNonNegativePrice(manualUnitPrice, DEFAULT_NSX_TM_LUA_KHO_PRICE);
+      khoMoney = Math.round(tons * unitPriceKho);
+      total = khoMoney;
+    } else if (manualType === 'TRAU') {
       trauMoney = Math.round(tons * trauGheUnitPrice);
       total = trauMoney;
     } else if (manualType === 'GAO') {
@@ -920,23 +1018,38 @@ export default function RiceNhapNSXTMView() {
       total = sayMoney;
     }
 
+    const facilityClean =
+      manualType === 'KHO_CHUYEN'
+        ? manualSourceFacility.trim().toUpperCase() || 'CƠ SỞ I'
+        : 'NSX TÂN MỸ';
+
     const newEntry: NSXTMEntry = {
-      id: `manual-${Date.now()}`,
-      source: 'MANUAL',
-      date: manualDate || '01/10/2026',
+      id: `manual-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      source: manualType === 'KHO_CHUYEN' ? 'LUA_KHO' : 'MANUAL',
+      entryOrigin: 'MANUAL',
+      sourceFacility: manualType === 'KHO_CHUYEN' ? facilityClean : undefined,
+      isManual: true,
+      date: manualDate || `01/${getCurrentMonthKey()}`,
       team: manualTeam,
-      customerName: '',
-      riceType: '',
-      vehicleName: '',
-      vehicleType: 'GHE',
-      jobDescription: manualDesc.trim(),
-      weightKg: kg,
+      customerName: manualType === 'KHO_CHUYEN' ? manualCustomer.trim() : '',
+      riceType:
+        manualType === 'TRAU'
+          ? 'Trấu'
+          : manualType === 'GAO'
+          ? 'Gạo lứt'
+          : manualType === 'KHO_CHUYEN'
+          ? manualRiceType.trim()
+          : '',
+      vehicleName: manualType === 'KHO_CHUYEN' ? manualVehicleName.trim() : '',
+      vehicleType: manualType === 'KHO_CHUYEN' ? manualVehicleType : 'GHE',
+      jobDescription: computedDesc,
+      weightKg: kg > 0 ? kg : Math.round(tons * 1000),
       roundedTons: tons,
       bagCount: manualBagCount,
       unitPriceSayXe: unitPriceXe,
       unitPriceSayGhe: unitPriceGhe,
       thanhTienSay: sayMoney,
-      unitPriceLuaKho: 0,
+      unitPriceLuaKho: unitPriceKho,
       thanhTienLuaKho: khoMoney,
       unitPriceVoBon: manualType === 'VO_BON' ? 50000 : 0,
       thanhTienVoBon: voBonMoney,
@@ -945,12 +1058,41 @@ export default function RiceNhapNSXTMView() {
       unitPriceXuatTrau: manualType === 'TRAU' ? trauGheUnitPrice : 0,
       thanhTienXuatTrau: trauMoney,
       tongThanhTien: total,
+      facility: facilityClean,
+      note:
+        manualType === 'KHO_CHUYEN'
+          ? `Nhập tay từ ${facilityClean} chuyển xuống NSX TM`
+          : undefined,
     };
 
     setAllEntries((prev) => [newEntry, ...prev]);
-    setManualDesc('');
-    setManualKg('');
-    setShowAddManual(false);
+
+    if (keepOpen) {
+      setManualVehicleName('');
+      setManualCustomer('');
+      setManualRiceType('');
+      setManualKg('');
+      setManualTonsOverride('');
+      setManualDesc('');
+      setManualDescDirty(false);
+      setManualFeedback(
+        `✅ Đã thêm "${computedDesc}" (${tons} tấn). Tiếp tục nhập chuyến tiếp theo bên dưới.`
+      );
+    } else {
+      setManualVehicleName('');
+      setManualCustomer('');
+      setManualRiceType('');
+      setManualDesc('');
+      setManualDescDirty(false);
+      setManualKg('');
+      setManualTonsOverride('');
+      setShowAddManual(false);
+    }
+  };
+
+  const handleAddManualEntry = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitManualEntry(false);
   };
 
   // ─── Xử lý Tách Mẻ & Điền Thêm Thông Tin Mẻ Sấy Dở Dang (NSX TM) ──────────
@@ -980,6 +1122,7 @@ export default function RiceNhapNSXTMView() {
       vehicleName: entry.vehicleName || '',
       vehicleType: entry.vehicleType || 'XE',
       sourceType: isKho ? 'LUA_KHO' : 'LUA_TUOI',
+      sourceFacility: entry.sourceFacility || entry.facility || '',
       tons: '',
       kg: '',
       unitPrice: String(unitPrice),
@@ -1002,6 +1145,7 @@ export default function RiceNhapNSXTMView() {
       vehicleName: '',
       vehicleType: 'XE',
       sourceType: 'LUA_TUOI',
+      sourceFacility: '',
       tons: '',
       kg: '',
       unitPrice: String(sayXeUnitPriceRef.current),
@@ -1086,10 +1230,18 @@ export default function RiceNhapNSXTMView() {
         );
       }
 
+      const facilityTag =
+        splitModal.sourceFacility.trim() ||
+        src.sourceFacility ||
+        src.facility ||
+        'NSX TÂN MỸ';
+
       const newEntryId = `split-nsxtm-${src.id}-${Date.now()}`;
       const newEntry: NSXTMEntry = {
         id: newEntryId,
         source: splitModal.sourceType,
+        entryOrigin: 'MANUAL',
+        sourceFacility: splitModal.sourceFacility.trim() || src.sourceFacility,
         date: splitModal.date.trim(),
         team: splitModal.team,
         customerName: splitModal.customerName.trim() || src.customerName,
@@ -1109,22 +1261,36 @@ export default function RiceNhapNSXTMView() {
         isManual: true,
         splitFromId: src.id,
         originalTonsBeforeSplit: originTons,
-        facility: 'NSX TÂN MỸ',
+        facility: facilityTag,
       };
 
       setAllEntries((prev) => [newEntry, ...prev]);
     } else {
+      const facilityTag =
+        splitModal.sourceFacility.trim() ||
+        (splitModal.sourceType === 'LUA_KHO' ? 'CƠ SỞ I' : 'NSX TÂN MỸ');
       const newEntryId = `manual-nsxtm-${Date.now()}`;
       const newEntry: NSXTMEntry = {
         id: newEntryId,
         source: splitModal.sourceType,
+        entryOrigin: 'MANUAL',
+        sourceFacility: splitModal.sourceFacility.trim() || undefined,
         date: splitModal.date.trim(),
         team: splitModal.team,
         customerName: splitModal.customerName.trim() || 'Khách thêm ngoài',
         riceType: splitModal.riceType.trim() || 'OM18',
         vehicleName: splitModal.vehicleName.trim(),
         vehicleType: splitModal.vehicleType,
-        jobDescription: splitModal.jobDescription.trim() || `Nhập ${splitModal.vehicleName || ''} ${splitModal.riceType || ''}`,
+        jobDescription:
+          splitModal.jobDescription.trim() ||
+          (splitModal.sourceType === 'LUA_KHO'
+            ? buildDryTransferJobDescription({
+                vehicleName: splitModal.vehicleName,
+                vehicleType: splitModal.vehicleType,
+                riceType: splitModal.riceType,
+                customerName: splitModal.customerName,
+              })
+            : `Nhập ${splitModal.vehicleName || ''} ${splitModal.riceType || ''}`),
         weightKg: kgNum,
         roundedTons: tonsNum,
         unitPriceSayXe: splitModal.sourceType === 'LUA_TUOI' && splitModal.vehicleType === 'XE' ? priceNum : 0,
@@ -1135,7 +1301,7 @@ export default function RiceNhapNSXTMView() {
         tongThanhTien: money,
         note: splitModal.note.trim(),
         isManual: true,
-        facility: 'NSX TÂN MỸ',
+        facility: facilityTag,
       };
 
       setAllEntries((prev) => [newEntry, ...prev]);
@@ -1211,6 +1377,8 @@ export default function RiceNhapNSXTMView() {
       );
       setFileTuoiName('THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx (Mẫu)');
       setFileKhoName('THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx (Mẫu)');
+      const hasXayNsx = parsedEntries.some((entry) => entry.entryOrigin === 'FILE_XAY_NSX');
+      setFileXayNsxName(hasXayNsx ? '1. XAY NONG SAN XANH_2026.xlsx (Mẫu)' : '');
     } catch (err) {
       setParseError((err as Error).message);
     } finally {
@@ -1219,25 +1387,39 @@ export default function RiceNhapNSXTMView() {
     }
   };
 
-  // ─── Upload file Lúa Tươi và/hoặc Lúa Khô ──────────────────────────────
+  // ─── Upload file Lúa Tươi, Lúa Khô và/hoặc File Xay NSX ─────────────────
   const handleUploadFiles = async (
     fileTuoi?: File | null,
-    fileKho?: File | null
+    fileKho?: File | null,
+    fileXayNsx?: File | null
   ) => {
-    if (!fileTuoi && !fileKho) return;
+    if (!fileTuoi && !fileKho && !fileXayNsx) return;
 
     setIsParsing(true);
-    setParsingType(fileTuoi ? 'TUOI' : 'KHO');
+    setParsingType(fileXayNsx ? 'XAY_NSX' : fileTuoi ? 'TUOI' : 'KHO');
     setParseError(null);
 
     const formData = new FormData();
     if (fileTuoi) {
       formData.append('fileTuoi', fileTuoi);
       setFileTuoiName(fileTuoi.name);
+      // Gửi tập Mã Lô hiện có từ File Xay NSX để API lọc tránh trùng khi re-upload riêng File Lúa Tươi
+      if (!fileXayNsx) {
+        const existingXayLots = allEntries
+          .filter((item) => item.entryOrigin === 'FILE_XAY_NSX' && Array.isArray(item.lotCodes))
+          .flatMap((item) => item.lotCodes || []);
+        if (existingXayLots.length > 0) {
+          formData.append('existingXayLotCodes', JSON.stringify(Array.from(new Set(existingXayLots))));
+        }
+      }
     }
     if (fileKho) {
       formData.append('fileKho', fileKho);
       setFileKhoName(fileKho.name);
+    }
+    if (fileXayNsx) {
+      formData.append('fileXayNsx', fileXayNsx);
+      setFileXayNsxName(fileXayNsx.name);
     }
 
     try {
@@ -1264,16 +1446,30 @@ export default function RiceNhapNSXTMView() {
       );
 
       setAllEntries((prev) => {
-        // Nếu upload Lúa Tươi: giữ lại Lúa Khô và Thủ công
-        // Nếu upload Lúa Khô: giữ lại Lúa Tươi và Thủ công
+        // Chỉ thay thế đúng nguồn của file được tải lên để không ghi đè dữ liệu khác nguồn hoặc nhập tay
         let remaining = prev;
         if (fileTuoi) {
-          remaining = remaining.filter((e) => e.source !== 'LUA_TUOI');
+          remaining = remaining.filter(
+            (e) =>
+              e.entryOrigin !== 'FILE_TUOI' &&
+              e.entryOrigin !== 'TUOI_CHUYEN_NSX' &&
+              !(e.source === 'LUA_TUOI' && !e.entryOrigin && !e.isManual)
+          );
         }
         if (fileKho) {
-          remaining = remaining.filter((e) => e.source !== 'LUA_KHO');
+          remaining = remaining.filter(
+            (e) =>
+              e.entryOrigin !== 'FILE_KHO' &&
+              !(e.source === 'LUA_KHO' && !e.entryOrigin && !e.isManual)
+          );
         }
-        const merged = [...remaining, ...newItems];
+        if (fileXayNsx) {
+          remaining = remaining.filter((e) => e.entryOrigin !== 'FILE_XAY_NSX');
+        }
+        const apiXayLots = new Set<string>(
+          Array.isArray(data.xayLotCodes) ? data.xayLotCodes : []
+        );
+        const merged = dedupDryTransferEntries([...remaining, ...newItems], apiXayLots);
         return autoAssignAlternating2Days(merged);
       });
     } catch (err) {
@@ -1334,7 +1530,7 @@ export default function RiceNhapNSXTMView() {
       monthKey: selectedMonthKey,
       facilityKey: team,
       fileName: downloadFileName,
-      sourceFileName: [fileTuoiName, fileKhoName].filter(Boolean).join(' + '),
+      sourceFileName: [fileTuoiName, fileKhoName, fileXayNsxName].filter(Boolean).join(' + '),
       summary: {
         totalBatches: teamEntries.length,
         totalTons: teamEntries.reduce((s, e) => s + (e.roundedTons || 0), 0),
@@ -1391,7 +1587,7 @@ export default function RiceNhapNSXTMView() {
                   Nhập Sấy NSX TM (Đội Đức &amp; Đội Quý)
                 </h1>
                 <p className="text-xs text-slate-500">
-                  Kết hợp dữ liệu <strong className="text-slate-700">Lúa Tươi</strong> &amp; <strong className="text-slate-700">Lúa Khô</strong> • Phân chia xen kẽ 2 ngày linh hoạt • Xuất 2 file Excel chuẩn mẫu
+                  Kết hợp dữ liệu <strong className="text-slate-700">Lúa Tươi</strong>, <strong className="text-slate-700">Lúa Khô</strong> &amp; <strong className="text-slate-700">File Xay NSX</strong> (CS1/CS2 chuyển xuống) • Phân chia 2 đội • Xuất 2 file Excel
                 </p>
               </div>
             </div>
@@ -1403,19 +1599,22 @@ export default function RiceNhapNSXTMView() {
               type="file"
               ref={fileTuoiRef}
               accept=".xlsx,.xls"
+              aria-label="Chọn File Lúa Tươi Excel"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) handleUploadFiles(file, null);
+                e.target.value = '';
+                if (file) handleUploadFiles(file, null, null);
               }}
               className="hidden"
             />
             <button
+              type="button"
               onClick={() => fileTuoiRef.current?.click()}
               disabled={isParsing}
-              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-2xs transition-all ${
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold ring-1 shadow-2xs transition-all cursor-pointer ${
                 parsingType === 'TUOI'
-                  ? 'border-indigo-400 bg-indigo-50 text-indigo-700 animate-pulse'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50'
+                  ? 'ring-indigo-400 bg-indigo-50 text-indigo-700 animate-pulse'
+                  : 'ring-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50'
               }`}
               title="Tải lên file THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx"
             >
@@ -1434,19 +1633,22 @@ export default function RiceNhapNSXTMView() {
               type="file"
               ref={fileKhoRef}
               accept=".xlsx,.xls"
+              aria-label="Chọn File Lúa Khô Excel"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) handleUploadFiles(null, file);
+                e.target.value = '';
+                if (file) handleUploadFiles(null, file, null);
               }}
               className="hidden"
             />
             <button
+              type="button"
               onClick={() => fileKhoRef.current?.click()}
               disabled={isParsing}
-              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-2xs transition-all ${
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold ring-1 shadow-2xs transition-all cursor-pointer ${
                 parsingType === 'KHO'
-                  ? 'border-amber-400 bg-amber-50 text-amber-700 animate-pulse'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50'
+                  ? 'ring-amber-400 bg-amber-50 text-amber-700 animate-pulse'
+                  : 'ring-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50'
               }`}
               title="Tải lên file THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx"
             >
@@ -1457,6 +1659,40 @@ export default function RiceNhapNSXTMView() {
                   : fileKhoName
                   ? 'Đổi File Lúa Khô'
                   : 'Tải File Lúa Khô'}
+              </span>
+            </button>
+
+            {/* Input File Xay NSX (Lúa khô CS1/CS2 & lò ngoài chuyển xuống xay NSX TM) */}
+            <input
+              type="file"
+              ref={fileXayNsxRef}
+              accept=".xlsx,.xls"
+              aria-label="Chọn File Xay Nông Sản Xanh Excel"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) handleUploadFiles(null, null, file);
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileXayNsxRef.current?.click()}
+              disabled={isParsing}
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold ring-1 shadow-2xs transition-all cursor-pointer ${
+                parsingType === 'XAY_NSX'
+                  ? 'ring-emerald-400 bg-emerald-50 text-emerald-700 animate-pulse'
+                  : 'ring-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50'
+              }`}
+              title="Tải lên file 1. XAY NONG SAN XANH_2026.xlsx (sheet LỨC NSX) để tính công nhập lúa khô chuyển từ CS1/CS2/Lò ngoài xuống NSX TM"
+            >
+              <span>{parsingType === 'XAY_NSX' ? '⏳' : '🏭'}</span>
+              <span>
+                {parsingType === 'XAY_NSX'
+                  ? 'Đang đọc File Xay NSX...'
+                  : fileXayNsxName
+                  ? 'Đổi File Xay NSX'
+                  : 'Tải File Xay NSX'}
               </span>
             </button>
 
@@ -1816,22 +2052,28 @@ export default function RiceNhapNSXTMView() {
                 <span className="font-semibold text-purple-700">đ/tấn</span>
               </div>
               <button
+                type="button"
                 onClick={handleAssignAlternating2Days}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition-all"
-                title="Gán tự động: 2 ngày ĐỨC, 2 ngày QUÝ luân phiên"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition-all cursor-pointer"
+                title="Gán tự động: 2 ngày ĐỨC, 2 ngày QUÝ luân phiên (giữ nguyên các dòng đã chốt đội từ File Xay NSX)"
               >
                 ⚡ Gán xen kẽ 2 ngày (ĐỨC ⇄ QUÝ)
               </button>
               <button
+                type="button"
                 onClick={handleAssignAlternating1Day}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
                 title="Gán tự động: ngày lẻ = Đội Đức, ngày chẵn = Đội Quý"
               >
                 ⚡ Gán xen kẽ 1 ngày
               </button>
               <button
-                onClick={() => setShowAddManual(!showAddManual)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all"
+                type="button"
+                onClick={() => {
+                  setManualFeedback(null);
+                  setShowAddManual(!showAddManual);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
               >
                 {showAddManual ? '✕ Đóng form thêm' : '+ Thêm công việc thủ công'}
               </button>
@@ -1852,44 +2094,72 @@ export default function RiceNhapNSXTMView() {
           onSubmit={handleAddManualEntry}
           className="rounded-2xl border-2 border-indigo-200 bg-white p-5 shadow-md space-y-4 text-xs animate-in fade-in duration-150"
         >
-          <div className="border-b border-slate-100 pb-2">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-2">
             <h3 className="font-bold text-slate-800 uppercase tracking-wide">
-              Thêm công việc thủ công (Xuất trấu, xuất gạo, lúa nền...)
+              Thêm công việc thủ công (Lúa khô CS1/CS2 chuyển xuống, trấu, gạo, lúa nền...)
             </h3>
+            {manualFeedback && (
+              <span
+                role="status"
+                aria-live="polite"
+                className={`text-xs font-semibold ${
+                  manualFeedback.startsWith('✅') ? 'text-emerald-700' : 'text-rose-600'
+                }`}
+              >
+                {manualFeedback}
+              </span>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Ngày (dd/mm/yyyy):</label>
+              <label htmlFor="nsx-tm-manual-date" className="block font-bold text-slate-700 mb-1">
+                Ngày (dd/mm/yyyy):
+              </label>
               <input
+                id="nsx-tm-manual-date"
+                name="manualDate"
                 type="text"
                 value={manualDate}
                 onChange={(e) => setManualDate(e.target.value)}
-                placeholder="01/10/2026"
-                className="w-full rounded-lg border border-slate-300 p-2 font-medium"
+                placeholder="01/12/2026"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-medium max-sm:text-base focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Gán cho đội:</label>
+              <label htmlFor="nsx-tm-manual-team" className="block font-bold text-slate-700 mb-1">
+                Gán cho đội:
+              </label>
               <select
+                id="nsx-tm-manual-team"
+                name="manualTeam"
                 value={manualTeam}
                 onChange={(e) => setManualTeam(e.target.value as NSXTMTeamKey)}
-                className="w-full rounded-lg border border-slate-300 p-2 font-bold"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-bold max-sm:text-base focus:border-indigo-500 focus:outline-none"
               >
                 <option value="ĐỨC">Đội Anh Đức</option>
                 <option value="QUÝ">Đội Anh Quý</option>
               </select>
             </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Loại công việc:</label>
+            <div className="sm:col-span-2">
+              <label htmlFor="nsx-tm-manual-type" className="block font-bold text-slate-700 mb-1">
+                Loại công việc:
+              </label>
               <select
+                id="nsx-tm-manual-type"
+                name="manualType"
                 value={manualType}
-                onChange={(e) => setManualType(e.target.value as 'TRAU' | 'GAO' | 'VO_BON' | 'SAY')}
-                className="w-full rounded-lg border border-slate-300 p-2 font-bold text-indigo-700"
+                onChange={(e) =>
+                  handleManualTypeChange(
+                    e.target.value as 'KHO_CHUYEN' | 'TRAU' | 'GAO' | 'VO_BON' | 'SAY'
+                  )
+                }
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-bold text-indigo-700 max-sm:text-base focus:border-indigo-500 focus:outline-none"
               >
-                <option value="TRAU">Xuất trấu ghe (11.000đ/tấn)</option>
+                <option value="KHO_CHUYEN">Nhập lúa khô chuyển CS1/CS2/Ngoài (20.000đ/tấn)</option>
+                <option value="TRAU">Xuất trấu ghe ({formatMoney(trauGheUnitPrice)}đ/tấn)</option>
                 <option value="GAO">Xuất gạo lức (1.650đ/bao)</option>
                 <option value="VO_BON">Lúa nền vô bồn (50.000đ/tấn)</option>
                 <option value="SAY">Sấy khác (15.000đ/tấn)</option>
@@ -1897,34 +2167,259 @@ export default function RiceNhapNSXTMView() {
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Số lượng (Kg):</label>
+              <label htmlFor="nsx-tm-manual-kg" className="block font-bold text-slate-700 mb-1">
+                Số lượng (Kg):
+              </label>
               <input
+                id="nsx-tm-manual-kg"
+                name="manualKg"
                 type="number"
+                min={0}
                 value={manualKg}
-                onChange={(e) => setManualKg(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setManualKg(val);
+                  if (manualType === 'KHO_CHUYEN') {
+                    const num = parseFloat(val) || 0;
+                    setManualTonsOverride(num > 0 ? String(roundRiceTons(num)) : '');
+                  }
+                }}
                 placeholder="VD: 55697"
-                className="w-full rounded-lg border border-slate-300 p-2 font-mono font-bold"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-mono font-bold tabular-nums max-sm:text-base focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
-            <div className="sm:col-span-2 md:col-span-5">
-              <label className="block font-bold text-slate-700 mb-1">Nội dung công việc:</label>
-              <div className="flex gap-2">
+            {manualType === 'KHO_CHUYEN' ? (
+              <div>
+                <label htmlFor="nsx-tm-manual-tons" className="block font-bold text-slate-700 mb-1">
+                  Tấn quy đổi (tự làm tròn):
+                </label>
                 <input
+                  id="nsx-tm-manual-tons"
+                  name="manualTons"
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={manualTonsOverride}
+                  onChange={(e) => setManualTonsOverride(e.target.value)}
+                  placeholder="Tự tính từ Kg"
+                  className="w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2.5 py-2 font-mono font-bold tabular-nums text-amber-900 max-sm:text-base focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+            ) : (
+              <div className="flex items-end">
+                <span className="text-[11px] text-slate-500 pb-2">
+                  Quy đổi: <strong className="font-mono">{roundRiceTons(parseFloat(manualKg) || 0)}</strong> tấn
+                </span>
+              </div>
+            )}
+
+            {manualType === 'KHO_CHUYEN' && (
+              <>
+                <div className="sm:col-span-2">
+                  <label htmlFor="nsx-tm-manual-facility" className="block font-bold text-slate-700 mb-1">
+                    Nơi sấy nguồn (CS1 / CS2 / Lò ngoài):
+                  </label>
+                  <input
+                    id="nsx-tm-manual-facility"
+                    name="manualSourceFacility"
+                    type="text"
+                    value={manualSourceFacility}
+                    onChange={(e) => setManualSourceFacility(e.target.value)}
+                    placeholder="VD: CƠ SỞ I"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 uppercase font-semibold max-sm:text-base focus:border-indigo-500 focus:outline-none"
+                  />
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {['CƠ SỞ I', 'CƠ SỞ II', 'LỢI CHẲNG', 'LỘC TRỜI'].map((facPreset) => (
+                      <button
+                        key={facPreset}
+                        type="button"
+                        onClick={() => setManualSourceFacility(facPreset)}
+                        className={`rounded px-2 py-0.5 text-[10px] font-bold transition-all cursor-pointer border ${
+                          manualSourceFacility.toUpperCase() === facPreset
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-800'
+                        }`}
+                      >
+                        {facPreset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="nsx-tm-manual-vehicle" className="block font-bold text-slate-700 mb-1">
+                    Phương tiện chở lúa khô:
+                  </label>
+                  <div className="flex gap-2">
+                    <select
+                      id="nsx-tm-manual-vtype"
+                      name="manualVehicleType"
+                      aria-label="Loại phương tiện"
+                      value={manualVehicleType}
+                      onChange={(e) => {
+                        const nextVt = e.target.value as NSXTMVehicleType;
+                        setManualVehicleType(nextVt);
+                        syncManualKhoDescription(
+                          manualVehicleName,
+                          nextVt,
+                          manualRiceType,
+                          manualCustomer
+                        );
+                      }}
+                      className="rounded-lg border border-slate-300 px-2 py-2 font-bold max-sm:text-base focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="GHE">Ghe/Tàu</option>
+                      <option value="XE">Xe</option>
+                    </select>
+                    <input
+                      id="nsx-tm-manual-vehicle"
+                      name="manualVehicleName"
+                      type="text"
+                      value={manualVehicleName}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setManualVehicleName(nextVal);
+                        syncManualKhoDescription(
+                          nextVal,
+                          manualVehicleType,
+                          manualRiceType,
+                          manualCustomer
+                        );
+                      }}
+                      placeholder="VD: NGUYÊN NGUYÊN 04"
+                      className="flex-1 min-w-0 rounded-lg border border-slate-300 px-2.5 py-2 uppercase max-sm:text-base focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="nsx-tm-manual-rice" className="block font-bold text-slate-700 mb-1">
+                    Loại lúa:
+                  </label>
+                  <input
+                    id="nsx-tm-manual-rice"
+                    name="manualRiceType"
+                    type="text"
+                    value={manualRiceType}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setManualRiceType(nextVal);
+                      syncManualKhoDescription(
+                        manualVehicleName,
+                        manualVehicleType,
+                        nextVal,
+                        manualCustomer
+                      );
+                    }}
+                    placeholder="VD: ST25, OM18..."
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 uppercase font-semibold max-sm:text-base focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="nsx-tm-manual-customer" className="block font-bold text-slate-700 mb-1">
+                    Khách hàng / Mã hiệu:
+                  </label>
+                  <input
+                    id="nsx-tm-manual-customer"
+                    name="manualCustomer"
+                    type="text"
+                    value={manualCustomer}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setManualCustomer(nextVal);
+                      syncManualKhoDescription(
+                        manualVehicleName,
+                        manualVehicleType,
+                        manualRiceType,
+                        nextVal
+                      );
+                    }}
+                    placeholder="VD: ĐẠT + DIỄM"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 uppercase max-sm:text-base focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="nsx-tm-manual-price" className="block font-bold text-slate-700 mb-1">
+                    Đơn giá (đ/tấn):
+                  </label>
+                  <input
+                    id="nsx-tm-manual-price"
+                    name="manualUnitPrice"
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={manualUnitPrice}
+                    onChange={(e) => setManualUnitPrice(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-mono font-bold tabular-nums text-emerald-700 max-sm:text-base focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </>
+            )}
+
+            <div className={manualType === 'KHO_CHUYEN' ? 'sm:col-span-2 lg:col-span-5' : 'sm:col-span-2 lg:col-span-6'}>
+              <label htmlFor="nsx-tm-manual-desc" className="block font-bold text-slate-700 mb-1">
+                Nội dung công việc:
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="nsx-tm-manual-desc"
+                  name="manualDesc"
                   type="text"
                   value={manualDesc}
-                  onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="VD: Xuất trấu ghe Được Phường, Xuất 1 xe Gạo lứt OM18..."
-                  className="flex-1 rounded-lg border border-slate-300 p-2"
+                  onChange={(e) => {
+                    setManualDesc(e.target.value);
+                    setManualDescDirty(e.target.value.trim().length > 0);
+                  }}
+                  placeholder={
+                    manualType === 'KHO_CHUYEN'
+                      ? 'Tự sinh: Nhập ghe NGUYÊN NGUYÊN 04 lúa khô ST25 của ĐẠT + DIỄM'
+                      : 'VD: Xuất trấu ghe Được Phường, Xuất 1 xe Gạo lứt OM18...'
+                  }
+                  className="flex-1 min-w-52 rounded-lg border border-slate-300 px-2.5 py-2 max-sm:text-base focus:border-indigo-500 focus:outline-none"
                 />
                 <button
+                  type="button"
+                  onClick={() => submitManualEntry(true)}
+                  className="rounded-lg bg-emerald-600 px-3 py-2 font-bold text-white hover:bg-emerald-700 transition-all cursor-pointer"
+                >
+                  + Lưu &amp; Thêm tiếp
+                </button>
+                <button
                   type="submit"
-                  disabled={!manualDesc.trim()}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="rounded-lg bg-indigo-600 px-3.5 py-2 font-bold text-white hover:bg-indigo-700 transition-all cursor-pointer"
                 >
                   + Thêm dòng
                 </button>
               </div>
+              {manualType === 'KHO_CHUYEN' && (
+                <div className="mt-1.5 text-[11px] text-emerald-800 font-medium">
+                  Tạm tính:{' '}
+                  <strong className="font-mono">
+                    {manualTonsOverride.trim() !== ''
+                      ? parseFloat(manualTonsOverride) || 0
+                      : roundRiceTons(parseFloat(manualKg) || 0)}
+                  </strong>{' '}
+                  tấn &times;{' '}
+                  <strong className="font-mono">
+                    {formatMoney(normalizeNonNegativePrice(manualUnitPrice, DEFAULT_NSX_TM_LUA_KHO_PRICE))}
+                  </strong>{' '}
+                  đ ={' '}
+                  <strong className="font-mono text-emerald-700">
+                    {formatMoney(
+                      Math.round(
+                        (manualTonsOverride.trim() !== ''
+                          ? parseFloat(manualTonsOverride) || 0
+                          : roundRiceTons(parseFloat(manualKg) || 0)) *
+                          normalizeNonNegativePrice(manualUnitPrice, DEFAULT_NSX_TM_LUA_KHO_PRICE)
+                      )
+                    )}{' '}
+                    đ
+                  </strong>
+                </div>
+              )}
             </div>
           </div>
         </form>
@@ -2283,6 +2778,22 @@ export default function RiceNhapNSXTMView() {
                                     }
                                     className="w-full rounded border border-transparent bg-transparent px-1.5 py-0.5 text-xs text-slate-800 hover:border-slate-300 focus:bg-white focus:border-indigo-500 focus:outline-none"
                                   />
+                                  {e.entryOrigin === 'FILE_XAY_NSX' && (
+                                    <span
+                                      className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                      title="Đọc từ file 1. XAY NONG SAN XANH_2026.xlsx (sheet LỨC NSX)"
+                                    >
+                                      🏭 Xay NSX{e.sourceFacility ? ` • ${e.sourceFacility}` : ''}
+                                    </span>
+                                  )}
+                                  {e.entryOrigin === 'TUOI_CHUYEN_NSX' && (
+                                    <span
+                                      className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300"
+                                      title="Đối chiếu bổ sung từ cột Ngày xay ở NSX trong File Lúa Tươi"
+                                    >
+                                      🔄 Lúa Tươi → NSX{e.sourceFacility ? ` • ${e.sourceFacility}` : ''}
+                                    </span>
+                                  )}
                                   {e.isManual && (
                                     <span
                                       className={`shrink-0 rounded px-1.5 py-0.2 text-[10px] font-bold ${
@@ -2291,7 +2802,11 @@ export default function RiceNhapNSXTMView() {
                                           : 'bg-indigo-100 text-indigo-800 border border-indigo-300'
                                       }`}
                                     >
-                                      {e.splitFromId ? '🏷️ Tách mẻ' : '🏷️ Thêm tay'}
+                                      {e.splitFromId
+                                        ? '🏷️ Tách mẻ'
+                                        : e.source === 'LUA_KHO' && e.sourceFacility
+                                        ? `🏷️ Nhập tay • ${e.sourceFacility}`
+                                        : '🏷️ Thêm tay'}
                                     </span>
                                   )}
                                 </div>
@@ -2354,7 +2869,7 @@ export default function RiceNhapNSXTMView() {
             Chưa có dữ liệu nhập sấy NSX TM
           </h3>
           <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
-            Vui lòng nhấn nút <strong className="text-slate-700">Tải File Lúa Tươi</strong> và <strong className="text-slate-700">Tải File Lúa Khô</strong>, hoặc nhấn <strong className="text-slate-700">Nạp Dữ Liệu Mẫu</strong> để tự động trích xuất các mẻ sấy NSX TM của Đội Đức &amp; Đội Quý.
+            Vui lòng nhấn nút <strong className="text-slate-700">Tải File Lúa Tươi</strong>, <strong className="text-slate-700">Tải File Lúa Khô</strong> và <strong className="text-slate-700">Tải File Xay NSX</strong>, hoặc nhấn <strong className="text-slate-700">Nạp Dữ Liệu Mẫu</strong> để tự động trích xuất các mẻ sấy &amp; nhập lúa khô NSX TM của Đội Đức &amp; Đội Quý.
           </p>
           <div className="mt-5 flex justify-center gap-3">
             <button
@@ -2368,7 +2883,17 @@ export default function RiceNhapNSXTMView() {
       )}
       {/* ─── Modal Điền Thêm Thông Tin / Tách Mẻ Sấy Dở Dang (NSX TM) ──────── */}
       {splitModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nsx-tm-split-modal-title"
+          onKeyDown={(evt) => {
+            if (evt.key === 'Escape') {
+              setSplitModal((prev) => ({ ...prev, isOpen: false }));
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+        >
           <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden space-y-0">
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-orange-600 to-amber-600 px-5 py-4 text-white flex items-center justify-between">
@@ -2377,7 +2902,7 @@ export default function RiceNhapNSXTMView() {
                   ➕
                 </span>
                 <div>
-                  <h3 className="text-sm font-bold tracking-tight">
+                  <h3 id="nsx-tm-split-modal-title" className="text-sm font-bold tracking-tight">
                     {splitModal.mode === 'SPLIT'
                       ? 'Điền Thêm Thông Tin / Tách Mẻ Sấy Dở Dang (NSX Tân Mỹ)'
                       : 'Thêm Mẻ Nhập Sấy Mới Vào Ngày (NSX Tân Mỹ)'}
@@ -2441,6 +2966,88 @@ export default function RiceNhapNSXTMView() {
                       <strong className="text-rose-700 text-sm font-mono">{splitModal.sourceEntry.roundedTons} tấn</strong>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Chuyển đổi nguồn Lúa Tươi / Lúa Khô chuyển xuống khi ở chế độ ADD_NEW */}
+              {splitModal.mode === 'ADD_NEW' && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Nguồn công việc phát sinh:
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSplitModal((prev) => ({
+                          ...prev,
+                          sourceType: 'LUA_TUOI',
+                          unitPrice: String(
+                            prev.vehicleType === 'XE'
+                              ? sayXeUnitPriceRef.current
+                              : sayGheUnitPriceRef.current
+                          ),
+                        }))
+                      }
+                      className={`rounded-lg py-1.5 px-2.5 font-bold text-xs border transition-all cursor-pointer ${
+                        splitModal.sourceType === 'LUA_TUOI'
+                          ? 'border-cyan-500 bg-cyan-50 text-cyan-900 ring-2 ring-cyan-400'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      🌾 Lúa Tươi (Sấy tại NSX)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSplitModal((prev) => {
+                          const nextFacility = prev.sourceFacility || 'CƠ SỞ I';
+                          const autoDryDesc = buildDryTransferJobDescription({
+                            vehicleName: prev.vehicleName,
+                            vehicleType: prev.vehicleType,
+                            riceType: prev.riceType,
+                            customerName: prev.customerName,
+                          });
+                          return {
+                            ...prev,
+                            sourceType: 'LUA_KHO',
+                            sourceFacility: nextFacility,
+                            unitPrice: String(DEFAULT_NSX_TM_LUA_KHO_PRICE),
+                            jobDescription:
+                              prev.jobDescription === 'Nhập 1 xe L5451 phát sinh' ||
+                              !prev.jobDescription.trim()
+                                ? autoDryDesc
+                                : prev.jobDescription,
+                          };
+                        })
+                      }
+                      className={`rounded-lg py-1.5 px-2.5 font-bold text-xs border transition-all cursor-pointer ${
+                        splitModal.sourceType === 'LUA_KHO'
+                          ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      🏭 Lúa Khô chuyển xuống (20k)
+                    </button>
+                  </div>
+                  {splitModal.sourceType === 'LUA_KHO' && (
+                    <div>
+                      <label htmlFor="nsx-tm-modal-facility" className="block font-bold text-slate-700 mb-1">
+                        Nơi sấy nguồn (CS1 / CS2 / Lò ngoài):
+                      </label>
+                      <input
+                        id="nsx-tm-modal-facility"
+                        name="splitModalSourceFacility"
+                        type="text"
+                        value={splitModal.sourceFacility}
+                        onChange={(e) =>
+                          setSplitModal((prev) => ({ ...prev, sourceFacility: e.target.value }))
+                        }
+                        placeholder="VD: CƠ SỞ I, CƠ SỞ II, LỢI CHẲNG..."
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 uppercase font-semibold max-sm:text-base focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
