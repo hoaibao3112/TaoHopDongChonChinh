@@ -795,9 +795,7 @@ export default function AppHeader() {
                     key={item.href}
                     href={item.href}
                     className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-bold transition-all ${
-                      item.active
-                        ? tone.navActive
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
+                      item.active ? tone.navActive : tone.navInactive
                     }`}
                   >
                     <span
@@ -806,7 +804,9 @@ export default function AppHeader() {
                       }`}
                     >
                       <Icon
-                        className={`size-3.5 shrink-0 ${tone.iconStroke}`}
+                        className={`size-3.5 shrink-0 ${
+                          item.active ? tone.iconStrokeActive : tone.iconStroke
+                        }`}
                         strokeWidth={1.9}
                         aria-hidden="true"
                       />

@@ -77,7 +77,7 @@ const DASHBOARD_MODULES: DashboardModule[] = [
     key: 'kiem-tra-dau-vao',
     label: 'Kiểm Tra Thông Tin Đầu Vào',
     icon: ScanSearch,
-    tone: 'sky',
+    tone: 'orange',
     subTabs: [
       {
         label: 'Đối Chiếu Phiếu Kiểm Hàng ↔ File Lúa Tươi',
@@ -366,14 +366,14 @@ export default function HomeDashboard() {
                 {mod.label}
               </span>
               {mod.subTabs && (
-                <span className="text-[11px] font-medium text-slate-400">
+                <span className="text-[11px] font-medium text-slate-600">
                   {mod.subTabs.length} mục
                 </span>
               )}
             </>
           );
 
-          const cardCls = `group flex flex-col items-center justify-center gap-3 rounded-2xl border ${toneStyle.cardHover} bg-white px-4 py-6 sm:py-7 shadow-xs transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]`;
+          const cardCls = `group flex flex-col items-center justify-center gap-3 rounded-2xl border ${toneStyle.cardSurface} px-4 py-6 sm:py-7 shadow-xs transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]`;
 
           if (mod.href) {
             return (
@@ -451,7 +451,7 @@ export default function HomeDashboard() {
                     key={sub.href}
                     href={sub.href}
                     onClick={() => setSelectedModule(null)}
-                    className={`group flex items-start gap-3.5 rounded-2xl border p-3.5 transition-all hover:shadow-xs active:scale-[0.99] ${subToneStyle.subRowHover}`}
+                    className={`group flex items-start gap-3.5 rounded-2xl border p-3.5 transition-all hover:shadow-xs active:scale-[0.99] ${subToneStyle.subRow}`}
                   >
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${subToneStyle.iconBox}`}
