@@ -362,11 +362,11 @@ export default function HomeDashboard() {
                   aria-hidden="true"
                 />
               </div>
-              <span className="text-center text-sm sm:text-base font-bold text-slate-800 leading-snug group-hover:text-slate-950">
+              <span className="text-center text-sm sm:text-base font-bold text-slate-900 leading-snug group-hover:text-slate-950">
                 {mod.label}
               </span>
               {mod.subTabs && (
-                <span className="text-[11px] font-medium text-slate-600">
+                <span className="text-[11px] font-semibold text-slate-700">
                   {mod.subTabs.length} mục
                 </span>
               )}
@@ -473,7 +473,7 @@ export default function HomeDashboard() {
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-500 line-clamp-1">
+                      <p className="mt-0.5 text-xs text-slate-600 line-clamp-1">
                         {sub.description}
                       </p>
                     </div>
