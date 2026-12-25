@@ -106,12 +106,12 @@ describe('Zalo Rich Text HTML Formatters & Clipboard Helper', () => {
     ].join('\n');
 
     const html = formatNhapTrauZaloHtml(trauText);
-    expect(html).toContain('<font color="#db342e">Dạ em gửi báo cáo xuất trấu ngày 22/12/2026</font>');
+    expect(html).toContain('<span style="color: rgb(219, 52, 46); font-weight: bold;"><font color="#db342e"><b>Dạ em gửi báo cáo xuất trấu ngày 22/12/2026</b></font></span>');
     expect(html).toContain('<font color="#db342e"><b>Tổng lượng:</b></font></span> <span style="color: rgb(21, 168, 95); font-weight: bold;"><font color="#15a85f"><b>118.673 kg</b></font>');
     expect(html).toContain('<font color="#db342e"><b>Xuất Ngoài HĐ:</b></font></span> <span style="color: rgb(21, 168, 95); font-weight: bold;"><font color="#15a85f"><b>Không xuất</b></font>');
     expect(html).toContain('<font color="#0f172a"><b>1_Xuất xe: 97.190 kg (14 xe)</b></font>');
     expect(html).toContain('&nbsp;&nbsp;&nbsp;&nbsp;+ XNK: 75.800 kg (11 xe)');
-    expect(html).toContain('<u><i>* Trong đó:</i></u>');
+    expect(html).toContain('<span style="color: rgb(15, 23, 42); font-weight: bold; font-style: italic; text-decoration: underline;"><font color="#0f172a"><b><u><i>* Trong đó:</i></u></b></font></span>');
     expect(html).toContain('>* Xe Cty:<');
     expect(html).toContain('=&gt;(ngày hết HĐ 15/10/2026)');
   });

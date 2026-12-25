@@ -68,9 +68,16 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     ];
     expect(report.plainText).toBe(expectedLines.join('\n'));
 
-    // Kiểm tra màu sắc HTML đúng như ảnh mẫu Zalo
-    expect(report.html).toContain('color: rgb(219, 52, 46)');
-    expect(report.html).toContain('<font color="#db342e">Dạ em gửi báo cáo xuất trấu ngày 22/12/2026</font>');
+    // Kiểm tra màu sắc và định dạng in đậm HTML/PNG đúng như ảnh mẫu Zalo
+    expect(report.styledLines[0].segments).toEqual([
+      { text: 'Dạ em gửi báo cáo xuất trấu ngày 22/12/2026', color: 'red', bold: true },
+    ]);
+    const inWhichStyled = report.styledLines.find((l) => l.segments[0]?.text === '* Trong đó:');
+    expect(inWhichStyled?.segments).toEqual([
+      { text: '* Trong đó:', color: 'dark', bold: true, italic: true, underline: true },
+    ]);
+    expect(report.html).toContain('color: rgb(219, 52, 46); font-weight: bold;');
+    expect(report.html).toContain('<font color="#db342e"><b>Dạ em gửi báo cáo xuất trấu ngày 22/12/2026</b></font>');
     expect(report.html).toContain('<font color="#db342e"><b>Tổng lượng: </b></font>');
     expect(report.html).toContain('<font color="#db342e"><b>Xuất Ngoài HĐ: </b></font>');
     expect(report.html).toContain('<font color="#15a85f"><b>118.673 kg</b></font>');
@@ -79,7 +86,8 @@ describe('Báo Cáo Xuất Trấu Ngày (dailyExportReport)', () => {
     expect(report.html).toContain('<font color="#15a85f"><b>Không xuất</b></font>');
     expect(report.html).toContain('<font color="#0f172a"><b>1_Xuất xe: 97.190 kg (14 xe)</b></font>');
     expect(report.html).toContain('<font color="#0f172a"><b>2_Xuất ghe: 21.483 kg (02 ghe)_XNK</b></font>');
-    expect(report.html).toContain('<u><i>* Trong đó:</i></u>');
+    expect(report.html).toContain('color: rgb(15, 23, 42); font-weight: bold; font-style: italic; text-decoration: underline;');
+    expect(report.html).toContain('<font color="#0f172a"><b><u><i>* Trong đó:</i></u></b></font>');
     expect(report.html).toContain('&nbsp;&nbsp;&nbsp;&nbsp;+ XNK: 75.800 kg (11 xe)');
     expect(report.html).toContain('&nbsp;&nbsp;&nbsp;&nbsp;1_Trang Bến Tre: 19.350 kg (03 xe)');
   });

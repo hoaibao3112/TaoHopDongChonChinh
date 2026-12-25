@@ -20,7 +20,13 @@ const ZALO_COLORS: Record<string, ZaloStyleSpec> = {
   tealBold: { color: '#15a85f', rgb: 'rgb(21, 168, 95)', bold: true },
   navyBold: { color: '#0f172a', rgb: 'rgb(15, 23, 42)', bold: true },
   darkBold: { color: '#0f172a', rgb: 'rgb(15, 23, 42)', bold: true },
-  darkItalicUnderline: { color: '#0f172a', rgb: 'rgb(15, 23, 42)', italic: true, underline: true },
+  darkBoldItalicUnderline: {
+    color: '#0f172a',
+    rgb: 'rgb(15, 23, 42)',
+    bold: true,
+    italic: true,
+    underline: true,
+  },
   muted: { color: '#64748b', rgb: 'rgb(100, 116, 139)' },
 };
 
@@ -222,10 +228,10 @@ export function formatNhapTrauZaloHtml(plainText: string): string {
   const htmlLines = lines.map((line) => {
     if (!line.trim()) return '';
 
-    // Đoạn 1 header: "Dạ em gửi báo cáo xuất trấu ngày 22/12/2026" -> toàn dòng chữ đỏ
+    // Đoạn 1 header: "Dạ em gửi báo cáo xuất trấu ngày 22/12/2026" -> toàn dòng chữ đỏ đậm
     if (/^Dạ\s+em\s+gửi\s+báo cáo xuất trấu\s+ngày\s+.+$/i.test(line)) {
       inContractSection = false;
-      return span(ZALO_COLORS.red, line);
+      return span(ZALO_COLORS.redBold, line);
     }
 
     // Đoạn 2 header: "Dạ em gửi báo cáo hợp đồng & xuất trấu:"
@@ -275,11 +281,11 @@ export function formatNhapTrauZaloHtml(plainText: string): string {
       return span(ZALO_COLORS.darkBold, line);
     }
 
-    // "* Trong đó:" -> đen nghiêng gạch chân (Đoạn 1) hoặc đen đậm (Đoạn 2)
+    // "* Trong đó:" -> đen đậm nghiêng gạch chân (Đoạn 1) hoặc đen đậm (Đoạn 2)
     if (/^\*\s*Trong đó:/i.test(line)) {
       return inContractSection
         ? span(ZALO_COLORS.darkBold, line)
-        : span(ZALO_COLORS.darkItalicUnderline, line);
+        : span(ZALO_COLORS.darkBoldItalicUnderline, line);
     }
 
     // "Tổng: 12 hợp đồng"

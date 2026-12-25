@@ -687,9 +687,9 @@ export function buildDailyHuskExportReport(
     plainLines.push(`${label} ${valueText}`);
   };
 
-  // Dòng 1: Tiêu đề đỏ toàn dòng
+  // Dòng 1: Tiêu đề đỏ đậm toàn dòng
   const headerLine = `Dạ em gửi báo cáo xuất trấu ngày ${dateDisplay}`;
-  styledLines.push({ segments: [{ text: headerLine, color: 'red' }] });
+  styledLines.push({ segments: [{ text: headerLine, color: 'red', bold: true }] });
   plainLines.push(headerLine);
 
   // Dòng 2-5: Tổng lượng, Xuất HĐ, Xuất Cơ sở, Xuất Ngoài HĐ (luôn hiển thị đủ 4 mục)
@@ -753,7 +753,7 @@ export function buildDailyHuskExportReport(
   // Mục * Trong đó:
   const inWhichLine = '* Trong đó:';
   styledLines.push({
-    segments: [{ text: inWhichLine, color: 'dark', italic: true, underline: true }],
+    segments: [{ text: inWhichLine, color: 'dark', bold: true, italic: true, underline: true }],
   });
   plainLines.push(inWhichLine);
 
