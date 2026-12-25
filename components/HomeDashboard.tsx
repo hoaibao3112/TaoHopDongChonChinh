@@ -490,10 +490,23 @@ export default function HomeDashboard() {
         </div>
       )}
 
-      <p className="mt-10 text-center text-xs text-slate-400">
-        Hệ Thống Nội Bộ &bull; CÔNG TY TNHH XNK{' '}
-        <span className="font-bold text-slate-500">CHƠN CHÍNH</span>
-      </p>
+      <footer className="mt-10 border-t border-slate-950/10 pt-6">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-center">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-sm sm:text-base font-bold text-blue-800 ring-1 ring-inset ring-blue-300">
+            <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />
+            Hệ Thống Nội Bộ
+          </span>
+          <span className="text-base font-bold text-slate-400" aria-hidden="true">
+            &bull;
+          </span>
+          <span className="text-sm sm:text-base font-extrabold uppercase tracking-wide text-emerald-700">
+            CÔNG TY TNHH XNK
+          </span>
+          <span className="text-base sm:text-xl font-black uppercase tracking-tight text-red-700">
+            CHƠN CHÍNH
+          </span>
+        </div>
+      </footer>
     </main>
   );
 }
