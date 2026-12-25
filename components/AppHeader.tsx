@@ -4,11 +4,40 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import {
+  BarChart3,
+  Calendar,
+  CalendarClock,
+  CalendarDays,
+  Camera,
+  ClipboardCheck,
+  ClipboardList,
+  Cog,
+  Crown,
+  Factory,
+  FileCheck2,
+  FilePlus2,
+  FileSpreadsheet,
+  Flame,
+  Home,
+  KeyRound,
+  ReceiptText,
+  Scissors,
+  SearchCheck,
+  ShieldCheck,
+  Ship,
+  SlidersHorizontal,
+  TrendingUp,
+  Truck,
+  User,
+  UserCheck,
+  Wheat,
+} from 'lucide-react';
 import { UserRole } from '@/lib/auth';
 
 export default function AppHeader() {
   const pathname = usePathname();
-  const [role, setRole] = useState<UserRole | null>(() => {
+  const [role] = useState<UserRole | null>(() => {
     if (typeof document !== 'undefined') {
       const match = document.cookie.match(/(?:^|; )auth_user_role=([^;]*)/);
       const val = match ? (decodeURIComponent(match[1]) as UserRole) : null;
@@ -256,63 +285,63 @@ export default function AppHeader() {
           <div className="flex items-center gap-2.5 shrink-0">
             {role === 'dangtai' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-900 shadow-2xs">
-                <span>🚢</span>
+                <Ship className="size-3.5 shrink-0 stroke-blue-800" strokeWidth={1.75} aria-hidden="true" />
                 <span>Phương Tiện (chonchinh)</span>
               </div>
             )}
 
             {role === 'baocao' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-900 shadow-2xs">
-                <span>📊</span>
+                <BarChart3 className="size-3.5 shrink-0 stroke-emerald-800" strokeWidth={1.75} aria-hidden="true" />
                 <span>Báo Cáo Chưa Xay</span>
               </div>
             )}
 
             {role === 'chingoc' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-900 shadow-2xs">
-                <span>📅</span>
+                <Calendar className="size-3.5 shrink-0 stroke-indigo-800" strokeWidth={1.75} aria-hidden="true" />
                 <span>Báo Cáo Nhập Ngày</span>
               </div>
             )}
 
             {role === 'payroll' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 shadow-2xs">
-                <span>👤</span>
+                <User className="size-3.5 shrink-0 stroke-amber-700" strokeWidth={1.75} aria-hidden="true" />
                 <span>Hoài Bảo (Tính Lương)</span>
               </div>
             )}
 
             {role === 'contracts' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800 shadow-2xs">
-                <span>👤</span>
+                <User className="size-3.5 shrink-0 stroke-blue-700" strokeWidth={1.75} aria-hidden="true" />
                 <span>Chơn Chính (Hợp Đồng)</span>
               </div>
             )}
 
             {role === 'husk' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-900 shadow-2xs">
-                <span>🚛</span>
+                <Truck className="size-3.5 shrink-0 stroke-amber-800" strokeWidth={1.75} aria-hidden="true" />
                 <span>Đội Trấu (teamlua)</span>
               </div>
             )}
 
             {role === 'admin' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800 shadow-2xs">
-                <span>👑</span>
+                <Crown className="size-3.5 shrink-0 stroke-indigo-700" strokeWidth={1.75} aria-hidden="true" />
                 <span>Quản Trị Viên</span>
               </div>
             )}
 
             {role === 'kiemtra' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800 shadow-2xs">
-                <span>🔍</span>
+                <SearchCheck className="size-3.5 shrink-0 stroke-rose-700" strokeWidth={1.75} aria-hidden="true" />
                 <span>Kiểm Tra Lúa</span>
               </div>
             )}
 
             {role === 'ip_viewer' && (
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800 shadow-2xs">
-                <span>🛡️</span>
+                <ShieldCheck className="size-3.5 shrink-0 stroke-indigo-700" strokeWidth={1.75} aria-hidden="true" />
                 <span>Quản Lý IP</span>
               </div>
             )}
@@ -328,7 +357,11 @@ export default function AppHeader() {
                   }`}
                   title="Trang Quản lý & Nhận diện IP"
                 >
-                  <span>🛡️</span>
+                  <ShieldCheck
+                    className={`size-3.5 shrink-0 ${isQuanLyIp ? 'stroke-white' : 'stroke-indigo-700'}`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                   <span>Quản Lý IP</span>
                 </Link>
                 <Link
@@ -340,7 +373,11 @@ export default function AppHeader() {
                   }`}
                   title="Quản lý mật khẩu tất cả các tab"
                 >
-                  <span>🔐</span>
+                  <KeyRound
+                    className={`size-3.5 shrink-0 ${isAdminMatKhau ? 'stroke-white' : 'stroke-rose-700'}`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                   <span>QL Mật Khẩu</span>
                 </Link>
               </>
@@ -418,13 +455,17 @@ export default function AppHeader() {
           {role !== 'ip_viewer' && (
             <Link
               href="/"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isHome
                   ? 'bg-white text-slate-800 shadow-sm ring-2 ring-slate-400/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🏠</span>
+              <Home
+                className={`size-4 shrink-0 ${isHome ? 'stroke-slate-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Trang Chủ</span>
             </Link>
           )}
@@ -432,13 +473,17 @@ export default function AppHeader() {
           {canAccessContracts && (
             <Link
               href="/tao-hop-dong"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isTaoHopDong
                   ? 'bg-white text-blue-700 shadow-sm ring-2 ring-blue-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📄</span>
+              <FilePlus2
+                className={`size-4 shrink-0 ${isTaoHopDong ? 'stroke-blue-700' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Tạo Hợp Đồng</span>
             </Link>
           )}
@@ -446,13 +491,17 @@ export default function AppHeader() {
           {canAccessTruHopDong && (
             <Link
               href="/tru-hop-dong"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isTruHopDong
                   ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">✂️</span>
+              <Scissors
+                className={`size-4 shrink-0 ${isTruHopDong ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Trừ Hợp Đồng</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -463,13 +512,17 @@ export default function AppHeader() {
           {canAccessBangKe && (
             <Link
               href="/bang-ke"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBangKe
                   ? 'bg-white text-teal-800 shadow-sm ring-2 ring-teal-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🧾</span>
+              <ReceiptText
+                className={`size-4 shrink-0 ${isBangKe ? 'stroke-teal-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Bảng Kê Mua Hàng</span>
               <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -480,13 +533,17 @@ export default function AppHeader() {
           {canAccessBangKe && (
             <Link
               href="/kiem-tra-phieu-ke"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isKiemTraPhieuKe
                   ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🔍</span>
+              <SearchCheck
+                className={`size-4 shrink-0 ${isKiemTraPhieuKe ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Kiểm Tra Phiếu Kê</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -497,13 +554,17 @@ export default function AppHeader() {
           {(canAccessBangKe || canAccessKiemTraLua) && (
             <Link
               href="/doi-chieu-phieu-lua"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isDoiChieuPhieuLua
                   ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📋</span>
+              <ClipboardCheck
+                className={`size-4 shrink-0 ${isDoiChieuPhieuLua ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Đối Chiếu Phiếu → Lúa Tươi</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -514,13 +575,17 @@ export default function AppHeader() {
           {canAccessBangKe && (
             <Link
               href="/kiem-tra-hop-dong"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isKiemTraHopDong
                   ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📜</span>
+              <FileCheck2
+                className={`size-4 shrink-0 ${isKiemTraHopDong ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Kiểm Tra Hợp Đồng</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -532,49 +597,65 @@ export default function AppHeader() {
             <>
               <Link
                 href="/tinh-luong"
-                className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                   isPayroll
                     ? 'bg-white text-amber-800 shadow-sm ring-2 ring-amber-500/30 font-black scale-[1.02]'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
                 }`}
               >
-                <span className="text-sm sm:text-base">🌾</span>
+                <Wheat
+                  className={`size-4 shrink-0 ${isPayroll ? 'stroke-amber-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Xuất Lúa CS1</span>
               </Link>
 
               <Link
                 href="/nhap-say-cs1"
-                className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                   isNhapSayCS1
                     ? 'bg-white text-orange-800 shadow-sm ring-2 ring-orange-500/30 font-black scale-[1.02]'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
                 }`}
               >
-                <span className="text-sm sm:text-base">🌾</span>
+                <Wheat
+                  className={`size-4 shrink-0 ${isNhapSayCS1 ? 'stroke-orange-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Nhập Sấy CS1</span>
               </Link>
 
               <Link
                 href="/nhap-say"
-                className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                   isNhapSay
                     ? 'bg-white text-orange-700 shadow-sm ring-2 ring-orange-500/30 font-black scale-[1.02]'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
                 }`}
               >
-                <span className="text-sm sm:text-base">🔥</span>
+                <Flame
+                  className={`size-4 shrink-0 ${isNhapSay ? 'stroke-orange-700' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Lương Đội Dương (CS2)</span>
               </Link>
 
               <Link
                 href="/nhap-say-tm"
-                className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                   isNhapSayTM
                     ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-500/30 font-black scale-[1.02]'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
                 }`}
               >
-                <span className="text-sm sm:text-base">🌾</span>
+                <Wheat
+                  className={`size-4 shrink-0 ${isNhapSayTM ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Nhập Sấy NSX TM</span>
                 <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                   Mới
@@ -583,13 +664,17 @@ export default function AppHeader() {
 
               <Link
                 href="/xuat-nsx-tm"
-                className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                   isXuatNSXTM
                     ? 'bg-white text-amber-800 shadow-sm ring-1 ring-amber-500/30 font-black scale-[1.02]'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
                 }`}
               >
-                <span className="text-sm sm:text-base">🚛</span>
+                <Truck
+                  className={`size-4 shrink-0 ${isXuatNSXTM ? 'stroke-amber-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Xuất NSX TM</span>
                 <span className="rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                   Mới
@@ -598,13 +683,17 @@ export default function AppHeader() {
 
               <Link
                 href="/chum-lo"
-                className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                   isChumLo
                     ? 'bg-white text-rose-700 shadow-sm ring-1 ring-rose-500/30 font-black scale-[1.02]'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
                 }`}
               >
-                <span className="text-sm sm:text-base">🏭</span>
+                <Factory
+                  className={`size-4 shrink-0 ${isChumLo ? 'stroke-rose-700' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Chụm Lò CS1</span>
               </Link>
             </>
@@ -613,13 +702,17 @@ export default function AppHeader() {
           {canAccessHusk && (
             <Link
               href="/xuat-trau"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isXuatTrau
                   ? 'bg-white text-amber-900 shadow-sm ring-1 ring-amber-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🚛</span>
+              <Truck
+                className={`size-4 shrink-0 ${isXuatTrau ? 'stroke-amber-900' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Nhập Trấu (Xe &amp; Ghe)</span>
               <span className="rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -630,13 +723,17 @@ export default function AppHeader() {
           {canAccessBaoCaoXuatTrau && (
             <Link
               href="/bao-cao-xuat-trau"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoXuatTrau
                   ? 'bg-white text-teal-800 shadow-sm ring-1 ring-teal-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🚛</span>
+              <Truck
+                className={`size-4 shrink-0 ${isBaoCaoXuatTrau ? 'stroke-teal-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Báo Cáo Trấu</span>
               <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -647,13 +744,17 @@ export default function AppHeader() {
           {canAccessBaoCao && (
             <Link
               href="/bao-cao-chua-xay"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCao
                   ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🌾</span>
+              <Wheat
+                className={`size-4 shrink-0 ${isBaoCao ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Báo Cáo Chưa Xay</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -664,13 +765,17 @@ export default function AppHeader() {
           {canAccessBaoCaoNhapNgay && (
             <Link
               href="/bao-cao-nhap-ngay"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoNhapNgay
                   ? 'bg-white text-indigo-800 shadow-sm ring-1 ring-indigo-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📅</span>
+              <CalendarClock
+                className={`size-4 shrink-0 ${isBaoCaoNhapNgay ? 'stroke-indigo-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Báo Cáo Thu Mua Lúa</span>
               <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -681,13 +786,17 @@ export default function AppHeader() {
           {(canAccessBaoCao || canAccessContracts) && (
             <Link
               href="/bao-cao-luc-xay"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoLucXay
                   ? 'bg-white text-teal-800 shadow-sm ring-1 ring-teal-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">⚙️</span>
+              <Cog
+                className={`size-4 shrink-0 ${isBaoCaoLucXay ? 'stroke-teal-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Báo Cáo Lức Xay</span>
               <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -698,13 +807,17 @@ export default function AppHeader() {
           {canAccessBaoCao && (
             <Link
               href="/bao-cao-thu-hoi"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoThuHoi
                   ? 'bg-white text-amber-800 shadow-sm ring-1 ring-amber-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📋</span>
+              <ClipboardList
+                className={`size-4 shrink-0 ${isBaoCaoThuHoi ? 'stroke-amber-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Báo cáo cho anh Triệu</span>
               <span className="rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -714,13 +827,17 @@ export default function AppHeader() {
           {canAccessBaoCao && (
             <Link
               href="/danh-gia-thu-hoi"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isDanhGiaThuHoi
                   ? 'bg-white text-teal-800 shadow-sm ring-1 ring-teal-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📊</span>
+              <BarChart3
+                className={`size-4 shrink-0 ${isDanhGiaThuHoi ? 'stroke-teal-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Đánh Giá Thu Hồi KCS</span>
               <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -730,13 +847,17 @@ export default function AppHeader() {
           {canAccessBaoCaoHopDong && (
             <Link
               href="/bao-cao-hop-dong"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoHopDong
                   ? 'bg-white text-rose-800 shadow-sm ring-1 ring-rose-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📑</span>
+              <FileSpreadsheet
+                className={`size-4 shrink-0 ${isBaoCaoHopDong ? 'stroke-rose-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Báo Cáo Hợp Đồng</span>
               <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -744,45 +865,57 @@ export default function AppHeader() {
             </Link>
           )}
 
-                    {canAccessBaoCaoHopDong && (
+          {canAccessBaoCaoHopDong && (
             <Link
               href="/bao-cao-kcs"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoKcs
                   ? 'bg-white text-rose-800 shadow-sm ring-1 ring-rose-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📨</span>
+              <UserCheck
+                className={`size-4 shrink-0 ${isBaoCaoKcs ? 'stroke-rose-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Báo Cáo Theo KCS</span>
               <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
               </span>
             </Link>
           )}
-{canAccessBaoCaoHopDong && (
+          {canAccessBaoCaoHopDong && (
             <Link
               href="/lich-hop-dong"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isLichHopDong
                   ? 'bg-white text-indigo-800 shadow-sm ring-1 ring-indigo-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🗓️</span>
+              <CalendarDays
+                className={`size-4 shrink-0 ${isLichHopDong ? 'stroke-indigo-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Lên Lịch Hợp Đồng</span>
             </Link>
           )}
           {canAccessBaoCaoHopDong && (
             <Link
               href="/bao-cao-tien-do"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isBaoCaoTienDo
                   ? 'bg-white text-teal-800 shadow-sm ring-1 ring-teal-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📈</span>
+              <TrendingUp
+                className={`size-4 shrink-0 ${isBaoCaoTienDo ? 'stroke-teal-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Tiến Độ &amp; Thu Mua</span>
               <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -793,13 +926,17 @@ export default function AppHeader() {
           {canAccessBaoCaoHopDong && (
             <Link
               href="/ke-hoach-thu-mua"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isKeHoachThuMua
                   ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🗓️</span>
+              <CalendarDays
+                className={`size-4 shrink-0 ${isKeHoachThuMua ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Lịch Thu Mua</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -810,13 +947,17 @@ export default function AppHeader() {
           {canAccessDangTai && (
             <Link
               href="/dang-tai"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isDangTai
                   ? 'bg-white text-blue-900 shadow-sm ring-1 ring-blue-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🚛</span>
+              <Truck
+                className={`size-4 shrink-0 ${isDangTai ? 'stroke-blue-900' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Đăng Tài &amp; Lịch Nhận Hàng</span>
               <span className="rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -827,13 +968,17 @@ export default function AppHeader() {
           {canAccessNhapPhieuCan && (
             <Link
               href="/nhap-phieu-can"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isNhapPhieuCan
                   ? 'bg-white text-emerald-800 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📷</span>
+              <Camera
+                className={`size-4 shrink-0 ${isNhapPhieuCan ? 'stroke-emerald-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Quét Phiếu → Excel</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -844,13 +989,17 @@ export default function AppHeader() {
           {canAccessNhapPhieuCan && (
             <Link
               href="/nhap-xay-lua"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isNhapXayLua
                   ? 'bg-white text-teal-800 shadow-sm ring-2 ring-teal-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🏭</span>
+              <Factory
+                className={`size-4 shrink-0 ${isNhapXayLua ? 'stroke-teal-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Nhập File Xay</span>
               <span className="rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -861,13 +1010,17 @@ export default function AppHeader() {
           {canAccessLocFileLua && (
             <Link
               href="/loc-file-lua"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isLocFileLua
                   ? 'bg-white text-indigo-800 shadow-sm ring-2 ring-indigo-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">⚡</span>
+              <SlidersHorizontal
+                className={`size-4 shrink-0 ${isLocFileLua ? 'stroke-indigo-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Lọc File Lúa</span>
               <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -878,13 +1031,17 @@ export default function AppHeader() {
           {canAccessThongKeLua && (
             <Link
               href="/thong-ke-lua"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isThongKeLua
                   ? 'bg-white text-emerald-700 shadow-sm ring-2 ring-emerald-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">📊</span>
+              <BarChart3
+                className={`size-4 shrink-0 ${isThongKeLua ? 'stroke-emerald-700' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Thống Kê Lúa Tháng</span>
               <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -895,13 +1052,17 @@ export default function AppHeader() {
           {canAccessKiemTraLua && (
             <Link
               href="/kiem-tra-lua"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isKiemTraLua
                   ? 'bg-white text-rose-700 shadow-sm ring-2 ring-rose-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🔍</span>
+              <SearchCheck
+                className={`size-4 shrink-0 ${isKiemTraLua ? 'stroke-rose-700' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Kiểm Tra Lỗi Lúa</span>
               <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -912,13 +1073,17 @@ export default function AppHeader() {
           {canAccessDieuPhoiPT && (
             <Link
               href="/dieu-phoi-pt"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isDieuPhoiPT
                   ? 'bg-white text-amber-800 shadow-sm ring-2 ring-yellow-400 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🚢</span>
+              <Ship
+                className={`size-4 shrink-0 ${isDieuPhoiPT ? 'stroke-amber-800' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Xếp Phương Tiện</span>
               <span className="rounded-full bg-yellow-100 text-amber-900 border border-yellow-300 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Mới
@@ -929,13 +1094,17 @@ export default function AppHeader() {
           {(role === 'admin' || role === 'ip_viewer') && (
             <Link
               href="/quan-ly-ip"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isQuanLyIp
                   ? 'bg-white text-indigo-700 shadow-sm ring-2 ring-indigo-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🛡️</span>
+              <ShieldCheck
+                className={`size-4 shrink-0 ${isQuanLyIp ? 'stroke-indigo-700' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Quản Lý IP</span>
               <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 IP
@@ -946,13 +1115,17 @@ export default function AppHeader() {
           {role === 'admin' && (
             <Link
               href="/admin-mat-khau"
-              className={`flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
+              className={`group flex shrink-0 items-center gap-2 rounded-xl sm:rounded-2xl px-3.5 sm:px-4.5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all ${
                 isAdminMatKhau
                   ? 'bg-white text-rose-700 shadow-sm ring-2 ring-rose-500/30 font-black scale-[1.02]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-2xs'
               }`}
             >
-              <span className="text-sm sm:text-base">🔐</span>
+              <KeyRound
+                className={`size-4 shrink-0 ${isAdminMatKhau ? 'stroke-rose-700' : 'stroke-slate-500 group-hover:stroke-slate-800'}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>QL Mật Khẩu</span>
               <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 shadow-2xs">
                 Admin
