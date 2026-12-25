@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import { describe, it, expect } from 'vitest';
 import { extractNeededSheets } from '../lib/rice-recovery/slim-upload';
@@ -128,7 +129,7 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     expect(result.summary.rowCount).toBe(0);
   });
 
-  it('giữ đủ cả 2 Nhà cung cấp khi 1 dòng xay ghép 2 Mã Lô và xuất file Excel thành công', () => {
+  it('giữ đủ cả 2 Nhà cung cấp khi 1 dòng xay ghép 2 Mã Lô và xuất file Excel thành công (không che khuất chữ)', async () => {
     const result = buildRecoveryReport({
       khoSheets: { 'LUA KHÔ 2026': khoSheet() },
       tuoiSheets: { 'LUA TUOI (2)': tuoiSheet() },
@@ -155,6 +156,46 @@ describe('Báo cáo thu hồi lúa: lọc theo Ngày xay (Lúa Khô / Lúa Tươ
     const aoa = XLSX.utils.sheet_to_json<unknown[]>(exportedWb.Sheets['ThuHoi'], { header: 1 });
     expect(aoa[2]).toContain('Phần Trăm Mất Sau Sấy (%)');
     expect(aoa[2]).not.toContain('Chênh Lệch (LK- ĐV)');
+    expect(String(aoa[1][0])).toContain('TRUNG BÌNH / TỔNG CỘNG (1 LÔ)');
+
+    // Kiểm tra độ rộng cột & chiều cao dòng tự động mở rộng theo dữ liệu dài, không bị che khuất
+    const styledWb = new ExcelJS.Workbook();
+    await styledWb.xlsx.load(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    const ws = styledWb.getWorksheet('ThuHoi')!;
+    expect(ws.getColumn(3).width).toBeGreaterThanOrEqual(14); // Ngày Tháng không bị ###
+    expect(ws.getColumn(6).width).toBeGreaterThanOrEqual(26); // Nhà cung cấp rộng rãi
+    expect(ws.getColumn(12).width).toBeGreaterThanOrEqual(30); // Địa điểm cân rộng rãi
+    expect(ws.getRow(1).height).toBeGreaterThanOrEqual(34);
+    expect(ws.getRow(3).height).toBeGreaterThanOrEqual(42);
+    // Dòng có 2 nhà cung cấp (xuống 2 dòng) phải có chiều cao >= 40pt
+    expect(ws.getRow(4).height).toBeGreaterThanOrEqual(40);
+
+    // Kiểm tra chuỗi Địa điểm cân dài 1 dòng tự wrap sang 2+ dòng vẫn tự tăng chiều cao không cắt chữ
+    const longResult = buildRecoveryReport({
+      khoSheets: {
+        'LUA KHÔ 2026': [
+          ...khoSheet().slice(0, 6),
+          (() => {
+            const r = blank(25);
+            r[1] = '2026-12-08';
+            r[2] = 'THỨC';
+            r[3] = 'CÔNG TY TNHH LƯƠNG THỰC ĐỒNG THÁP CHI NHÁNH CAO LÃNH';
+            r[6] = 'LKG08122601';
+            r[19] = '2026-12-10';
+            r[23] = 'ẤP BÌNH THẠNH, XÃ BÌNH THÀNH, HUYỆN LẤP VÒ, TỈNH ĐỒNG THÁP (KHU VỰC KÊNH XẺO LỘP)';
+            return r;
+          })(),
+        ],
+      },
+      xayLucSheets: { 'LỨC 1': [...header3(), xayRow('2026-12-10', 'LKG08122601', 'NGUYÊN NGUYÊN 15')] },
+      targetDateKey: '2026-12-10',
+    });
+    const longBuf = buildRecoveryReportWorkbookBuffer(longResult);
+    const longWb = new ExcelJS.Workbook();
+    await longWb.xlsx.load(longBuf.buffer.slice(longBuf.byteOffset, longBuf.byteOffset + longBuf.byteLength));
+    const longWs = longWb.getWorksheet('ThuHoi')!;
+    expect(longWs.getColumn(12).width).toBeGreaterThanOrEqual(45);
+    expect(longWs.getRow(4).height).toBeGreaterThanOrEqual(44);
   });
 
   it('kiểm tra 4 file Excel thật cho ngày 2026-12-15 (phải có NGUYÊN NGUYÊN 05 ở LỨC NSX)', async () => {
