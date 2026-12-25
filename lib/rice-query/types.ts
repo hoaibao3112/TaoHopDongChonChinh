@@ -15,6 +15,16 @@ export type QueryDateMode =
 
 export type RiceQueryIntentType = 'filter' | 'availability';
 
+export type RiceAnomalyMode =
+  | 'none'
+  | 'missing_price'
+  | 'stale_unweighed_fresh'
+  | 'dry_not_arrived'
+  | 'high_loss'
+  | 'duplicate_candidate';
+
+export type RicePivotDimension = 'variety' | 'supplier' | 'buyer' | 'facility' | 'date' | 'bank';
+
 export type FreshDryingFilter =
   | 'all'
   | 'not_weighed_drying'
@@ -131,6 +141,18 @@ export interface RiceFilterPlan {
   millOnDmy?: string | null;
   /** Hiển thị bảng tổng hợp theo nhà cung cấp giao hàng */
   showSupplierSummary?: boolean;
+  /** Lọc nhiều giống lúa cùng lúc (VD: ['OM18', 'ĐT8']) */
+  varieties?: string[] | null;
+  /** Ngưỡng tỷ lệ hao hụt tối thiểu (%) */
+  minHaoHutPct?: number | null;
+  /** Trọng lượng tối đa (kg) */
+  maxWeightKg?: number | null;
+  /** Chỉ lấy các lô chưa cân sấy (Lúa Tươi) hoặc chưa cân kho (Lúa Khô) */
+  missingWeighOnly?: boolean;
+  /** Chế độ lọc nhanh theo cảnh báo bất thường */
+  anomalyMode?: RiceAnomalyMode;
+  /** Tab tổng hợp đa chiều ưu tiên mở */
+  summaryTab?: RicePivotDimension | null;
 }
 
 export interface RiceFilterTotals {
@@ -184,6 +206,39 @@ export interface RiceBuyerSummaryItem {
   tons: number;
 }
 
+export interface RiceDimensionSummaryItem {
+  key: string;
+  count: number;
+  freshCount: number;
+  dryCount: number;
+  totalKg: number;
+  tons: number;
+  totalAmount: number;
+  unpaidAmount: number;
+  unpaidCount: number;
+  avgHaoHutPct: number;
+  missingPriceCount: number;
+}
+
+export interface RiceSummaryBreakdown {
+  byVariety: RiceDimensionSummaryItem[];
+  bySupplier: RiceDimensionSummaryItem[];
+  byBuyer: RiceDimensionSummaryItem[];
+  byFacility: RiceDimensionSummaryItem[];
+  byDate: RiceDimensionSummaryItem[];
+  byBank: RiceDimensionSummaryItem[];
+}
+
+export interface RiceAnomalySummary {
+  missingPriceCount: number;
+  staleUnweighedFreshCount: number;
+  dryNotArrivedCount: number;
+  highLossCount: number;
+  duplicateCount: number;
+  duplicateIds: string[];
+  staleCutoffDmy: string;
+}
+
 export interface RiceFilterExecutionResult {
   rows: RiceQueryRow[];
   totals: RiceFilterTotals;
@@ -192,4 +247,7 @@ export interface RiceFilterExecutionResult {
   availabilitySummary: RiceAvailabilitySummary;
   buyerSummary?: RiceBuyerSummaryItem[];
   supplierSummary?: RiceBuyerSummaryItem[];
+  summaries: RiceSummaryBreakdown;
+  anomalies: RiceAnomalySummary;
+  planExplanation: string;
 }

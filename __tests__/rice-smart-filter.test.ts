@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { parseDryRiceWorkbook, parseFreshRiceWorkbook } from '../lib/rice-query/excel-parser';
 import { executeRiceFilterPlan, parseRiceQueryRuleBased } from '../lib/rice-query/filter-engine';
 import { buildFilteredRiceWorkbookBuffer } from '../lib/rice-query/export-filtered-excel';
+import { buildRiceFilterZaloSummary } from '../lib/rice-query/zalo-summary';
+import type { RiceQueryRow } from '../lib/rice-query/types';
 
 const FRESH_FILE = path.join(process.cwd(), 'THỊNH_TỔNG SỐ LIỆU NHẬP LÚA TƯƠI 2026.xlsx');
 const DRY_FILE = path.join(process.cwd(), 'THỊNH_TỔNG NHẬP LÚA KHÔ NĂM 2026.xlsx');
@@ -157,5 +159,152 @@ describe('rice-smart-filter parser & engine', () => {
     expect(st25Res.availabilitySummary.hasStock).toBe(false);
     expect(st25Res.availabilitySummary.lastMatchingDate).not.toBeNull();
     expect(st25Res.availabilitySummary.lastMatchingDate?.totalTons).toBeGreaterThan(0);
+  });
+
+  it('hỗ trợ khoảng ngày từ...đến..., lọc nhiều giống lúa, ngưỡng trọng lượng/hao hụt, Pivot đa chiều, Radar cảnh báo & Zalo summary', async () => {
+    const makeRow = (id: string, over: Partial<RiceQueryRow>): RiceQueryRow => ({
+      id,
+      source: 'fresh',
+      rowNumber: Number(id.replace(/\D/g, '')) || 1,
+      soHd: '01',
+      ngayCan: '12/12/2026',
+      dateTs: Date.UTC(2026, 11, 12),
+      monthKey: '12/2026',
+      nhanVienThuMua: 'NHƠN',
+      nhaCungCap: 'QUÂN HƯNG HÀ',
+      phuongTien: '63C-15877',
+      loaiLua: 'OM18',
+      loaiLuaChuan: 'OM18',
+      maLo: `L-${id}`,
+      soLuongKg: 35000,
+      donGia: 7000,
+      thanhTien: 245000000,
+      truCoc: 0,
+      tamUng: 0,
+      thanhToan: 245000000,
+      nganHang: 'MBBANK',
+      ngayThanhToan: '13/12/2026',
+      ngayNhap: '12/12/2026',
+      noiNhapHoacKho: 'CƠ SỞ I',
+      trangThai: 'ĐÃ CÂN SẤY',
+      canThucTeKg: 34000,
+      haoHutKg: 1000,
+      haoHutPct: 2.86,
+      luaKhoSauSayKg: 30000,
+      ngayXay: '',
+      diaDiemCan: 'ĐỒNG THÁP',
+      doiNhapCty: 'ĐỨC',
+      ghiChu: '',
+      isNotWeighedDrying: false,
+      isWaitingIntakeDrying: false,
+      isPtNotArrived: false,
+      isWaitingNsx: false,
+      isNotWeighedWarehouse: false,
+      isUnpaid: false,
+      isMilled: false,
+      ...over,
+    });
+
+    // 1. Parse khoảng ngày + nhiều giống lúa + trọng lượng + hao hụt
+    const rangePlan = parseRiceQueryRuleBased(
+      'Lúa tươi từ 01/12 đến 15/12 OM18 và ĐT8 trên 30 tấn hao hụt trên 2.5%',
+      { todayDmy: '16/12/2026' }
+    );
+    expect(rangePlan.dateMode).toBe('date_range');
+    expect(rangePlan.dateValue).toBe('01/12/2026');
+    expect(rangePlan.dateEndValue).toBe('15/12/2026');
+    expect(rangePlan.varieties).toEqual(['OM18', 'ĐT8']);
+    expect(rangePlan.minWeightKg).toBe(30000);
+    expect(rangePlan.minHaoHutPct).toBe(2.5);
+
+    const rows: RiceQueryRow[] = [
+      makeRow('1', { loaiLuaChuan: 'OM18', soLuongKg: 35000, haoHutPct: 3.5 }),
+      makeRow('2', {
+        loaiLua: 'ĐÀI THƠM 8',
+        loaiLuaChuan: 'ĐT8',
+        soLuongKg: 32000,
+        haoHutPct: 2.8,
+        nganHang: 'CHƯA TT',
+        isUnpaid: true,
+        donGia: 0,
+        thanhTien: 0,
+        thanhToan: 190000000,
+      }),
+      makeRow('3', { loaiLua: 'ST25', loaiLuaChuan: 'ST25', soLuongKg: 40000, haoHutPct: 4.0 }), // sai giống
+      makeRow('4', {
+        loaiLuaChuan: 'OM18',
+        soLuongKg: 25000, // dưới 30 tấn
+        haoHutPct: 3.2,
+      }),
+      makeRow('5', {
+        // trùng phiếu với dòng 1 (cùng ngayCan, maLo/xe, soLuongKg)
+        loaiLuaChuan: 'OM18',
+        maLo: 'L-1',
+        soLuongKg: 35000,
+        haoHutPct: 3.5,
+      }),
+      makeRow('6', {
+        ngayCan: '05/12/2026',
+        dateTs: Date.UTC(2026, 11, 5),
+        canThucTeKg: 0,
+        haoHutPct: 0,
+        isNotWeighedDrying: true,
+      }),
+    ];
+
+    const res = executeRiceFilterPlan(rows, [], rangePlan, '16/12/2026');
+    expect(res.rows.map((r) => r.id)).toEqual(['1', '2', '5']);
+    expect(res.summaries.byVariety.map((v) => v.key)).toEqual(['OM18', 'ĐT8']);
+    expect(res.summaries.bySupplier[0].unpaidCount).toBe(1);
+    expect(res.summaries.bySupplier[0].unpaidAmount).toBe(190000000);
+    expect(res.anomalies.missingPriceCount).toBe(1);
+    expect(res.anomalies.staleUnweighedFreshCount).toBe(1);
+    expect(res.anomalies.highLossCount).toBe(4);
+    expect(res.anomalies.duplicateCount).toBe(2);
+
+    // 2. Lọc theo chế độ cảnh báo trùng phiếu
+    const dupRes = executeRiceFilterPlan(
+      rows,
+      [],
+      { ...rangePlan, varieties: null, minWeightKg: null, minHaoHutPct: null, anomalyMode: 'duplicate_candidate' },
+      '16/12/2026'
+    );
+    expect(dupRes.rows.map((r) => r.id)).toEqual(['1', '5']);
+
+    // 3. Tạo tóm tắt Zalo & xuất Excel 2 sheet
+    const zalo = buildRiceFilterZaloSummary(res, 'OM18 & ĐT8 hao hụt cao');
+    expect(zalo.plainText).toContain('OM18');
+    expect(zalo.plainText).toContain('ĐT8');
+    expect(zalo.html).toContain('<font color="#db342e"><b>');
+
+    const wbBuf = await buildFilteredRiceWorkbookBuffer(res, 'Test 2 Sheet');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(wbBuf);
+    const sumSheet = wb.getWorksheet('TONG HOP');
+    expect(sumSheet).toBeDefined();
+    expect(sumSheet?.actualRowCount).toBeGreaterThan(10);
+
+    // 4. Kiểm tra tự chuẩn hóa khoảng ngày ngược & từ khóa "thiếu đơn giá"
+    const missingUnitPrice = parseRiceQueryRuleBased('Các xe thiếu đơn giá hôm nay', {
+      todayDmy: '16/12/2026',
+    });
+    expect(missingUnitPrice.missingPriceOnly).toBe(true);
+
+    const reversedRangeRes = executeRiceFilterPlan(
+      rows,
+      [],
+      {
+        ...rangePlan,
+        varieties: null,
+        minWeightKg: null,
+        minHaoHutPct: null,
+        dateMode: 'date_range',
+        dateValue: '15/12/2026',
+        dateEndValue: '01/12/2026',
+      },
+      '16/12/2026'
+    );
+    expect(reversedRangeRes.rows).toHaveLength(6);
+    expect(reversedRangeRes.planExplanation).toContain('Từ 01/12/2026 đến 15/12/2026');
   });
 });

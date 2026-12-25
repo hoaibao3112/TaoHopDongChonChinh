@@ -48,10 +48,15 @@ describe('Lọc theo ngày xay (tính đến ngày)', () => {
     row('a4', { ngayXay: '12/12/2026' }),       // xay sau ngày -> giữ
   ];
 
-  it('giữ lô chưa xay hoặc xay sau 11/12, bỏ lô đã xay đến 11/12', () => {
+  it('giữ lô chưa xay hoặc xay sau 11/12 cho CẢ Lúa Tươi và Lúa Khô, bỏ lô đã xay đến 11/12', () => {
+    const dryRows = [
+      row('d1', { source: 'dry', ngayXay: '' }),
+      row('d2', { source: 'dry', ngayXay: '11/12/2026' }),
+      row('d3', { source: 'dry', ngayXay: '13/12/2026' }),
+    ];
     const plan = parseRiceQueryRuleBased('chưa xay ngày 11/12', opts);
-    const res = executeRiceFilterPlan(rows, [], plan, TODAY);
-    expect(res.rows.map((r) => r.id).sort()).toEqual(['a1', 'a4']);
+    const res = executeRiceFilterPlan(rows, dryRows, plan, TODAY);
+    expect(res.rows.map((r) => r.id).sort()).toEqual(['a1', 'a4', 'd1', 'd3']);
   });
 });
 
@@ -80,16 +85,20 @@ describe('Câu hỏi bổ sung: xay đúng ngày, NCC giao hàng', () => {
     expect(p.dateMode).toBe('all');
   });
 
-  it('xay đúng ngày: chỉ giữ lô có ngày xay bằng đúng ngày đó', () => {
+  it('xay đúng ngày: chỉ giữ lô có ngày xay bằng đúng ngày đó (cả Tươi & Khô)', () => {
     const rows = [
       row('c1', { ngayXay: '11/12/2026' }),
       row('c2', { ngayXay: '10/12/2026' }),
       row('c3', { ngayXay: '' }),
       row('c4', { ngayXay: '12/12/2026' }),
     ];
+    const dryRows = [
+      row('dc1', { source: 'dry', ngayXay: '11/12/2026' }),
+      row('dc2', { source: 'dry', ngayXay: '10/12/2026' }),
+    ];
     const plan = parseRiceQueryRuleBased('đã xay ngày 11/12', opts);
-    const res = executeRiceFilterPlan(rows, [], plan, TODAY);
-    expect(res.rows.map((r) => r.id)).toEqual(['c1']);
+    const res = executeRiceFilterPlan(rows, dryRows, plan, TODAY);
+    expect(res.rows.map((r) => r.id).sort()).toEqual(['c1', 'dc1']);
   });
 
   it('"chưa xay" vẫn tính đến ngày, không bị nhầm thành xay đúng ngày', () => {
@@ -110,5 +119,41 @@ describe('Câu hỏi bổ sung: xay đúng ngày, NCC giao hàng', () => {
     const ba = res.supplierSummary!.find((s) => s.buyer === 'BÉ BA')!;
     expect(ba.count).toBe(2);
     expect(ba.kg).toBe(4000);
+  });
+
+  it('compileNaturalRiceQuery dùng fallback chuẩn các trường mới khi không có GEMINI_API_KEY', async () => {
+    const { compileNaturalRiceQuery } = await import('../lib/rice-query/ai-compiler');
+    const prevKeys = [
+      process.env.GEMINI_API_KEY,
+      process.env.GEMINI_API_KEYS,
+      process.env.GEMINI_API_KEY_2,
+      process.env.GEMINI_API_KEY_3,
+      process.env.GEMINI_API_KEY_4,
+    ];
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEYS;
+    delete process.env.GEMINI_API_KEY_2;
+    delete process.env.GEMINI_API_KEY_3;
+    delete process.env.GEMINI_API_KEY_4;
+
+    try {
+      const compiled = await compileNaturalRiceQuery({
+        query: 'Lúa tươi từ 01/12 đến 15/12 OM18 và ĐT8 hao hụt trên 2%',
+        defaultDataset: 'both',
+        todayDmy: TODAY,
+      });
+      expect(compiled.usedAi).toBe(false);
+      expect(compiled.plan.dateMode).toBe('date_range');
+      expect(compiled.plan.varieties).toEqual(['OM18', 'ĐT8']);
+      expect(compiled.plan.minHaoHutPct).toBe(2);
+    } finally {
+      [
+        process.env.GEMINI_API_KEY,
+        process.env.GEMINI_API_KEYS,
+        process.env.GEMINI_API_KEY_2,
+        process.env.GEMINI_API_KEY_3,
+        process.env.GEMINI_API_KEY_4,
+      ] = prevKeys;
+    }
   });
 });

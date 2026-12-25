@@ -104,10 +104,18 @@ QUY TẮC ÁNH XẠ NGHIỆP VỤ QUAN TRỌNG:
 6. "intentType":
    - "availability" nếu người dùng hỏi kiểu kiểm tra có hàng về hay không & tổng bao nhiêu tấn (vd: "OM18 hôm nay có về không, bao nhiêu tấn?", "tuần này Nếp có về không?", "ST25 có về chưa?"). Chú ý: các câu hỏi dạng này KHÔNG đặt dryStatus="not_weighed_warehouse" trừ khi họ nói rõ "chưa về/đang về".
    - "filter" cho các yêu cầu lọc danh sách khác.
-7. Các trường lọc văn bản khác (để null nếu không có):
-   - supplierQuery, buyerQuery, varietyQuery (vd "OM18", "ĐT8", "5451", "NẾP", "ST25", "ST24", "JASMINE", "RVT", "JAPONICA"), vehicleQuery, lotCodeQuery, contractNoQuery, facilityQuery, teamQuery, textQuery.
-   - missingPriceOnly (boolean): true nếu hỏi "chưa có giá" / "thiếu giá".
-   - minWeightKg (number|null), sortBy ("date_desc" | "date_asc" | "weight_desc" | "amount_desc" | "supplier_asc").
+7. Lọc theo NGÀY XAY (khác ngày cân!) & Tổng hợp đa chiều:
+   - Nếu hỏi "chưa xay tính đến ngày DD/MM/YYYY" hoặc "chưa xay hôm nay/hôm qua" -> đặt millAsOfDmy="DD/MM/YYYY", dateMode="all", dryingStatus="all", dryStatus="all".
+   - Nếu hỏi "đã xay ngày DD/MM/YYYY" hoặc "xay hôm nay" -> đặt millOnDmy="DD/MM/YYYY", dateMode="all", dryingStatus="all", dryStatus="all".
+   - "showBuyerSummary": true nếu hỏi "KCS nào nhận hàng / ai nhận hàng / theo KCS".
+   - "showSupplierSummary": true nếu hỏi "NCC nào giao hàng / công nợ NCC / theo nhà cung cấp".
+   - "summaryTab": "variety" | "supplier" | "buyer" | "facility" | "date" | "bank" | null.
+8. Các trường lọc văn bản, số liệu & cảnh báo khác (để null hoặc false nếu không có):
+   - supplierQuery, buyerQuery, varietyQuery (1 giống), varieties (mảng nhiều giống nếu hỏi >= 2 giống, vd ["OM18","ĐT8"]), vehicleQuery, lotCodeQuery, contractNoQuery, facilityQuery, teamQuery, textQuery.
+   - missingPriceOnly (boolean), missingWeighOnly (boolean: true nếu hỏi chung "chưa cân" không rõ sấy hay kho).
+   - minWeightKg (number|null: đổi tấn -> kg, vd 30 tấn -> 30000), maxWeightKg (number|null), minHaoHutPct (number|null: vd "hao hụt trên 2%" -> 2).
+   - anomalyMode: "none" | "missing_price" | "stale_unweighed_fresh" | "dry_not_arrived" | "high_loss" | "duplicate_candidate".
+   - sortBy ("date_desc" | "date_asc" | "weight_desc" | "amount_desc" | "supplier_asc").
 
 CÂU YÊU CẦU CẦN CHUYỂN THÀNH JSON:
 "${input.query.replace(/"/g, '\\"')}"
@@ -144,7 +152,30 @@ CHỈ TRẢ VỀ JSON ĐÚNG CẤU TRÚC, KHÔNG GIẢI THÍCH THÊM.`;
           ...parsedRaw,
         });
         if (validated.success) {
-          return { plan: validated.data, usedAi: true };
+          const mergedVarieties = Array.from(
+            new Set([
+              ...(validated.data.varietyQuery ? [validated.data.varietyQuery] : []),
+              ...(validated.data.varieties || []),
+            ].filter(Boolean))
+          );
+          const merged: RiceFilterPlan = {
+            ...validated.data,
+            varietyQuery: mergedVarieties.length === 1 ? mergedVarieties[0] : null,
+            varieties: mergedVarieties.length > 1 ? mergedVarieties : null,
+            // Giữ các điều kiện ngày xay & tổng hợp đã nhận diện chắc chắn theo quy tắc nếu AI bỏ sót
+            millAsOfDmy: validated.data.millAsOfDmy || fallbackPlan.millAsOfDmy || null,
+            millOnDmy: validated.data.millOnDmy || fallbackPlan.millOnDmy || null,
+            showBuyerSummary:
+              Boolean(validated.data.showBuyerSummary || fallbackPlan.showBuyerSummary),
+            showSupplierSummary:
+              Boolean(validated.data.showSupplierSummary || fallbackPlan.showSupplierSummary),
+            summaryTab: validated.data.summaryTab || fallbackPlan.summaryTab || null,
+          };
+          if (merged.millAsOfDmy || merged.millOnDmy) {
+            merged.dateMode = 'all';
+            merged.dateValue = null;
+          }
+          return { plan: merged, usedAi: true };
         }
       } catch {
         continue;
