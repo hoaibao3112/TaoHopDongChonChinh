@@ -188,6 +188,17 @@ export async function ensureTables(): Promise<void> {
         ON contract_deduction_ledger (target_date_iso, status);
       CREATE INDEX IF NOT EXISTS idx_contract_deduction_ledger_slip_key
         ON contract_deduction_ledger (slip_key, status);
+      CREATE TABLE IF NOT EXISTS ship_checkin_logs (
+        id VARCHAR(80) PRIMARY KEY,
+        vehicle_id VARCHAR(80) NOT NULL,
+        vehicle_name VARCHAR(120) NOT NULL DEFAULT '',
+        board_date VARCHAR(20) NOT NULL DEFAULT '',
+        status VARCHAR(40) NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_ship_checkin_logs_vehicle_created
+        ON ship_checkin_logs (vehicle_id, created_at DESC);
       CREATE TABLE IF NOT EXISTS app_security_settings (
         setting_key VARCHAR(64) PRIMARY KEY,
         setting_value JSONB NOT NULL,
@@ -1676,5 +1687,115 @@ export async function revertLedgerEntryInDb(
   } catch (err) {
     console.warn('[DB revertLedgerEntry Warning]:', err);
     return false;
+  }
+}
+
+export interface DbShipCheckinRow {
+  id: string;
+  vehicle_id: string;
+  vehicle_name: string;
+  board_date: string;
+  status: string;
+  note: string;
+  created_at: string;
+}
+
+export async function insertShipCheckinToDb(record: {
+  id: string;
+  vehicleId: string;
+  vehicleName: string;
+  boardDate: string;
+  status: string;
+  note: string;
+}): Promise<DbShipCheckinRow | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `INSERT INTO ship_checkin_logs
+        (id, vehicle_id, vehicle_name, board_date, status, note, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+       RETURNING id, vehicle_id, vehicle_name, board_date, status, note, created_at`,
+      [
+        record.id,
+        record.vehicleId,
+        record.vehicleName,
+        record.boardDate,
+        record.status,
+        record.note || '',
+      ]
+    );
+    const r = res.rows[0];
+    return {
+      id: String(r.id),
+      vehicle_id: String(r.vehicle_id),
+      vehicle_name: String(r.vehicle_name || ''),
+      board_date: String(r.board_date || ''),
+      status: String(r.status),
+      note: String(r.note || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn('[DB insertShipCheckin Warning]:', err);
+    return null;
+  }
+}
+
+export async function listLatestShipCheckinsFromDb(): Promise<DbShipCheckinRow[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const res = await db.query(
+      `SELECT DISTINCT ON (vehicle_id)
+         id, vehicle_id, vehicle_name, board_date, status, note, created_at
+       FROM ship_checkin_logs
+       ORDER BY vehicle_id, created_at DESC`
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      vehicle_id: String(r.vehicle_id),
+      vehicle_name: String(r.vehicle_name || ''),
+      board_date: String(r.board_date || ''),
+      status: String(r.status),
+      note: String(r.note || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[DB listLatestShipCheckins Warning]:', err);
+    return null;
+  }
+}
+
+export async function listShipCheckinHistoryFromDb(
+  vehicleId: string,
+  limit = 10
+): Promise<DbShipCheckinRow[] | null> {
+  const db = getDbPool();
+  if (!db) return null;
+  try {
+    await ensureTables();
+    const safeLimit = Math.max(1, Math.min(30, limit));
+    const res = await db.query(
+      `SELECT id, vehicle_id, vehicle_name, board_date, status, note, created_at
+       FROM ship_checkin_logs
+       WHERE vehicle_id = $1
+       ORDER BY created_at DESC
+       LIMIT $2`,
+      [vehicleId, safeLimit]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      vehicle_id: String(r.vehicle_id),
+      vehicle_name: String(r.vehicle_name || ''),
+      board_date: String(r.board_date || ''),
+      status: String(r.status),
+      note: String(r.note || ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[DB listShipCheckinHistory Warning]:', err);
+    return null;
   }
 }

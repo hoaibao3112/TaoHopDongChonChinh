@@ -14,6 +14,12 @@ import {
 import { buildVehicleBoardExcelBuffer } from '@/lib/vehicle-board/export-excel';
 import { getTodayVNDateString as getTodayVN } from '@/lib/vehicle-board/future-sync';
 import {
+  buildShipZaloMessage,
+  formatCheckinTimeVn,
+  getShipCheckinMeta,
+  SHIP_CHECKIN_STATUSES,
+} from '@/lib/vehicle-board/ship-checkin';
+import {
   matchDispatchesWithIntake,
   normalizeVehicleCode,
   parseIntakeSlipsForDispatch,
@@ -98,6 +104,17 @@ export default function VehicleBoardView() {
 
   // Modal / Form thêm phương tiện ngoài
   const [newExtName, setNewExtName] = useState('');
+
+  // Trạng thái xác nhận 1 chạm của tài công (43 tàu)
+  const [shipCheckins, setShipCheckins] = useState<
+    Record<string, { id: string; vehicle_id: string; status: string; note: string; created_at: string }>
+  >({});
+  const [shipTokens, setShipTokens] = useState<Record<string, string>>({});
+  const [copiedShipId, setCopiedShipId] = useState<string | null>(null);
+  const [showCheckinBoardModal, setShowCheckinBoardModal] = useState<boolean>(false);
+  const [checkinFilter, setCheckinFilter] = useState<
+    'all' | 'unconfirmed' | 'received_order' | 'loading_rice' | 'transshipping' | 'completed'
+  >('all');
   const [newExtCapacity, setNewExtCapacity] = useState('100');
   const [newExtCol, setNewExtCol] = useState<VehicleColumnId>('pt_cho');
   const [newExtNote, setNewExtNote] = useState('');
@@ -144,6 +161,46 @@ export default function VehicleBoardView() {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [selectedDate]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchCheckins = () => {
+      fetch(`/api/ship-checkin?mode=all&date=${selectedDate}`, { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!active || !json?.success) return;
+          if (json.latestByVehicle) setShipCheckins(json.latestByVehicle);
+          if (json.tokensByVehicleId) setShipTokens(json.tokensByVehicleId);
+        })
+        .catch(() => {});
+    };
+    fetchCheckins();
+    const timer = window.setInterval(fetchCheckins, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [selectedDate]);
+
+  const handleCopyShipZaloLink = async (item: VehicleItem) => {
+    const token = shipTokens[item.id] || '';
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const url = `${origin}/tau/${encodeURIComponent(item.id)}?t=${encodeURIComponent(token)}`;
+    const msg = buildShipZaloMessage({
+      vehicle: item,
+      dateLabelDmy: formatDateVNLabel(selectedDate),
+      url,
+    });
+    try {
+      await navigator.clipboard.writeText(msg);
+      setCopiedShipId(item.id);
+      window.setTimeout(() => {
+        setCopiedShipId((cur) => (cur === item.id ? null : cur));
+      }, 2000);
+    } catch {
+      // ignore clipboard error
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -833,6 +890,42 @@ export default function VehicleBoardView() {
               </div>
             );
           })()}
+          {/* Trạng thái tài công tự bấm 1 chạm + nút Copy link Zalo */}
+          {(() => {
+            const chk = shipCheckins[item.id];
+            const meta = chk ? getShipCheckinMeta(chk.status) : null;
+            return (
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
+                {meta && chk ? (
+                  <span
+                    title={`Tài công bấm lúc ${formatCheckinTimeVn(chk.created_at)}${chk.note ? ` · ${chk.note}` : ''}`}
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                  >
+                    {meta.icon} {meta.shortLabel} · {formatCheckinTimeVn(chk.created_at)}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-slate-400 italic">Chưa bấm xác nhận</span>
+                )}
+                {shipTokens[item.id] && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleCopyShipZaloLink(item);
+                    }}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold border cursor-pointer ${
+                      copiedShipId === item.id
+                        ? 'bg-emerald-600 text-white border-emerald-700'
+                        : 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50'
+                    }`}
+                    title="Copy tin nhắn + Link 1 chạm gửi Zalo cho tài công"
+                  >
+                    {copiedShipId === item.id ? '✓ Đã copy' : '📲 Link Zalo'}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           {colId === 'pt_nhan_lua_kho' && (
             <button
               type="button"
@@ -969,6 +1062,15 @@ export default function VehicleBoardView() {
                 {overdueCount}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowCheckinBoardModal(true)}
+            className="inline-flex items-center gap-2 rounded-2xl border border-blue-300 bg-blue-50 px-3.5 py-2.5 text-xs sm:text-sm font-black text-blue-900 hover:bg-blue-100 transition-all cursor-pointer"
+          >
+            <span>📡</span>
+            <span>Xác Nhận Tàu ({Object.keys(shipCheckins).length}/{board.vehicles.length})</span>
           </button>
         </div>
 
@@ -1636,6 +1738,199 @@ export default function VehicleBoardView() {
         </div>
       )}
         </>
+      )}
+
+      {/* Modal Theo dõi xác nhận 1 chạm của 43 tàu */}
+      {showCheckinBoardModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5 backdrop-blur-2xs"
+          onClick={() => setShowCheckinBoardModal(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900">
+                  📡 Trạng thái tài công bấm xác nhận ({board.vehicles.length} tàu)
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Tài công chỉ cần bấm link Zalo → chạm 1 nút là hiện ở đây ngay (tự cập nhật mỗi 30 giây).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCheckinBoardModal(false)}
+                className="rounded-xl border border-slate-300 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-xs">
+              {(
+                [
+                  { id: 'all', label: `Tất cả (${board.vehicles.length})` },
+                  {
+                    id: 'unconfirmed',
+                    label: `Chưa bấm (${board.vehicles.filter((v) => !shipCheckins[v.id]).length})`,
+                  },
+                  ...SHIP_CHECKIN_STATUSES.map((s) => ({
+                    id: s.id,
+                    label: `${s.icon} ${s.shortLabel} (${
+                      board.vehicles.filter((v) => shipCheckins[v.id]?.status === s.id).length
+                    })`,
+                  })),
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCheckinFilter(tab.id)}
+                  className={`rounded-xl px-3 py-1.5 font-bold cursor-pointer ${
+                    checkinFilter === tab.id
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="overflow-y-auto p-3 sm:p-5">
+              {/* Giao diện thẻ cho điện thoại */}
+              <div className="space-y-2.5 sm:hidden">
+                {board.vehicles
+                  .filter((v) => {
+                    const chk = shipCheckins[v.id];
+                    if (checkinFilter === 'all') return true;
+                    if (checkinFilter === 'unconfirmed') return !chk;
+                    return chk?.status === checkinFilter;
+                  })
+                  .map((v) => {
+                    const chk = shipCheckins[v.id];
+                    const meta = chk ? getShipCheckinMeta(chk.status) : null;
+                    const colMeta = VEHICLE_COLUMNS.find((c) => c.id === v.columnId);
+                    return (
+                      <div
+                        key={v.id}
+                        className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-sm font-black text-slate-900">{v.name}</div>
+                            <div className="text-[11px] font-semibold text-slate-600">
+                              Bảng: {colMeta?.shortLabel || v.columnId}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyShipZaloLink(v)}
+                            className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold border cursor-pointer touch-manipulation ${
+                              copiedShipId === v.id
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50'
+                            }`}
+                          >
+                            {copiedShipId === v.id ? '✓ Đã copy' : '📲 Copy Link'}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                          {meta && chk ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-bold ${meta.badgeClass}`}
+                            >
+                              {meta.icon} {meta.shortLabel}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic">Chưa bấm xác nhận</span>
+                          )}
+                          <span className="text-[11px] text-slate-600">
+                            {chk ? formatCheckinTimeVn(chk.created_at) : ''}
+                          </span>
+                        </div>
+                        {chk?.note && (
+                          <div className="text-xs text-slate-700 bg-white rounded-lg px-2.5 py-1.5 border border-slate-200">
+                            Ghi chú: {chk.note}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+
+              {/* Giao diện bảng cho máy tính */}
+              <table className="hidden sm:table w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-2.5 py-2">Tên tàu</th>
+                    <th className="px-2.5 py-2">Cột trên bảng</th>
+                    <th className="px-2.5 py-2">Tài công xác nhận</th>
+                    <th className="px-2.5 py-2">Giờ bấm</th>
+                    <th className="px-2.5 py-2">Ghi chú</th>
+                    <th className="px-2.5 py-2 text-right">Gửi Zalo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {board.vehicles
+                    .filter((v) => {
+                      const chk = shipCheckins[v.id];
+                      if (checkinFilter === 'all') return true;
+                      if (checkinFilter === 'unconfirmed') return !chk;
+                      return chk?.status === checkinFilter;
+                    })
+                    .map((v) => {
+                      const chk = shipCheckins[v.id];
+                      const meta = chk ? getShipCheckinMeta(chk.status) : null;
+                      const colMeta = VEHICLE_COLUMNS.find((c) => c.id === v.columnId);
+                      return (
+                        <tr key={v.id} className="hover:bg-slate-50/80">
+                          <td className="px-2.5 py-2 font-black text-slate-900">
+                            {v.name}
+                          </td>
+                          <td className="px-2.5 py-2 font-semibold text-slate-700">
+                            {colMeta?.shortLabel || v.columnId}
+                          </td>
+                          <td className="px-2.5 py-2">
+                            {meta ? (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-bold ${meta.badgeClass}`}
+                              >
+                                {meta.icon} {meta.shortLabel}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 italic">Chưa bấm</span>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-2 text-slate-600 whitespace-nowrap">
+                            {chk ? formatCheckinTimeVn(chk.created_at) : '—'}
+                          </td>
+                          <td className="px-2.5 py-2 text-slate-600 max-w-[180px] truncate">
+                            {chk?.note || '—'}
+                          </td>
+                          <td className="px-2.5 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyShipZaloLink(v)}
+                              className={`rounded-lg px-2.5 py-1 font-bold border cursor-pointer ${
+                                copiedShipId === v.id
+                                  ? 'bg-emerald-600 text-white border-emerald-700'
+                                  : 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50'
+                              }`}
+                            >
+                              {copiedShipId === v.id ? '✓ Đã copy' : '📲 Copy Link'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
