@@ -192,6 +192,14 @@ const DASHBOARD_MODULES: DashboardModule[] = [
         description: 'Tính lương đội chụm lò Cơ Sở 1',
       },
       {
+        label: 'Lau Bóng ĐTM (Bình+Tèo)',
+        href: '/lau-bong-dtm',
+        icon: Cog,
+        tone: 'cyan',
+        badge: 'Mới',
+        description: 'Nhập công việc hằng ngày, lưu CSDL hàng hóa & xuất riêng lương Đội Bình + Tèo',
+      },
+      {
         label: 'Nhập Trấu (Xe & Ghe)',
         href: '/xuat-trau',
         icon: Truck,

@@ -219,6 +219,56 @@ export async function ensureTables(): Promise<void> {
       );
       CREATE INDEX IF NOT EXISTS idx_app_ip_access_logs_created
         ON app_ip_access_logs (created_at DESC);
+      CREATE TABLE IF NOT EXISTS lau_dtm_entries (
+        id VARCHAR(80) PRIMARY KEY,
+        source_key VARCHAR(120) NOT NULL DEFAULT '',
+        month_key VARCHAR(16) NOT NULL,
+        work_date VARCHAR(12) NOT NULL,
+        team VARCHAR(16) NOT NULL,
+        io_type VARCHAR(8) NOT NULL DEFAULT '',
+        job_description TEXT NOT NULL,
+        commodity VARCHAR(120) NOT NULL DEFAULT '',
+        bag_count NUMERIC NOT NULL DEFAULT 0,
+        unit_weight_kg NUMERIC,
+        total_kg NUMERIC NOT NULL DEFAULT 0,
+        manual_kg_override BOOLEAN NOT NULL DEFAULT FALSE,
+        truck_scale_kg NUMERIC,
+        vehicle_plate VARCHAR(80) NOT NULL DEFAULT '',
+        has_cont BOOLEAN NOT NULL DEFAULT FALSE,
+        container_no VARCHAR(80) NOT NULL DEFAULT '',
+        cont_price NUMERIC NOT NULL DEFAULT 0,
+        cont_amount NUMERIC NOT NULL DEFAULT 0,
+        truck_price NUMERIC NOT NULL DEFAULT 0,
+        truck_amount NUMERIC NOT NULL DEFAULT 0,
+        bagging_pallet_price NUMERIC NOT NULL DEFAULT 0,
+        bagging_pallet_amount NUMERIC NOT NULL DEFAULT 0,
+        other_price NUMERIC NOT NULL DEFAULT 0,
+        other_amount NUMERIC NOT NULL DEFAULT 0,
+        total_amount NUMERIC NOT NULL DEFAULT 0,
+        is_paid_already BOOLEAN NOT NULL DEFAULT FALSE,
+        note TEXT NOT NULL DEFAULT '',
+        user_edited BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_lau_dtm_entries_month_date
+        ON lau_dtm_entries (month_key, work_date, sort_order);
+      CREATE TABLE IF NOT EXISTS lau_dtm_commodities (
+        name VARCHAR(120) PRIMARY KEY,
+        sort_order INT NOT NULL DEFAULT 100,
+        is_default BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS lau_dtm_month_settings (
+        month_key VARCHAR(16) PRIMARY KEY,
+        even_day_team VARCHAR(16) NOT NULL DEFAULT 'BÌNH',
+        default_cont_price NUMERIC NOT NULL DEFAULT 25,
+        default_cont_other_price NUMERIC NOT NULL DEFAULT 5,
+        creator_name VARCHAR(120) NOT NULL DEFAULT 'Lê Thị Ngọc',
+        approver_name VARCHAR(120) NOT NULL DEFAULT 'Huỳnh Anh Phát Thịnh',
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
     `);
     tablesEnsured = true;
   } catch (err) {

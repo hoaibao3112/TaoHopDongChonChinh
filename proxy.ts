@@ -167,6 +167,8 @@ export async function proxy(
       pathname.startsWith('/nhap-say') ||
       pathname.startsWith('/nhap-say-cs1') ||
       pathname.startsWith('/chum-lo') ||
+      pathname.startsWith('/lau-bong-dtm') ||
+      pathname.startsWith('/api/lau-dtm') ||
       pathname.startsWith('/xuat-trau') ||
       pathname.startsWith('/bao-cao-chua-xay') ||
       pathname.startsWith('/bao-cao-nhap-ngay') ||

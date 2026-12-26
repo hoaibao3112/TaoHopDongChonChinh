@@ -150,6 +150,7 @@ export default function AppHeader() {
   const isNhapSayTM = pathname.startsWith('/nhap-say-tm');
   const isXuatNSXTM = pathname.startsWith('/xuat-nsx-tm');
   const isChumLo = pathname.startsWith('/chum-lo');
+  const isLauBongDtm = pathname.startsWith('/lau-bong-dtm');
   const isXuatTrau = pathname.startsWith('/xuat-trau');
   const isBaoCaoXuatTrau = pathname.startsWith('/bao-cao-xuat-trau');
   const isBaoCao = pathname.startsWith('/bao-cao-chua-xay');
@@ -443,6 +444,15 @@ export default function AppHeader() {
       tone: 'rose',
       active: isChumLo,
       visible: canAccessPayroll,
+    },
+    {
+      href: '/lau-bong-dtm',
+      label: 'Lau Bóng ĐTM (Bình+Tèo)',
+      icon: Cog,
+      tone: 'cyan',
+      active: isLauBongDtm,
+      visible: canAccessPayroll,
+      badge: 'Mới',
     },
     {
       href: '/xuat-trau',
