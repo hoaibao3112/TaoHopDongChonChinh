@@ -111,7 +111,7 @@ export function applySayUnitPricesToEntry(
   sayXePrice: number,
   sayGhePrice: number
 ): NSXTMEntry {
-  if (!isLuaTuoiSayEntry(entry)) return entry;
+  if (entry.priceLocked || !isLuaTuoiSayEntry(entry)) return entry;
 
   const safeXe = normalizeNonNegativePrice(sayXePrice, DEFAULT_NSX_TM_SAY_XE_PRICE);
   const safeGhe = normalizeNonNegativePrice(sayGhePrice, DEFAULT_NSX_TM_SAY_GHE_PRICE);

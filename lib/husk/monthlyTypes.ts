@@ -1,5 +1,9 @@
 export interface HuskMonthlyRecord {
   id: string;
+  /** Khóa tất định theo nội dung khi bóc tách từ file Excel để tránh trùng lặp khi import lại */
+  sourceKey?: string;
+  /** Đánh dấu dòng đã được chỉnh sửa thủ công trên CSDL tháng */
+  userEdited?: boolean;
   date: string;              // DD/MM/YYYY hoặc YYYY-MM-DD
   monthKey: string;          // MM/YYYY (vd: "10/2026")
   team: 'ĐỨC' | 'QUÝ';       // Đội phụ trách ('ĐỨC' hoặc 'QUÝ')

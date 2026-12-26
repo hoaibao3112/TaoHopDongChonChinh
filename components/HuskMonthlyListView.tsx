@@ -6,6 +6,11 @@ import ExcelJS from 'exceljs';
 import { HuskMonthlyRecord, extractMonthKey } from '@/lib/husk/monthlyTypes';
 import { roundRiceTons } from '@/lib/rice-payroll/rounding';
 import { parseHuskFromPayrollExcel } from '@/lib/husk/payrollHuskParser';
+import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
+import {
+  recordPayrollExportHistory,
+  recordPayrollSnapshot,
+} from '@/lib/rice-payroll/client-history';
 
 interface HuskMonthlyListViewProps {
   initialMonth?: string;
@@ -167,12 +172,114 @@ export default function HuskMonthlyListView({
     }
   };
 
+  // ─── Chụp / Khôi phục phiên bản CSDL tháng Xuất Trấu ───────────────────────
+  interface HuskMonthlySnapshotPayload {
+    monthKey: string;
+    records: HuskMonthlyRecord[];
+  }
+
+  const saveMonthlySnapshot = useCallback(
+    async (
+      entryType: 'manual_snapshot' | 'pre_upload_backup',
+      note?: string,
+      targetRecords = records,
+      targetMonth = selectedMonth
+    ): Promise<boolean> => {
+      if (!targetMonth) return false;
+      const totalTons = targetRecords.reduce((sum, r) => sum + (r.tons || 0), 0);
+      const totalAmount = targetRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
+      const res = await recordPayrollSnapshot({
+        tabKey: 'husk_monthly',
+        monthKey: targetMonth,
+        facilityKey: 'NSX_TM',
+        entryType,
+        note,
+        summary: {
+          totalBatches: targetRecords.length,
+          totalTons: Math.round(totalTons * 10) / 10,
+          totalAmount,
+          rowCount: targetRecords.length,
+        },
+        stateSnapshot: {
+          monthKey: targetMonth,
+          records: targetRecords,
+        } satisfies HuskMonthlySnapshotPayload,
+      });
+      return res !== 'error';
+    },
+    [records, selectedMonth]
+  );
+
+  const handleRestoreMonthlySnapshot = async (
+    snap: unknown,
+    rec: { monthKey?: string }
+  ) => {
+    const parsedSnap = snap as Partial<HuskMonthlySnapshotPayload> | null;
+    const restoredRecords = Array.isArray(parsedSnap?.records) ? parsedSnap.records : [];
+    const targetMonth = parsedSnap?.monthKey || rec.monthKey || selectedMonth;
+    if (!targetMonth) return;
+
+    setIsLoading(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      if (records.length > 0) {
+        await saveMonthlySnapshot(
+          'pre_upload_backup',
+          `Trước khi khôi phục tháng ${targetMonth}`,
+          records,
+          selectedMonth
+        );
+      }
+
+      if (restoredRecords.length === 0) {
+        const res = await fetch(
+          `/api/husk/monthly?month=${encodeURIComponent(targetMonth)}&all=true`,
+          { method: 'DELETE' }
+        );
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Không thể khôi phục bản rỗng');
+        }
+      } else {
+        const res = await fetch('/api/husk/monthly', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            monthKey: targetMonth,
+            items: restoredRecords,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Không thể khôi phục dữ liệu vào CSDL');
+        }
+      }
+
+      setSuccessMessage(
+        `✅ Đã khôi phục thành công ${restoredRecords.length} mẻ trấu vào CSDL Tháng ${targetMonth}!`
+      );
+      if (targetMonth !== selectedMonth) {
+        setSelectedMonth(targetMonth);
+      } else {
+        await fetchMonthRecords(targetMonth);
+      }
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // ─── Xóa toàn bộ tháng ────────────────────────────────────────────────────
   const handleClearAllMonth = async () => {
     setIsDeleting('ALL');
     setErrorMessage(null);
     setSuccessMessage(null);
     try {
+      if (records.length > 0) {
+        await saveMonthlySnapshot('pre_upload_backup', `Trước khi xóa sạch Tháng ${selectedMonth}`);
+      }
       const res = await fetch(
         `/api/husk/monthly?month=${encodeURIComponent(selectedMonth)}&all=true`,
         { method: 'DELETE' }
@@ -388,11 +495,30 @@ export default function HuskMonthlyListView({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `DS_XUAT_TRAU_THANG_${selectedMonth.replace('/', '_')}.xlsx`;
+      const downloadFileName = `DS_XUAT_TRAU_THANG_${selectedMonth.replace('/', '_')}.xlsx`;
+      a.download = downloadFileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
+
+      void recordPayrollExportHistory({
+        tabKey: 'husk_monthly',
+        monthKey: selectedMonth,
+        facilityKey: 'NSX_TM',
+        fileName: downloadFileName,
+        summary: {
+          totalBatches: filteredRecords.length,
+          totalTons: summary.totalTons,
+          totalAmount: summary.totalAmount,
+          rowCount: filteredRecords.length,
+        },
+        stateSnapshot: {
+          monthKey: selectedMonth,
+          records,
+        },
+        exportPayload: {},
+      });
     } catch (err: unknown) {
       setErrorMessage(
         'Không thể xuất file Excel: ' + (err instanceof Error ? err.message : String(err))
@@ -428,6 +554,9 @@ export default function HuskMonthlyListView({
     setIsImportingPayroll(true);
     setErrorMessage(null);
     try {
+      if (records.length > 0) {
+        await saveMonthlySnapshot('pre_upload_backup', 'Trước khi tách từ File Tính Lương');
+      }
       const res = await fetch('/api/husk/monthly', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -440,8 +569,11 @@ export default function HuskMonthlyListView({
       const savedMonths: string[] = Array.isArray(data.savedMonths) ? data.savedMonths : [selectedMonth];
       const targetMonth = savedMonths[0] || selectedMonth;
       setImportedPreview(null);
+      const added = typeof data.addedCount === 'number' ? data.addedCount : importedPreview.length;
+      const updated = typeof data.updatedCount === 'number' ? data.updatedCount : 0;
+      const preserved = typeof data.preservedEditedCount === 'number' ? data.preservedEditedCount : 0;
       setSuccessMessage(
-        `✅ Đã tách và lưu thành công ${importedPreview.length} mẻ xuất trấu vào CSDL (Tháng ${savedMonths.join(', ')})!`
+        `✅ Đã trộn an toàn vào CSDL (Tháng ${savedMonths.join(', ')}): +${added} mẻ mới, cập nhật ${updated} mẻ chưa sửa, giữ nguyên ${preserved} mẻ đã chỉnh tay!`
       );
       if (targetMonth !== selectedMonth) {
         setSelectedMonth(targetMonth);
@@ -651,6 +783,15 @@ export default function HuskMonthlyListView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <PayrollSaveStatusBadge
+              status={isLoading ? 'hydrating' : records.length > 0 ? 'saved' : 'idle'}
+              lastSavedAt={null}
+              error={errorMessage}
+              tabKey="husk_monthly"
+              monthKey={selectedMonth}
+              onSaveVersion={(note) => saveMonthlySnapshot('manual_snapshot', note)}
+              onRestoreSnapshot={(snap, rec) => void handleRestoreMonthlySnapshot(snap, rec)}
+            />
             <input
               ref={payrollInputRef}
               type="file"

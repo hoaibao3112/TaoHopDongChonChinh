@@ -19,7 +19,11 @@ const PAYROLL_STATE_ROLES = ['admin', 'payroll', 'dangtai', 'husk'] as const;
 
 function isTabAllowedForRole(role: string, tabKey: string): boolean {
   if (role === 'husk') {
-    return tabKey === 'husk_draft' || tabKey === 'tab_preferences';
+    return (
+      tabKey === 'husk_draft' ||
+      tabKey === 'husk_monthly' ||
+      tabKey === 'tab_preferences'
+    );
   }
   return true;
 }

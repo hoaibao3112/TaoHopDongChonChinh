@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { NSXTMEntry, NSXTMVehicleType } from './nsx-tm-types';
 import { roundRiceTons } from './rounding';
+import { assignSequentialNsxTmSourceKeys } from './stable-keys';
 import {
   detectVehicleType,
   formatToDateStr,
@@ -213,7 +214,7 @@ export function parseLuaTuoiWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
     });
   }
 
-  return entries;
+  return assignSequentialNsxTmSourceKeys(entries);
 }
 
 /**
@@ -292,7 +293,7 @@ export function parseLuaKhoWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
     });
   }
 
-  return entries;
+  return assignSequentialNsxTmSourceKeys(entries);
 }
 
 /**
@@ -418,7 +419,7 @@ export function parseXayNsxLuaKhoWorkbook(wb: XLSX.WorkBook): NSXTMEntry[] {
     });
   }
 
-  return entries;
+  return assignSequentialNsxTmSourceKeys(entries);
 }
 
 interface PendingTuoiTransferRow {
@@ -566,5 +567,5 @@ export function parseLuaTuoiChuyenNsxEntries(
     });
   }
 
-  return entries;
+  return assignSequentialNsxTmSourceKeys(entries);
 }

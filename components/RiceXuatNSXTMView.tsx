@@ -47,9 +47,12 @@ import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
   loadTabPreference,
   recordPayrollExportHistory,
+  recordPayrollSnapshot,
   redownloadExcelPost,
   saveTabPreference,
 } from '@/lib/rice-payroll/client-history';
+import { collectProtectedBatchKeys, mergeDayRowsFromBatches } from '@/lib/rice-payroll/merge-engine';
+import { migrateBatchKeyedMap } from '@/lib/rice-payroll/stable-keys';
 
 function formatVND(val: number | null | undefined): string {
   if (val === null || val === undefined || isNaN(val)) return '0';
@@ -66,6 +69,7 @@ interface NSXTMDayRow {
   tonsKhongTro: number;
   priceKhongTro: number;
   mode?: 'coTro' | 'khongTro' | 'caHai';
+  isManualEdited?: boolean;
 }
 
 const DEFAULT_UNIT_PRICES: NSXTMUnitPrices = {
@@ -106,11 +110,43 @@ export default function RiceXuatNSXTMView() {
 
   // ─── Danh sách ngày lương (Sổ tay Đội Nam) ────────────────────────────────
   const [rows, setRows] = useState<NSXTMDayRow[]>(() => [newDayRow(`01/${getCurrentMonthKey()}`, DEFAULT_UNIT_PRICES)]);
+  const [deletedDates, setDeletedDates] = useState<string[]>([]);
 
   // Overrides riêng cho từng mẻ lúa (key = batch.id)
   const [batchOverrides, setBatchOverrides] = useState<
     Record<string, { isCoTro: boolean; tons?: number }>
   >({});
+
+  const allBatchesRef = useRef<RiceBatch[]>([]);
+  const rowsRef = useRef<NSXTMDayRow[]>(rows);
+  const deletedDatesRef = useRef<string[]>([]);
+  const batchOverridesRef = useRef<Record<string, { isCoTro: boolean; tons?: number }>>({});
+  const unitPricesRef = useRef<NSXTMUnitPrices>(unitPrices);
+  const selectedMonthKeyRef = useRef<string>(selectedMonthKey);
+  const loadedFileNameRef = useRef<string>('');
+  const autoSavePayloadRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    allBatchesRef.current = allBatches;
+  }, [allBatches]);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
+  useEffect(() => {
+    deletedDatesRef.current = deletedDates;
+  }, [deletedDates]);
+  useEffect(() => {
+    batchOverridesRef.current = batchOverrides;
+  }, [batchOverrides]);
+  useEffect(() => {
+    unitPricesRef.current = unitPrices;
+  }, [unitPrices]);
+  useEffect(() => {
+    selectedMonthKeyRef.current = selectedMonthKey;
+  }, [selectedMonthKey]);
+  useEffect(() => {
+    loadedFileNameRef.current = loadedFileName;
+  }, [loadedFileName]);
 
   // Xem chi tiết mẻ của 1 ngày (Modal)
   const [detailRow, setDetailRow] = useState<NSXTMDayRow | null>(null);
@@ -132,8 +168,8 @@ export default function RiceXuatNSXTMView() {
   };
 
   // ─── TỰ ĐỘNG NẠP CÁC NGÀY XUỐNG LÚA TRONG THÁNG TỪ FILE MASTER ───────────
-  const populateMonthDays = useCallback(
-    (monthKey: string, batches: RiceBatch[], curPrices = DEFAULT_UNIT_PRICES) => {
+  const buildDefaultMonthRows = useCallback(
+    (monthKey: string, batches: RiceBatch[], curPrices = DEFAULT_UNIT_PRICES): NSXTMDayRow[] => {
       const tmBatchesInMonth = batches.filter(
         (b) =>
           isNSXTM(b.dryFacility) &&
@@ -156,18 +192,16 @@ export default function RiceXuatNSXTMView() {
       });
 
       if (validDates.length === 0) {
-        setRows([
+        return [
           {
             ...newDayRow(monthKey ? `01/${monthKey}` : '', curPrices),
             priceCoTro: curPrices.priceCoTro,
             priceKhongTro: curPrices.priceKhongTro,
           },
-        ]);
-        setDetailRow(null);
-        return;
+        ];
       }
 
-      const newRows: NSXTMDayRow[] = validDates.map((d) => {
+      return validDates.map((d) => {
         const dayBatches = tmBatchesInMonth.filter(
           (b) => (b.dischargeDate || b.dryDate || b.weighDate) === d
         );
@@ -198,11 +232,16 @@ export default function RiceXuatNSXTMView() {
           priceKhongTro: curPrices.priceKhongTro,
         };
       });
-
-      setRows(newRows);
-      setDetailRow(null);
     },
     []
+  );
+
+  const populateMonthDays = useCallback(
+    (monthKey: string, batches: RiceBatch[], curPrices = DEFAULT_UNIT_PRICES) => {
+      setRows(buildDefaultMonthRows(monthKey, batches, curPrices));
+      setDetailRow(null);
+    },
+    [buildDefaultMonthRows]
   );
 
   const [masterSourceType, setMasterSourceType] = useState<'db' | 'sample'>('sample');
@@ -306,6 +345,7 @@ export default function RiceXuatNSXTMView() {
     nguoiLapBang: string;
     nguoiXacNhan: string;
     tamUng: number;
+    deletedDates?: string[];
   }
 
   const xuatNsxAutoSavePayload = useMemo<XuatNSXTMSavedPayload>(
@@ -316,9 +356,14 @@ export default function RiceXuatNSXTMView() {
       nguoiLapBang,
       nguoiXacNhan,
       tamUng,
+      deletedDates,
     }),
-    [unitPrices, rows, batchOverrides, nguoiLapBang, nguoiXacNhan, tamUng]
+    [unitPrices, rows, batchOverrides, nguoiLapBang, nguoiXacNhan, tamUng, deletedDates]
   );
+
+  useEffect(() => {
+    autoSavePayloadRef.current = xuatNsxAutoSavePayload;
+  }, [xuatNsxAutoSavePayload]);
 
   const readLegacyXuatNSXTM = useCallback((): XuatNSXTMSavedPayload | null => {
     try {
@@ -345,7 +390,8 @@ export default function RiceXuatNSXTMView() {
           ? { ...DEFAULT_UNIT_PRICES, ...saved.unitPrices }
           : DEFAULT_UNIT_PRICES;
         setUnitPrices(prices);
-        setBatchOverrides(saved.batchOverrides || {});
+        setBatchOverrides(migrateBatchKeyedMap(saved.batchOverrides || {}, allBatchesRef.current));
+        setDeletedDates(Array.isArray(saved.deletedDates) ? saved.deletedDates : []);
         if (typeof saved.nguoiLapBang === 'string') setNguoiLapBang(saved.nguoiLapBang);
         if (typeof saved.nguoiXacNhan === 'string') setNguoiXacNhan(saved.nguoiXacNhan);
         if (typeof saved.tamUng === 'number') setTamUng(saved.tamUng);
@@ -357,6 +403,7 @@ export default function RiceXuatNSXTMView() {
         }
       } else {
         setBatchOverrides({});
+        setDeletedDates([]);
         setUnitPrices(DEFAULT_UNIT_PRICES);
         setNguoiLapBang('Võ Hoàng Cẩm Tiên');
         setNguoiXacNhan('Huỳnh Anh Phát Thịnh');
@@ -502,6 +549,7 @@ export default function RiceXuatNSXTMView() {
               tonsCoTro: newCo,
               tonsKhongTro: newKhong,
               mode: currentMode,
+              isManualEdited: true,
             }
             : r
         )
@@ -529,10 +577,10 @@ export default function RiceXuatNSXTMView() {
         if (r.id !== rowId) return r;
         if (mode === 'coTro') {
           const curTons = r.tonsCoTro + r.tonsKhongTro || totalTons;
-          return { ...r, mode: 'coTro', tonsCoTro: curTons, tonsKhongTro: 0 };
+          return { ...r, mode: 'coTro', tonsCoTro: curTons, tonsKhongTro: 0, isManualEdited: true };
         } else if (mode === 'khongTro') {
           const curTons = r.tonsCoTro + r.tonsKhongTro || totalTons;
-          return { ...r, mode: 'khongTro', tonsCoTro: 0, tonsKhongTro: curTons };
+          return { ...r, mode: 'khongTro', tonsCoTro: 0, tonsKhongTro: curTons, isManualEdited: true };
         } else {
           // 'caHai': nếu cả 2 đang = 0 thì lấy theo phân loại thực tế
           let co = r.tonsCoTro;
@@ -548,7 +596,7 @@ export default function RiceXuatNSXTMView() {
               khong = Math.max(0, totalTons - co);
             }
           }
-          return { ...r, mode: 'caHai', tonsCoTro: co, tonsKhongTro: khong };
+          return { ...r, mode: 'caHai', tonsCoTro: co, tonsKhongTro: khong, isManualEdited: true };
         }
       })
     );
@@ -556,7 +604,10 @@ export default function RiceXuatNSXTMView() {
 
   // Thêm một dòng ngày mới
   const handleAddRow = () => {
-    setRows((prev) => [...prev, newDayRow(`01/${selectedMonthKey}`, unitPrices)]);
+    setRows((prev) => [
+      ...prev,
+      { ...newDayRow(`01/${selectedMonthKey}`, unitPrices), isManualEdited: true },
+    ]);
   };
 
   // Xóa một dòng ngày
@@ -564,6 +615,10 @@ export default function RiceXuatNSXTMView() {
     if (rows.length <= 1) {
       alert('Phải giữ lại ít nhất 1 dòng ngày');
       return;
+    }
+    const target = rows.find((r) => r.id === rowId);
+    if (target?.date) {
+      setDeletedDates((prev) => (prev.includes(target.date) ? prev : [...prev, target.date]));
     }
     setRows((prev) => prev.filter((r) => r.id !== rowId));
   };
@@ -593,6 +648,13 @@ export default function RiceXuatNSXTMView() {
 
   // Tự động gán toàn bộ mẻ theo giống lúa (Japonica có trở, Nếp/Lúa khác không trở)
   const handleAutoClassifyByRiceType = () => {
+    if (
+      !window.confirm(
+        'Tự động phân loại lại toàn bộ mẻ tháng này theo giống lúa và cập nhật lại bảng ngày?'
+      )
+    ) {
+      return;
+    }
     const next: Record<string, { isCoTro: boolean; tons?: number }> = {};
     monthBatches.forEach((b) => {
       next[b.id] = {
@@ -893,7 +955,7 @@ export default function RiceXuatNSXTMView() {
     }
   };
 
-  // ─── 10. TẢI FILE EXCEL MỚI LÊN ──────────────────────────────────────────
+  // ─── 10. TẢI FILE EXCEL MỚI LÊN (TRỘN AN TOÀN, KHÔNG MẤT DỮ LIỆU ĐÃ SỬA) ──
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -901,8 +963,32 @@ export default function RiceXuatNSXTMView() {
     setIsLoadingFile(true);
     setFileError('');
 
+    const curMonth = selectedMonthKeyRef.current;
+    if (curMonth && rowsRef.current.length > 0) {
+      await recordPayrollSnapshot({
+        tabKey: 'xuat_nsx_tm',
+        monthKey: curMonth,
+        facilityKey: 'NSX_TM',
+        sourceFileName: loadedFileNameRef.current,
+        entryType: 'pre_upload_backup',
+        summary: {
+          totalBatches: monthBatches.length,
+          totalTons: summary.totalTons,
+          totalAmount: summary.tongCong,
+          rowCount: rowsRef.current.length,
+        },
+        stateSnapshot: autoSavePayloadRef.current,
+      });
+    }
+
     const formData = new FormData();
     formData.append('file', file);
+    const protectedKeys = Array.from(
+      collectProtectedBatchKeys(allBatchesRef.current, batchOverridesRef.current)
+    );
+    if (protectedKeys.length > 0) {
+      formData.append('protectedKeys', JSON.stringify(protectedKeys));
+    }
 
     try {
       const res = await fetch('/api/rice-payroll/parse', {
@@ -919,6 +1005,7 @@ export default function RiceXuatNSXTMView() {
       setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
       setLoadedFileName(data.fileName || file.name);
       setAllBatches(loadedBatches);
+      setBatchOverrides((prev) => migrateBatchKeyedMap(prev, loadedBatches));
 
       const tmMonths = getSortedMonthKeysFromDates(
         loadedBatches
@@ -926,10 +1013,32 @@ export default function RiceXuatNSXTMView() {
           .map((b) => b.dischargeDate || b.dryDate || b.weighDate)
       );
 
-      const nextMonth = tmMonths[0] || '10/2026';
-      setSelectedMonthKey(nextMonth);
-      populateMonthDays(nextMonth, loadedBatches, unitPrices);
-      showToast(`Tải file ${file.name} thành công! Có ${loadedBatches.length} mẻ.`);
+      const targetMonth = curMonth || tmMonths[0] || '10/2026';
+      if (!curMonth && targetMonth !== selectedMonthKeyRef.current) {
+        setSelectedMonthKey(targetMonth);
+      } else {
+        const hasMonthDataInExcel = loadedBatches.some(
+          (b) =>
+            isNSXTM(b.dryFacility) &&
+            getMonthKeyFromDate(b.dischargeDate || b.dryDate || b.weighDate) === targetMonth
+        );
+        const defaultRows = buildDefaultMonthRows(targetMonth, loadedBatches, unitPricesRef.current);
+        const merged = mergeDayRowsFromBatches({
+          prevRows: rowsRef.current,
+          defaultRows,
+          hasMonthDataInExcel,
+          deletedDates: deletedDatesRef.current,
+          defaultPriceCoTro: unitPricesRef.current.priceCoTro,
+          defaultPriceKhongTro: unitPricesRef.current.priceKhongTro,
+        });
+        rowsRef.current = merged.rows;
+        setRows(merged.rows);
+        showToast(
+          hasMonthDataInExcel
+            ? `Đã trộn file ${file.name}: +${merged.addedCount} ngày mới, cập nhật ${merged.updatedCount} ngày, giữ nguyên ${merged.preservedEditedCount} ngày đã chỉnh!`
+            : `Đã nạp ${file.name} (giữ nguyên tháng ${targetMonth} đã lưu và lưu bản dự phòng).`
+        );
+      }
     } catch (err: unknown) {
       console.error(err);
       setFileError((err as Error).message || 'Lỗi đọc file Excel');
@@ -982,6 +1091,25 @@ export default function RiceXuatNSXTMView() {
               sourceType={masterSourceType}
               sourceFileName={loadedFileName}
               onResetToSampleMaster={handleResetToSampleMaster}
+              onSaveVersion={async (note) => {
+                await flushNow();
+                const res = await recordPayrollSnapshot({
+                  tabKey: 'xuat_nsx_tm',
+                  monthKey: selectedMonthKey,
+                  facilityKey: 'NSX_TM',
+                  sourceFileName: loadedFileName,
+                  entryType: 'manual_snapshot',
+                  note,
+                  summary: {
+                    totalBatches: fullMonthEntries.length,
+                    totalTons: summary.totalTons,
+                    totalAmount: summary.tongCong,
+                    rowCount: rows.length,
+                  },
+                  stateSnapshot: xuatNsxAutoSavePayload,
+                });
+                return res !== 'error';
+              }}
               onRestoreSnapshot={(snap, rec) => {
                 if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
                 handleHydrateXuatNSXTM((snap as XuatNSXTMSavedPayload) || null);

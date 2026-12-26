@@ -12,9 +12,12 @@ import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
   loadTabPreference,
   recordPayrollExportHistory,
+  recordPayrollSnapshot,
   redownloadExcelPost,
   saveTabPreference,
 } from '@/lib/rice-payroll/client-history';
+import { collectProtectedBatchKeys, mergeDayRowsFromBatches } from '@/lib/rice-payroll/merge-engine';
+import { migrateBatchKeyedMap } from '@/lib/rice-payroll/stable-keys';
 import {
   compareMonthKeysDesc,
   fromHtmlMonthValue,
@@ -51,6 +54,7 @@ interface DayRow {
   result: DailyReconciliationResult | null;
   errorMsg: string;
   mode?: 'coTro' | 'khongTro' | 'caHai';
+  isManualEdited?: boolean;
 }
 
 function newRow(date = ''): DayRow {
@@ -129,6 +133,8 @@ export default function RicePayrollView() {
   const [allBatches, setAllBatches] = useState<RiceBatch[]>([]);
   const [allDates, setAllDates] = useState<string[]>([]);
   const [fileError, setFileError] = useState('');
+  const [mergeFeedback, setMergeFeedback] = useState<string | null>(null);
+  const [deletedDates, setDeletedDates] = useState<string[]>([]);
   const [showFileUploader, setShowFileUploader] = useState(false);
 
   // ── Chọn Tháng / Năm tính lương ──
@@ -175,8 +181,8 @@ export default function RicePayrollView() {
       : 'ĐỘI CHÚ 6 THANH - XUẤT CS1';
 
   // ─── TỰ ĐỘNG NẠP CÁC NGÀY XUẤT LÚA THỰC TẾ TRONG THÁNG TỪ FILE MASTER ──────────
-  const populateMonthDays = useCallback(
-    (monthKey: string, batches: RiceBatch[], targetFacility = selectedFacilityKey) => {
+  const buildDefaultMonthRows = useCallback(
+    (monthKey: string, batches: RiceBatch[], targetFacility = selectedFacilityKey): DayRow[] => {
       const isOct2026 = monthKey === '10/2026';
       const validDates = Array.from(
         new Set(
@@ -195,19 +201,16 @@ export default function RicePayrollView() {
       });
 
       if (validDates.length === 0) {
-        setRows([
+        return [
           {
             ...newRow(monthKey ? `01/${monthKey}` : ''),
             priceCoTro: masterPriceCoTro,
             priceKhongTro: masterPriceKhongTro,
           },
-        ]);
-        setDetailRow(null);
-        setSavedLogs([]);
-        return;
+        ];
       }
 
-      const newRows: DayRow[] = validDates.map((d) => {
+      return validDates.map((d) => {
         const dayBatches = batches.filter(
           (b) => isFacilityMatch(b.dryFacility, targetFacility) && b.dischargeDate === d
         );
@@ -244,12 +247,72 @@ export default function RicePayrollView() {
           priceKhongTro: masterPriceKhongTro,
         };
       });
+    },
+    [selectedFacilityKey, masterPriceCoTro, masterPriceKhongTro]
+  );
 
-      setRows(newRows);
+  const populateMonthDays = useCallback(
+    (monthKey: string, batches: RiceBatch[], targetFacility = selectedFacilityKey) => {
+      setRows(buildDefaultMonthRows(monthKey, batches, targetFacility));
       setDetailRow(null);
       setSavedLogs([]);
     },
-    [selectedFacilityKey, masterPriceCoTro, masterPriceKhongTro]
+    [buildDefaultMonthRows, selectedFacilityKey]
+  );
+
+  const allBatchesRef = useRef<RiceBatch[]>([]);
+  const rowsRef = useRef<DayRow[]>(rows);
+  const batchOverridesRef = useRef<Record<string, { isCoTro: boolean; tons?: number }>>({});
+  const deletedDatesRef = useRef<string[]>([]);
+  const selectedMonthKeyRef = useRef<string>(selectedMonthKey);
+  const loadedFileNameRef = useRef<string>(loadedFileName);
+  const autoSavePayloadRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    allBatchesRef.current = allBatches;
+  }, [allBatches]);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
+  useEffect(() => {
+    batchOverridesRef.current = batchOverrides;
+  }, [batchOverrides]);
+  useEffect(() => {
+    deletedDatesRef.current = deletedDates;
+  }, [deletedDates]);
+  useEffect(() => {
+    selectedMonthKeyRef.current = selectedMonthKey;
+  }, [selectedMonthKey]);
+  useEffect(() => {
+    loadedFileNameRef.current = loadedFileName;
+  }, [loadedFileName]);
+
+  const mergeMonthDaysFromFile = useCallback(
+    (monthKey: string, batches: RiceBatch[], targetFacility = selectedFacilityKey) => {
+      const hasMonthDataInExcel = batches.some(
+        (b) =>
+          isFacilityMatch(b.dryFacility, targetFacility) &&
+          getMonthKeyFromDate(b.dischargeDate) === monthKey
+      );
+      const defaultRows = buildDefaultMonthRows(monthKey, batches, targetFacility);
+      const merged = mergeDayRowsFromBatches({
+        prevRows: rowsRef.current,
+        defaultRows,
+        hasMonthDataInExcel,
+        deletedDates: deletedDatesRef.current,
+        defaultPriceCoTro: masterPriceCoTro,
+        defaultPriceKhongTro: masterPriceKhongTro,
+      });
+      rowsRef.current = merged.rows;
+      setRows(merged.rows);
+      setMergeFeedback(
+        hasMonthDataInExcel
+          ? `Đã trộn tháng ${monthKey}: +${merged.addedCount} ngày mới, cập nhật ${merged.updatedCount} ngày, giữ nguyên ${merged.preservedEditedCount} ngày đã chỉnh`
+          : `Tháng ${monthKey} không có trong file mới — đã giữ nguyên toàn bộ dữ liệu cũ`
+      );
+      setTimeout(() => setMergeFeedback(null), 6000);
+    },
+    [buildDefaultMonthRows, selectedFacilityKey, masterPriceCoTro, masterPriceKhongTro]
   );
 
   // ─── TỰ ĐỘNG NẠP DỮ LIỆU NỀN KHI MỞ TRANG HOẶC KHI UPLOAD FILE MỚI ───────────
@@ -260,8 +323,41 @@ export default function RicePayrollView() {
       try {
         let res: Response;
         if (file) {
+          const curMonth = selectedMonthKeyRef.current;
+          const curFacility = selectedFacilityRef.current;
+          if (curMonth && rowsRef.current.length > 0) {
+            await recordPayrollSnapshot({
+              tabKey: 'xuat_cs1',
+              monthKey: curMonth,
+              facilityKey: curFacility,
+              sourceFileName: loadedFileNameRef.current,
+              entryType: 'pre_upload_backup',
+              summary: {
+                rowCount: rowsRef.current.length,
+                totalTons: rowsRef.current.reduce(
+                  (s, r) => s + (r.tonsCoTro || 0) + (r.tonsKhongTro || 0),
+                  0
+                ),
+                totalAmount: rowsRef.current.reduce(
+                  (s, r) =>
+                    s +
+                    (r.tonsCoTro || 0) * (r.priceCoTro || 0) +
+                    (r.tonsKhongTro || 0) * (r.priceKhongTro || 0),
+                  0
+                ),
+              },
+              stateSnapshot: autoSavePayloadRef.current,
+            });
+          }
+
+          const protectedKeys = Array.from(
+            collectProtectedBatchKeys(allBatchesRef.current, batchOverridesRef.current)
+          );
           const formData = new FormData();
           formData.append('file', file);
+          if (protectedKeys.length > 0) {
+            formData.append('protectedKeys', JSON.stringify(protectedKeys));
+          }
           res = await fetch('/api/rice-payroll/parse', { method: 'POST', body: formData });
         } else {
           res = await fetch('/api/rice-payroll/parse', {
@@ -277,45 +373,48 @@ export default function RicePayrollView() {
         const loadedBatches: RiceBatch[] = data.batches || [];
         let currentFacility = selectedFacilityRef.current;
 
-        // Khôi phục lựa chọn Cơ sở / Tháng gần nhất từ DB (fallback localStorage)
+        // Khôi phục lựa chọn Cơ sở / Tháng gần nhất từ DB (fallback localStorage) chỉ khi nạp lần đầu
         let savedLastMonth = '';
-        const dbPref = await loadTabPreference<{
-          facility?: 'CS1' | 'CS2';
-          monthKey?: string;
-        }>('xuat_cs1');
-        if (dbPref) {
-          if (dbPref.facility === 'CS1' || dbPref.facility === 'CS2') {
-            currentFacility = dbPref.facility;
-            selectedFacilityRef.current = currentFacility;
-            setSelectedFacilityKey(currentFacility);
-          }
-          if (dbPref.monthKey) {
-            savedLastMonth = dbPref.monthKey;
-          }
-        } else {
-          try {
-            const lastSelRaw = localStorage.getItem('xuat_cs1_last_selection');
-            if (lastSelRaw) {
-              const lastSel = JSON.parse(lastSelRaw) as {
-                facility?: 'CS1' | 'CS2';
-                monthKey?: string;
-              };
-              if (lastSel.facility === 'CS1' || lastSel.facility === 'CS2') {
-                currentFacility = lastSel.facility;
-                selectedFacilityRef.current = currentFacility;
-                setSelectedFacilityKey(currentFacility);
-              }
-              if (lastSel.monthKey) {
-                savedLastMonth = lastSel.monthKey;
-              }
+        if (!file) {
+          const dbPref = await loadTabPreference<{
+            facility?: 'CS1' | 'CS2';
+            monthKey?: string;
+          }>('xuat_cs1');
+          if (dbPref) {
+            if (dbPref.facility === 'CS1' || dbPref.facility === 'CS2') {
+              currentFacility = dbPref.facility;
+              selectedFacilityRef.current = currentFacility;
+              setSelectedFacilityKey(currentFacility);
             }
-          } catch {}
+            if (dbPref.monthKey) {
+              savedLastMonth = dbPref.monthKey;
+            }
+          } else {
+            try {
+              const lastSelRaw = localStorage.getItem('xuat_cs1_last_selection');
+              if (lastSelRaw) {
+                const lastSel = JSON.parse(lastSelRaw) as {
+                  facility?: 'CS1' | 'CS2';
+                  monthKey?: string;
+                };
+                if (lastSel.facility === 'CS1' || lastSel.facility === 'CS2') {
+                  currentFacility = lastSel.facility;
+                  selectedFacilityRef.current = currentFacility;
+                  setSelectedFacilityKey(currentFacility);
+                }
+                if (lastSel.monthKey) {
+                  savedLastMonth = lastSel.monthKey;
+                }
+              }
+            } catch {}
+          }
         }
 
         setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
         setLoadedFileName(data.fileName);
         setAllBatches(loadedBatches);
         setAllDates(data.dates || []);
+        setBatchOverrides((prev) => migrateBatchKeyedMap(prev, loadedBatches));
 
         // Chọn tháng đã lưu gần nhất hoặc tháng mới nhất theo thời gian có dữ liệu xuất của cơ sở hiện tại
         const facilityMonths = getSortedMonthKeysFromDates(
@@ -333,9 +432,13 @@ export default function RicePayrollView() {
             ? fallbackMonths
             : getSortedMonthKeysFromDates(data.dates || []);
 
-        const targetMonth = savedLastMonth || candidateMonths[0] || selectedMonthKey;
-        if (targetMonth) {
+        const targetMonth = file
+          ? selectedMonthKeyRef.current || candidateMonths[0]
+          : savedLastMonth || candidateMonths[0] || selectedMonthKey;
+        if (targetMonth && targetMonth !== selectedMonthKeyRef.current) {
           setSelectedMonthKey(targetMonth);
+        } else if (file && targetMonth) {
+          mergeMonthDaysFromFile(targetMonth, loadedBatches, currentFacility);
         }
       } catch (err) {
         setFileError(err instanceof Error ? err.message : 'Không thể nạp dữ liệu');
@@ -344,7 +447,7 @@ export default function RicePayrollView() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [mergeMonthDaysFromFile]
   );
 
   useEffect(() => {
@@ -496,6 +599,7 @@ export default function RicePayrollView() {
     batchOverrides: Record<string, { isCoTro: boolean; tons?: number }>;
     savedLogs: DailyReconciliationResult[];
     autoBalance: boolean;
+    deletedDates?: string[];
   }
 
   const autoSavePayload = useMemo<XuatCS1SavedPayload>(
@@ -506,9 +610,14 @@ export default function RicePayrollView() {
       batchOverrides,
       savedLogs,
       autoBalance,
+      deletedDates,
     }),
-    [rows, masterPriceCoTro, masterPriceKhongTro, batchOverrides, savedLogs, autoBalance]
+    [rows, masterPriceCoTro, masterPriceKhongTro, batchOverrides, savedLogs, autoBalance, deletedDates]
   );
+
+  useEffect(() => {
+    autoSavePayloadRef.current = autoSavePayload;
+  }, [autoSavePayload]);
 
   const handleHydrateXuatCS1 = useCallback(
     (saved: XuatCS1SavedPayload | null) => {
@@ -518,12 +627,14 @@ export default function RicePayrollView() {
         if (typeof saved.masterPriceKhongTro === 'number') {
           setMasterPriceKhongTro(saved.masterPriceKhongTro);
         }
-        setBatchOverrides(saved.batchOverrides || {});
+        setBatchOverrides(migrateBatchKeyedMap(saved.batchOverrides || {}, allBatchesRef.current));
         setSavedLogs(Array.isArray(saved.savedLogs) ? saved.savedLogs : []);
         if (typeof saved.autoBalance === 'boolean') setAutoBalance(saved.autoBalance);
+        setDeletedDates(Array.isArray(saved.deletedDates) ? saved.deletedDates : []);
         setDetailRow(null);
       } else {
         setBatchOverrides({});
+        setDeletedDates([]);
         populateMonthDays(selectedMonthKey, allBatches, selectedFacilityKey);
       }
     },
@@ -577,13 +688,31 @@ export default function RicePayrollView() {
   const handleResetMonthToDefault = async () => {
     await resetSavedState();
     setBatchOverrides({});
+    setDeletedDates([]);
     populateMonthDays(selectedMonthKey, allBatches, selectedFacilityKey);
   };
 
   // ─── Thao tác bảng ngày & Cập nhật đơn giá toàn bộ ─────────────────────────
 
   const updateRow = useCallback((id: string, patch: Partial<DayRow>) => {
-    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    const marksManual =
+      patch.tonsCoTro !== undefined ||
+      patch.tonsKhongTro !== undefined ||
+      patch.priceCoTro !== undefined ||
+      patch.priceKhongTro !== undefined ||
+      patch.date !== undefined ||
+      patch.mode !== undefined;
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              ...patch,
+              isManualEdited: patch.isManualEdited ?? (marksManual ? true : r.isManualEdited),
+            }
+          : r
+      )
+    );
   }, []);
 
   // Cập nhật số tấn Có trở / Không trở với tính năng tự động phân bổ làm tròn thông minh
@@ -661,6 +790,7 @@ export default function RicePayrollView() {
                 mode: currentMode,
                 status: 'idle',
                 errorMsg: '',
+                isManualEdited: true,
               }
             : r
         )
@@ -711,6 +841,7 @@ export default function RicePayrollView() {
             mode: sumCo > 0 && sumKhong > 0 ? 'caHai' : sumKhong > 0 ? 'khongTro' : 'coTro',
             status: 'idle',
             errorMsg: '',
+            isManualEdited: false,
           };
         })
       );
@@ -760,6 +891,7 @@ export default function RicePayrollView() {
               mode: sumCo > 0 && sumKhong > 0 ? 'caHai' : sumKhong > 0 ? 'khongTro' : 'coTro',
               status: 'idle',
               errorMsg: '',
+              isManualEdited: true,
             };
           })
         );
@@ -806,6 +938,7 @@ export default function RicePayrollView() {
                 mode: newMode,
                 status: 'idle',
                 errorMsg: '',
+                isManualEdited: true,
               }
             : r
         )
@@ -869,6 +1002,7 @@ export default function RicePayrollView() {
               mode: sumCo > 0 && sumKhong > 0 ? 'caHai' : sumKhong > 0 ? 'khongTro' : 'coTro',
               status: 'idle',
               errorMsg: '',
+              isManualEdited: true,
             };
           });
         });
@@ -945,11 +1079,16 @@ export default function RicePayrollView() {
         ...newRow(nextDate),
         priceCoTro: masterPriceCoTro,
         priceKhongTro: masterPriceKhongTro,
+        isManualEdited: true,
       },
     ]);
   };
 
   const removeRow = (id: string) => {
+    const removed = rows.find((r) => r.id === id);
+    if (removed?.date) {
+      setDeletedDates((prev) => (prev.includes(removed.date) ? prev : [...prev, removed.date]));
+    }
     setRows((prev) => prev.filter((r) => r.id !== id));
     if (detailRow?.id === id) setDetailRow(null);
   };
@@ -1334,6 +1473,28 @@ export default function RicePayrollView() {
               sourceType={masterSourceType}
               sourceFileName={loadedFileName}
               onResetToSampleMaster={handleResetToSampleMaster}
+              onSaveVersion={async (note) => {
+                await flushNow();
+                const res = await recordPayrollSnapshot({
+                  tabKey: 'xuat_cs1',
+                  monthKey: selectedMonthKey,
+                  facilityKey: selectedFacilityKey,
+                  sourceFileName: loadedFileName,
+                  entryType: 'manual_snapshot',
+                  note,
+                  summary: {
+                    totalBatches: monthBatches.length,
+                    totalTons: rows.reduce(
+                      (s, r) => s + (r.tonsCoTro || 0) + (r.tonsKhongTro || 0),
+                      0
+                    ),
+                    totalAmount: displayTotalAmount,
+                    rowCount: rows.length,
+                  },
+                  stateSnapshot: autoSavePayload,
+                });
+                return res !== 'error';
+              }}
               onRestoreSnapshot={(snap, rec) => {
                 if (rec.facilityKey === 'CS1' || rec.facilityKey === 'CS2') {
                   selectedFacilityRef.current = rec.facilityKey;
@@ -1391,6 +1552,11 @@ export default function RicePayrollView() {
             ⚠️ {fileError}
           </div>
         )}
+        {mergeFeedback && (
+          <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-semibold text-emerald-800">
+            ✅ {mergeFeedback}
+          </div>
+        )}
       </div>
 
       {/* ══════════════════════════════════════════════════════════════════════
@@ -1411,11 +1577,11 @@ export default function RicePayrollView() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => populateMonthDays(selectedMonthKey, allBatches)}
+              onClick={() => mergeMonthDaysFromFile(selectedMonthKey, allBatches, selectedFacilityKey)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer transition-all shadow-2xs"
-              title="Tự động nạp đủ tất cả các ngày có xuất lúa trong tháng từ file lúa"
+              title="Trộn thêm các ngày mới từ file lúa vào bảng mà vẫn giữ nguyên các ngày đã chỉnh tay"
             >
-              ⚡ Nạp {datesInSelectedMonth.length} ngày từ File Lúa
+              ⚡ Cập nhật ngày mới từ File Lúa ({datesInSelectedMonth.length} ngày)
             </button>
             {activeTab === 'notebook' && (
               <>

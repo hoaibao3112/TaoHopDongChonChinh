@@ -79,6 +79,9 @@ export async function POST(req: NextRequest) {
       message: `Đã lưu thành công ${result.count} mẻ trấu vào CSDL (các tháng: ${result.savedMonths.join(', ')})!`,
       savedMonths: result.savedMonths,
       count: result.count,
+      addedCount: result.addedCount,
+      updatedCount: result.updatedCount,
+      preservedEditedCount: result.preservedEditedCount,
     });
   } catch (err: unknown) {
     console.error('[API Husk Monthly POST Error]:', err);

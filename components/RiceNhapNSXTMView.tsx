@@ -23,10 +23,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import {
   NSXTMEntry,
+  NSXTMEntryOrigin,
   NSXTMTeamKey,
   NSXTMVehicleType,
   NSXTMViewMode,
 } from '@/lib/rice-payroll/nsx-tm-types';
+import { mergeNSXTMEntries } from '@/lib/rice-payroll/merge-engine';
+import { buildNsxTmSourceKey } from '@/lib/rice-payroll/stable-keys';
 import {
   autoAssignAlternating2Days,
   autoAssignAlternating1Day,
@@ -48,6 +51,7 @@ import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
   recordPayrollExportHistory,
+  recordPayrollSnapshot,
   redownloadExcelPost,
 } from '@/lib/rice-payroll/client-history';
 
@@ -95,6 +99,8 @@ export default function RiceNhapNSXTMView() {
   const [isParsing, setIsParsing] = useState(false);
   const [parsingType, setParsingType] = useState<'TUOI' | 'KHO' | 'XAY_NSX' | 'SAMPLE' | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [mergeFeedback, setMergeFeedback] = useState<string | null>(null);
+  const [deletedSourceKeys, setDeletedSourceKeys] = useState<string[]>([]);
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatusText, setExportStatusText] = useState<string>('');
   const [exportError, setExportError] = useState<string | null>(null);
@@ -485,6 +491,7 @@ export default function RiceNhapNSXTMView() {
     trauGheUnitPrice: number;
     sayXeUnitPrice?: number;
     sayGheUnitPrice?: number;
+    deletedSourceKeys?: string[];
   }
 
   const nsxAutoSavePayload = useMemo<NhapNSXTMSavedPayload>(
@@ -498,6 +505,7 @@ export default function RiceNhapNSXTMView() {
       trauGheUnitPrice,
       sayXeUnitPrice,
       sayGheUnitPrice,
+      deletedSourceKeys,
     }),
     [
       allEntries,
@@ -509,8 +517,22 @@ export default function RiceNhapNSXTMView() {
       trauGheUnitPrice,
       sayXeUnitPrice,
       sayGheUnitPrice,
+      deletedSourceKeys,
     ]
   );
+
+  const allEntriesRef = useRef<NSXTMEntry[]>(allEntries);
+  const deletedSourceKeysRef = useRef<string[]>(deletedSourceKeys);
+  const nsxAutoSavePayloadRef = useRef<NhapNSXTMSavedPayload>(nsxAutoSavePayload);
+  useEffect(() => {
+    allEntriesRef.current = allEntries;
+  }, [allEntries]);
+  useEffect(() => {
+    deletedSourceKeysRef.current = deletedSourceKeys;
+  }, [deletedSourceKeys]);
+  useEffect(() => {
+    nsxAutoSavePayloadRef.current = nsxAutoSavePayload;
+  }, [nsxAutoSavePayload]);
 
   const readLegacyNhapNSXTM = useCallback((): NhapNSXTMSavedPayload | null => {
     try {
@@ -579,6 +601,7 @@ export default function RiceNhapNSXTMView() {
       if (typeof saved.fileTuoiName === 'string') setFileTuoiName(saved.fileTuoiName);
       if (typeof saved.fileKhoName === 'string') setFileKhoName(saved.fileKhoName);
       if (typeof saved.fileXayNsxName === 'string') setFileXayNsxName(saved.fileXayNsxName);
+      if (Array.isArray(saved.deletedSourceKeys)) setDeletedSourceKeys(saved.deletedSourceKeys);
       if (
         typeof saved.trauGheUnitPrice === 'number' &&
         Number.isFinite(saved.trauGheUnitPrice) &&
@@ -664,6 +687,7 @@ export default function RiceNhapNSXTMView() {
   const handleClearAllEntries = async () => {
     if (window.confirm('Bạn có chắc muốn xóa sạch toàn bộ bảng kê hiện tại để bắt đầu nạp lại file mới không?')) {
       setAllEntries([]);
+      setDeletedSourceKeys([]);
       setFileTuoiName('');
       setFileKhoName('');
       setFileXayNsxName('');
@@ -811,7 +835,7 @@ export default function RiceNhapNSXTMView() {
       prev.map((e) => {
         if (e.id !== id) return e;
         const nextTeam: NSXTMTeamKey = e.team === 'ĐỨC' ? 'QUÝ' : 'ĐỨC';
-        return { ...e, team: nextTeam };
+        return { ...e, team: nextTeam, userEdited: true };
       })
     );
   };
@@ -821,7 +845,7 @@ export default function RiceNhapNSXTMView() {
     setAllEntries((prev) =>
       prev.map((e) => {
         if (e.date !== dateStr) return e;
-        return { ...e, team };
+        return { ...e, team, userEdited: true };
       })
     );
   };
@@ -847,8 +871,8 @@ export default function RiceNhapNSXTMView() {
         if (e.id !== id) return e;
         const updated: NSXTMEntry =
           field === 'weightKg' || field === 'roundedTons'
-            ? { ...e }
-            : ({ ...e, [field]: val } as NSXTMEntry);
+            ? { ...e, userEdited: true }
+            : ({ ...e, [field]: val, userEdited: true } as NSXTMEntry);
 
         // Nếu sửa số kg hoặc tấn -> tính lại thành tiền cho mọi loại nguồn (Tươi, Khô, Trấu, Vô bồn, Gạo, Thủ công)
         if (field === 'weightKg' || field === 'roundedTons') {
@@ -912,8 +936,13 @@ export default function RiceNhapNSXTMView() {
     );
   };
 
-  // 6. Xóa 1 dòng
+  // 6. Xóa 1 dòng (đánh dấu sourceKey đã xóa để không bị nạp lại khi upload Excel mới)
   const handleRemoveEntry = (id: string) => {
+    const removed = allEntries.find((e) => e.id === id);
+    if (removed && !removed.isManual && !removed.splitFromId) {
+      const removedKey = removed.sourceKey || buildNsxTmSourceKey(removed, 1);
+      setDeletedSourceKeys((prev) => (prev.includes(removedKey) ? prev : [...prev, removedKey]));
+    }
     setAllEntries((prev) => prev.filter((e) => e.id !== id));
   };
 
@@ -1210,7 +1239,7 @@ export default function RiceNhapNSXTMView() {
         setAllEntries((prev) =>
           prev.map((item) => {
             if (item.id !== src.id) return item;
-            const updated = { ...item };
+            const updated: NSXTMEntry = { ...item, userEdited: true };
             updated.roundedTons = remainingTons;
             updated.weightKg = Math.max(0, updated.weightKg - kgNum);
             if (updated.source === 'LUA_TUOI') {
@@ -1259,6 +1288,7 @@ export default function RiceNhapNSXTMView() {
         tongThanhTien: money,
         note: splitModal.note.trim() || 'Tách mẻ làm tiếp',
         isManual: true,
+        userEdited: true,
         splitFromId: src.id,
         originalTonsBeforeSplit: originTons,
         facility: facilityTag,
@@ -1398,6 +1428,23 @@ export default function RiceNhapNSXTMView() {
     setIsParsing(true);
     setParsingType(fileXayNsx ? 'XAY_NSX' : fileTuoi ? 'TUOI' : 'KHO');
     setParseError(null);
+    setMergeFeedback(null);
+
+    if (allEntries.length > 0) {
+      await recordPayrollSnapshot({
+        tabKey: 'nhap_nsx_tm',
+        monthKey: selectedMonthKey || getCurrentMonthKey(),
+        facilityKey: viewMode === 'ALL' ? 'NSX_TM' : viewMode,
+        sourceFileName: [fileTuoiName, fileKhoName, fileXayNsxName].filter(Boolean).join(' + '),
+        entryType: 'pre_upload_backup',
+        summary: {
+          totalBatches: monthEntries.length,
+          totalTons: monthEntries.reduce((s, e) => s + (e.roundedTons || 0), 0),
+          totalAmount: monthEntries.reduce((s, e) => s + (e.tongThanhTien || 0), 0),
+        },
+        stateSnapshot: nsxAutoSavePayloadRef.current,
+      });
+    }
 
     const formData = new FormData();
     if (fileTuoi) {
@@ -1439,39 +1486,32 @@ export default function RiceNhapNSXTMView() {
         throw new Error(errMsg);
       }
       const data = await res.json();
-      const newItems: NSXTMEntry[] = applySayUnitPricesToEntries(
-        data.entries || [],
-        sayXeUnitPriceRef.current,
-        sayGheUnitPriceRef.current
+      const newItems: NSXTMEntry[] = data.entries || [];
+      const uploadedOrigins: NSXTMEntryOrigin[] = [];
+      if (fileTuoi) uploadedOrigins.push('FILE_TUOI', 'TUOI_CHUYEN_NSX');
+      if (fileKho) uploadedOrigins.push('FILE_KHO');
+      if (fileXayNsx) uploadedOrigins.push('FILE_XAY_NSX');
+
+      const apiXayLots = new Set<string>(
+        Array.isArray(data.xayLotCodes) ? data.xayLotCodes : []
       );
 
-      setAllEntries((prev) => {
-        // Chỉ thay thế đúng nguồn của file được tải lên để không ghi đè dữ liệu khác nguồn hoặc nhập tay
-        let remaining = prev;
-        if (fileTuoi) {
-          remaining = remaining.filter(
-            (e) =>
-              e.entryOrigin !== 'FILE_TUOI' &&
-              e.entryOrigin !== 'TUOI_CHUYEN_NSX' &&
-              !(e.source === 'LUA_TUOI' && !e.entryOrigin && !e.isManual)
-          );
-        }
-        if (fileKho) {
-          remaining = remaining.filter(
-            (e) =>
-              e.entryOrigin !== 'FILE_KHO' &&
-              !(e.source === 'LUA_KHO' && !e.entryOrigin && !e.isManual)
-          );
-        }
-        if (fileXayNsx) {
-          remaining = remaining.filter((e) => e.entryOrigin !== 'FILE_XAY_NSX');
-        }
-        const apiXayLots = new Set<string>(
-          Array.isArray(data.xayLotCodes) ? data.xayLotCodes : []
-        );
-        const merged = dedupDryTransferEntries([...remaining, ...newItems], apiXayLots);
-        return autoAssignAlternating2Days(merged);
+      const merged = mergeNSXTMEntries({
+        prevEntries: allEntriesRef.current,
+        incomingEntries: newItems,
+        uploadedOrigins,
+        deletedSourceKeys: deletedSourceKeysRef.current,
+        extraXayLotCodes: apiXayLots,
+        sayXePrice: sayXeUnitPriceRef.current,
+        sayGhePrice: sayGheUnitPriceRef.current,
       });
+      allEntriesRef.current = merged.entries;
+      setAllEntries(merged.entries);
+
+      setMergeFeedback(
+        `Đã trộn an toàn file mới: +${merged.addedCount} dòng mới, cập nhật ${merged.updatedCount} dòng chưa sửa, giữ nguyên ${merged.preservedEditedCount} dòng đã chỉnh & ${merged.preservedArchivedCount} dòng tháng cũ (đã lưu bản dự phòng).`
+      );
+      setTimeout(() => setMergeFeedback(null), 7000);
     } catch (err) {
       setParseError((err as Error).message);
     } finally {
@@ -1479,6 +1519,7 @@ export default function RiceNhapNSXTMView() {
       setParsingType(null);
       if (fileTuoiRef.current) fileTuoiRef.current.value = '';
       if (fileKhoRef.current) fileKhoRef.current.value = '';
+      if (fileXayNsxRef.current) fileXayNsxRef.current.value = '';
     }
   };
 
@@ -1719,6 +1760,26 @@ export default function RiceNhapNSXTMView() {
               onRetry={retrySave}
               tabKey="nhap_nsx_tm"
               monthKey={selectedMonthKey}
+              onSaveVersion={async (note) => {
+                await flushNow();
+                const res = await recordPayrollSnapshot({
+                  tabKey: 'nhap_nsx_tm',
+                  monthKey: selectedMonthKey || getCurrentMonthKey(),
+                  facilityKey: viewMode === 'ALL' ? 'NSX_TM' : viewMode,
+                  sourceFileName: [fileTuoiName, fileKhoName, fileXayNsxName]
+                    .filter(Boolean)
+                    .join(' + '),
+                  entryType: 'manual_snapshot',
+                  note,
+                  summary: {
+                    totalBatches: monthEntries.length,
+                    totalTons: monthEntries.reduce((s, e) => s + (e.roundedTons || 0), 0),
+                    totalAmount: monthEntries.reduce((s, e) => s + (e.tongThanhTien || 0), 0),
+                  },
+                  stateSnapshot: nsxAutoSavePayload,
+                });
+                return res !== 'error';
+              }}
               onRestoreSnapshot={(snap) => {
                 handleHydrateNhapNSXTM((snap as NhapNSXTMSavedPayload) || null);
               }}
@@ -1756,6 +1817,11 @@ export default function RiceNhapNSXTMView() {
         {parseError && (
           <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
             {parseError}
+          </div>
+        )}
+        {mergeFeedback && (
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs font-semibold text-emerald-800">
+            ✅ {mergeFeedback}
           </div>
         )}
       </div>

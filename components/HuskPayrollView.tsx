@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ScannedSlipItem, HuskSettings, DEFAULT_HUSK_SETTINGS } from '@/lib/husk/types';
 import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
+import { recordPayrollSnapshot } from '@/lib/rice-payroll/client-history';
 import { calculateHuskTons } from '@/lib/husk/tonnage';
 import { formatWorkDescription, parseVehicle } from '@/lib/husk/plate';
 import { groupSlipsIfEnabled } from '@/lib/husk/merger';
@@ -372,6 +373,7 @@ export default function HuskPayrollView({
     saveStatus,
     lastSavedAt,
     saveError,
+    flushNow,
     retrySave,
     resetSavedState,
   } = usePayrollAutoSave<HuskDraftSavedPayload>({
@@ -890,6 +892,28 @@ export default function HuskPayrollView({
               lastSavedAt={lastSavedAt}
               error={saveError}
               onRetry={retrySave}
+              onReset={resetSavedState}
+              tabKey="husk_draft"
+              monthKey="global"
+              onSaveVersion={async (note) => {
+                await flushNow();
+                const res = await recordPayrollSnapshot({
+                  tabKey: 'husk_draft',
+                  monthKey: 'global',
+                  facilityKey: 'NSX_TM',
+                  entryType: 'manual_snapshot',
+                  note,
+                  summary: {
+                    rowCount: scannedSlips.length,
+                    totalTons: Number(scannedSlips.reduce((s, item) => s + (item.tons ?? (item.weightNetKg || 0) / 1000), 0).toFixed(2)),
+                  },
+                  stateSnapshot: huskDraftPayload,
+                });
+                return res !== 'error';
+              }}
+              onRestoreSnapshot={(snap) => {
+                handleHydrateHuskDraft((snap as HuskDraftSavedPayload) || null);
+              }}
             />
             <Link
               href="/nhap-say-tm"

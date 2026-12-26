@@ -23,9 +23,12 @@ import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
   loadTabPreference,
   recordPayrollExportHistory,
+  recordPayrollSnapshot,
   redownloadExcelPost,
   saveTabPreference,
 } from '@/lib/rice-payroll/client-history';
+import { collectProtectedBatchKeys } from '@/lib/rice-payroll/merge-engine';
+import { migrateBatchKeyedMap, resolveBatchMapValue } from '@/lib/rice-payroll/stable-keys';
 
 function formatMoney(n: number): string {
   return Math.round(n).toLocaleString('vi-VN');
@@ -36,7 +39,13 @@ export default function RiceChumLoView() {
   const [allBatches, setAllBatches] = useState<RiceBatch[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [mergeFeedback, setMergeFeedback] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const allBatchesRef = useRef<RiceBatch[]>([]);
+  const customTonsRef = useRef<Record<string, number>>({});
+  const selectedMonthKeyRef = useRef<string>('');
+  const loadedFileNameRef = useRef<string>('');
+  const autoSavePayloadRef = useRef<unknown>(null);
 
   // ── State: Tháng chọn ───────────────────────────────────────────────────
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>('');
@@ -72,8 +81,13 @@ export default function RiceChumLoView() {
   const [loadedFileName, setLoadedFileName] = useState('');
 
   // Cập nhật tháng mặc định khi parse xong
-  const applyParsedBatches = useCallback(async (batches: RiceBatch[]) => {
+  const applyParsedBatches = useCallback(async (batches: RiceBatch[], preserveCurrentMonth = false) => {
     setAllBatches(batches);
+    allBatchesRef.current = batches;
+    setCustomTonsMap((prev) => migrateBatchKeyedMap(prev, batches));
+    if (preserveCurrentMonth && selectedMonthKeyRef.current) {
+      return;
+    }
     const cs1Batches = batches.filter((b) => isCoSo1(b.dryFacility) && b.dryDate);
     const dates = cs1Batches.map((b) => b.dryDate);
     const months = getSortedMonthKeysFromDates(dates);
@@ -153,7 +167,7 @@ export default function RiceChumLoView() {
   const handleHydrateChumLo = useCallback((saved: ChumLoSavedPayload | null) => {
     if (saved) {
       if (typeof saved.unitPrice === 'number') setUnitPrice(saved.unitPrice);
-      setCustomTonsMap(saved.customTonsMap || {});
+      setCustomTonsMap(migrateBatchKeyedMap(saved.customTonsMap || {}, allBatchesRef.current));
       if (Array.isArray(saved.workers) && saved.workers.length > 0) {
         setWorkers(saved.workers);
       }
@@ -206,6 +220,22 @@ export default function RiceChumLoView() {
     setWorkers(DEFAULT_CHUM_LO_WORKERS);
   };
 
+  useEffect(() => {
+    allBatchesRef.current = allBatches;
+  }, [allBatches]);
+  useEffect(() => {
+    customTonsRef.current = customTonsMap;
+  }, [customTonsMap]);
+  useEffect(() => {
+    selectedMonthKeyRef.current = selectedMonthKey;
+  }, [selectedMonthKey]);
+  useEffect(() => {
+    loadedFileNameRef.current = loadedFileName;
+  }, [loadedFileName]);
+  useEffect(() => {
+    autoSavePayloadRef.current = chumLoAutoSavePayload;
+  }, [chumLoAutoSavePayload]);
+
   // Upload file Excel master từ máy người dùng
   const handleFileUpload = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -214,8 +244,27 @@ export default function RiceChumLoView() {
 
       setIsParsing(true);
       setParseError(null);
+      setMergeFeedback(null);
+
+      if (selectedMonthKeyRef.current) {
+        await recordPayrollSnapshot({
+          tabKey: 'chum_lo',
+          monthKey: selectedMonthKeyRef.current,
+          facilityKey: 'CS1',
+          sourceFileName: loadedFileNameRef.current,
+          entryType: 'pre_upload_backup',
+          stateSnapshot: autoSavePayloadRef.current,
+        });
+      }
+
       const formData = new FormData();
       formData.append('file', file);
+      const protectedKeys = Array.from(
+        collectProtectedBatchKeys(allBatchesRef.current, customTonsRef.current)
+      );
+      if (protectedKeys.length > 0) {
+        formData.append('protectedKeys', JSON.stringify(protectedKeys));
+      }
 
       try {
         const res = await fetch('/api/rice-payroll/parse', {
@@ -229,7 +278,13 @@ export default function RiceChumLoView() {
         const data = await res.json();
         setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
         setLoadedFileName(data.fileName || file.name);
-        await applyParsedBatches(data.batches || []);
+        await applyParsedBatches(data.batches || [], Boolean(selectedMonthKeyRef.current));
+        if (data.mergeStats) {
+          setMergeFeedback(
+            `Đã trộn an toàn file mới: +${data.mergeStats.addedCount} lô mới, giữ nguyên ${data.mergeStats.preservedEditedCount} lô đã chỉnh & ${data.mergeStats.preservedArchivedCount} lô tháng cũ (đã lưu bản dự phòng).`
+          );
+          setTimeout(() => setMergeFeedback(null), 6000);
+        }
       } catch (err) {
         setParseError((err as Error).message);
       } finally {
@@ -253,7 +308,8 @@ export default function RiceChumLoView() {
       .map((b, idx) => {
         const batchId = b.id || `chum-lo-${idx}`;
         const autoTons = roundRiceTons(b.dryWeightKg);
-        const tons = customTonsMap[batchId] !== undefined ? customTonsMap[batchId] : autoTons;
+        const overrideTons = resolveBatchMapValue(customTonsMap, b);
+        const tons = overrideTons !== undefined ? overrideTons : autoTons;
         const thanhTien = tons * unitPrice;
         return {
           id: batchId,
@@ -491,6 +547,24 @@ export default function RiceChumLoView() {
               sourceType={masterSourceType}
               sourceFileName={loadedFileName}
               onResetToSampleMaster={handleResetToSampleMaster}
+              onSaveVersion={async (note) => {
+                await flushNow();
+                const res = await recordPayrollSnapshot({
+                  tabKey: 'chum_lo',
+                  monthKey: selectedMonthKey,
+                  facilityKey: 'CS1',
+                  sourceFileName: loadedFileName,
+                  entryType: 'manual_snapshot',
+                  note,
+                  summary: {
+                    totalBatches: currentChumLoBatches.length,
+                    totalTons: currentChumLoBatches.reduce((s, b) => s + (b.roundedTons || 0), 0),
+                    totalAmount: currentChumLoBatches.reduce((s, b) => s + (b.thanhTien || 0), 0),
+                  },
+                  stateSnapshot: chumLoAutoSavePayload,
+                });
+                return res !== 'error';
+              }}
               onRestoreSnapshot={(snap, rec) => {
                 if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
                 handleHydrateChumLo((snap as ChumLoSavedPayload) || null);
@@ -529,6 +603,11 @@ export default function RiceChumLoView() {
         {parseError && (
           <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
             <strong>Lỗi nạp dữ liệu:</strong> {parseError}
+          </div>
+        )}
+        {mergeFeedback && (
+          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+            ✅ {mergeFeedback}
           </div>
         )}
       </div>

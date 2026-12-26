@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { roundRiceTons } from '@/lib/rice-payroll/rounding';
+import { buildHuskSourceKey } from '@/lib/rice-payroll/stable-keys';
 import { NSXTMEntry, NSXTMTeamKey } from '@/lib/rice-payroll/nsx-tm-types';
 import { getHuskMonthlyFromDb, saveHuskMonthlyToDb } from '@/lib/db';
 import { extractMonthKey, HuskMonthlyRecord } from './monthlyTypes';
@@ -182,13 +183,26 @@ export async function saveHuskRecordsByMonth(
 }
 
 /**
- * Cập nhật nhiều mẻ xuất trấu, tự động gom nhóm theo tháng và lưu vào đúng tháng tương ứng trong CSDL
+ * Cập nhật nhiều mẻ xuất trấu, tự động gom nhóm theo tháng và lưu vào đúng tháng tương ứng trong CSDL.
+ * Khớp theo `id` hoặc `sourceKey` ổn định; giữ nguyên 100% các mẻ đã được người dùng chỉnh tay (`userEdited`).
  */
 export async function upsertHuskBatch(
   newItems: HuskMonthlyRecord[]
-): Promise<{ savedMonths: string[]; count: number }> {
+): Promise<{
+  savedMonths: string[];
+  count: number;
+  addedCount: number;
+  updatedCount: number;
+  preservedEditedCount: number;
+}> {
   if (!newItems || newItems.length === 0) {
-    return { savedMonths: [], count: 0 };
+    return {
+      savedMonths: [],
+      count: 0,
+      addedCount: 0,
+      updatedCount: 0,
+      preservedEditedCount: 0,
+    };
   }
 
   // Gom nhóm theo monthKey
@@ -205,23 +219,80 @@ export async function upsertHuskBatch(
   }
 
   const savedMonths: string[] = [];
+  let addedCount = 0;
+  let updatedCount = 0;
+  let preservedEditedCount = 0;
 
   for (const [mKey, incoming] of Object.entries(groups)) {
-    // Đọc các mẻ đã có của tháng đó
     const existing = await getHuskRecordsByMonth(mKey);
-    const existingMap = new Map(existing.map((e) => [e.id, e]));
+    const mergedList = [...existing];
+    const indexById = new Map<string, number>();
+    const queueBySourceKey = new Map<string, number[]>();
 
-    // Cập nhật hoặc thêm mới
+    mergedList.forEach((rec, idx) => {
+      indexById.set(rec.id, idx);
+      const sKey = rec.sourceKey || buildHuskSourceKey(rec, 1);
+      const q = queueBySourceKey.get(sKey) || [];
+      q.push(idx);
+      queueBySourceKey.set(sKey, q);
+    });
+
+    const consumedIndices = new Set<number>();
+
     for (const inc of incoming) {
-      existingMap.set(inc.id, inc);
+      const incKey = inc.sourceKey || buildHuskSourceKey(inc, 1);
+      let matchIdx: number | undefined = indexById.get(inc.id);
+
+      if (matchIdx === undefined) {
+        const candidates = queueBySourceKey.get(incKey);
+        if (candidates) {
+          while (candidates.length > 0) {
+            const cIdx = candidates.shift()!;
+            if (!consumedIndices.has(cIdx)) {
+              matchIdx = cIdx;
+              break;
+            }
+          }
+        }
+      }
+
+      if (matchIdx !== undefined) {
+        consumedIndices.add(matchIdx);
+        const cur = mergedList[matchIdx];
+        if (cur.userEdited) {
+          preservedEditedCount++;
+        } else {
+          mergedList[matchIdx] = {
+            ...inc,
+            id: cur.id,
+            sourceKey: incKey,
+          };
+          updatedCount++;
+        }
+      } else {
+        const nextIdx = mergedList.length;
+        const normalizedInc: HuskMonthlyRecord = {
+          ...inc,
+          sourceKey: incKey,
+        };
+        mergedList.push(normalizedInc);
+        indexById.set(normalizedInc.id, nextIdx);
+        consumedIndices.add(nextIdx);
+        addedCount++;
+      }
     }
 
-    const merged = Array.from(existingMap.values());
-    await saveHuskRecordsByMonth(mKey, merged);
+    await saveHuskRecordsByMonth(mKey, mergedList);
     savedMonths.push(mKey);
   }
 
-  return { savedMonths, count: newItems.length };
+  return {
+    savedMonths,
+    count: newItems.length,
+    addedCount,
+    updatedCount,
+    preservedEditedCount,
+  };
 }
 
 /**
@@ -257,7 +328,12 @@ export async function updateHuskRecord(
   const updatedList = existing.map((item) => {
     if (item.id === updated.id) {
       found = true;
-      const mergedItem = { ...item, ...updated, updatedAt: new Date().toISOString() };
+      const mergedItem = {
+        ...item,
+        ...updated,
+        userEdited: true,
+        updatedAt: new Date().toISOString(),
+      };
       // Tự tính lại tiền nếu tấn hoặc đơn giá thay đổi
       if (updated.tons !== undefined || updated.unitPrice !== undefined) {
         const tons = updated.tons !== undefined ? updated.tons : item.tons;

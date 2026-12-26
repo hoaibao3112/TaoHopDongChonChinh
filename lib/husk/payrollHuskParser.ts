@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { HuskMonthlyRecord, extractMonthKey } from './monthlyTypes';
+import { buildHuskSourceBaseKey, buildHuskSourceKey } from '@/lib/rice-payroll/stable-keys';
 
 function formatExcelDate(raw: unknown): string {
   if (raw === null || raw === undefined || raw === '') return '';
@@ -151,6 +152,7 @@ export function parseHuskFromPayrollExcel(
       : headerRowIdx + 1;
 
   const records: HuskMonthlyRecord[] = [];
+  const occMap = new Map<string, number>();
 
   for (let i = startRow; i < rows.length; i++) {
     const r = rows[i];
@@ -188,8 +190,23 @@ export function parseHuskFromPayrollExcel(
     const unitPrice = unitPriceVal > 0 ? unitPriceVal : 11000;
     const amount = amountVal > 0 ? Math.round(amountVal) : Math.round(tons * unitPrice);
 
+    const baseKey = buildHuskSourceBaseKey({
+      date: dateStr,
+      type,
+      vehicle,
+      customer,
+      weightKg,
+    });
+    const occ = (occMap.get(baseKey) || 0) + 1;
+    occMap.set(baseKey, occ);
+    const sourceKey = buildHuskSourceKey(
+      { date: dateStr, type, vehicle, customer, weightKg },
+      occ
+    );
+
     records.push({
-      id: `payroll-${monthKey.replace('/', '')}-${dateStr.replace(/\//g, '')}-${i}`,
+      id: sourceKey,
+      sourceKey,
       date: dateStr,
       monthKey,
       team,

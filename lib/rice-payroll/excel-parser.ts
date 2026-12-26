@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { RiceBatch } from './types';
 import { roundRiceTons } from './rounding';
+import { buildBatchStableBaseKey, buildBatchStableId } from './stable-keys';
 
 /**
  * Chuẩn hóa giá trị ngày từ ô Excel (có thể là số serial, Date, hoặc string)
@@ -152,6 +153,7 @@ export function parseRiceMasterExcel(
   const batches: RiceBatch[] = [];
   const dateSet = new Set<string>();
   const facilitySet = new Set<string>();
+  const baseKeyOccMap = new Map<string, number>();
 
   for (let r = 3; r < rawRows.length; r++) {
     const row = rawRows[r];
@@ -181,8 +183,22 @@ export function parseRiceMasterExcel(
     const freshWeightKg = !isNaN(freshWeightRaw) && freshWeightRaw > 0 ? freshWeightRaw : undefined;
     const freshBoVehicle = String(row[cols.colFreshBoVehicle] ?? '').trim() || undefined;
 
+    const baseKey = buildBatchStableBaseKey({
+      batchCode,
+      dryDate,
+      weighDate,
+      dryFacility,
+      customerName,
+      vehicleName,
+      riceType,
+      dryWeightKg: dryWeightRaw,
+    });
+    const occ = (baseKeyOccMap.get(baseKey) || 0) + 1;
+    baseKeyOccMap.set(baseKey, occ);
+
     const batch: RiceBatch = {
-      id: `batch-${r}-${batchCode}`,
+      id: buildBatchStableId(baseKey, occ),
+      legacyId: `batch-${r}-${batchCode}`,
       batchCode,
       customerName,
       vehicleName,

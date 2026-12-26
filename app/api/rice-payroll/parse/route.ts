@@ -9,6 +9,7 @@ import {
   getPayrollTabState,
   savePayrollTabState,
 } from '@/lib/rice-payroll/state-store';
+import { mergeMasterBatches } from '@/lib/rice-payroll/merge-engine';
 import { RiceBatch } from '@/lib/rice-payroll/types';
 
 export const runtime = 'nodejs';
@@ -144,10 +145,60 @@ export async function POST(req: NextRequest) {
     const parsed = parseRiceMasterExcel(buffer);
     const uploadedAt = new Date().toISOString();
 
+    const mergeModeRaw = formData.get('mergeMode');
+    const mergeMode = typeof mergeModeRaw === 'string' ? mergeModeRaw : 'merge';
+    const protectedKeysRaw = formData.get('protectedKeys');
+    const protectedKeys = new Set<string>();
+    if (typeof protectedKeysRaw === 'string' && protectedKeysRaw.trim()) {
+      try {
+        const arr = JSON.parse(protectedKeysRaw);
+        if (Array.isArray(arr)) {
+          arr.forEach((k) => {
+            if (typeof k === 'string' && k) protectedKeys.add(k);
+          });
+        }
+      } catch {}
+    }
+
+    let finalBatches = parsed.batches;
+    let finalDates = parsed.dates;
+    let mergeStats = {
+      addedCount: parsed.batches.length,
+      updatedCount: 0,
+      preservedEditedCount: 0,
+      preservedArchivedCount: 0,
+    };
+
+    if (mergeMode !== 'replace') {
+      const existingMaster = await getPayrollTabState<MasterBatchesPayload>(
+        'master_batches',
+        'global'
+      );
+      if (
+        existingMaster?.payload?.batches &&
+        Array.isArray(existingMaster.payload.batches) &&
+        existingMaster.payload.batches.length > 0
+      ) {
+        const merged = mergeMasterBatches(
+          existingMaster.payload.batches,
+          parsed.batches,
+          protectedKeys
+        );
+        finalBatches = merged.batches;
+        finalDates = merged.dates;
+        mergeStats = {
+          addedCount: merged.addedCount,
+          updatedCount: merged.updatedCount,
+          preservedEditedCount: merged.preservedEditedCount,
+          preservedArchivedCount: merged.preservedArchivedCount,
+        };
+      }
+    }
+
     await savePayrollTabState<MasterBatchesPayload>('master_batches', 'global', {
       fileName: file.name,
-      batches: parsed.batches,
-      dates: parsed.dates,
+      batches: finalBatches,
+      dates: finalDates,
       uploadedAt,
     });
 
@@ -156,7 +207,11 @@ export async function POST(req: NextRequest) {
       source: 'db' as const,
       fileName: file.name,
       uploadedAt,
-      ...parsed,
+      batches: finalBatches,
+      totalRows: finalBatches.length,
+      dates: finalDates,
+      facilities: parsed.facilities,
+      mergeStats,
     });
   } catch (error) {
     console.error('Lỗi khi đọc file Excel:', error);

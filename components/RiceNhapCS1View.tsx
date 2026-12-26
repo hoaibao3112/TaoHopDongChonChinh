@@ -34,9 +34,12 @@ import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
   loadTabPreference,
   recordPayrollExportHistory,
+  recordPayrollSnapshot,
   redownloadExcelPost,
   saveTabPreference,
 } from '@/lib/rice-payroll/client-history';
+import { collectProtectedBatchKeys } from '@/lib/rice-payroll/merge-engine';
+import { migrateBatchKeyedMap, resolveBatchMapValue } from '@/lib/rice-payroll/stable-keys';
 
 function formatMoney(n: number): string {
   return Math.round(n).toLocaleString('vi-VN');
@@ -47,9 +50,16 @@ export default function RiceNhapCS1View() {
   const [allBatches, setAllBatches] = useState<RiceBatch[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [mergeFeedback, setMergeFeedback] = useState<string | null>(null);
   const [masterSourceType, setMasterSourceType] = useState<'db' | 'sample'>('sample');
   const [loadedFileName, setLoadedFileName] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const allBatchesRef = useRef<RiceBatch[]>([]);
+  const teamAssignmentRef = useRef<Record<string, CS1TeamKey>>({});
+  const customTonsRef = useRef<Record<string, number>>({});
+  const selectedMonthKeyRef = useRef<string>('');
+  const loadedFileNameRef = useRef<string>('');
+  const autoSavePayloadRef = useRef<unknown>(null);
 
   // ── State: Tháng chọn ───────────────────────────────────────────────────
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>('');
@@ -495,8 +505,14 @@ export default function RiceNhapCS1View() {
     return getSortedMonthKeysFromDates(dates);
   }, [allBatches, manualBatches]);
 
-  const applyParsedBatches = useCallback(async (batches: RiceBatch[]) => {
+  const applyParsedBatches = useCallback(async (batches: RiceBatch[], preserveCurrentMonth = false) => {
     setAllBatches(batches);
+    allBatchesRef.current = batches;
+    setTeamAssignmentMap((prev) => migrateBatchKeyedMap(prev, batches));
+    setCustomTonsMap((prev) => migrateBatchKeyedMap(prev, batches));
+    if (preserveCurrentMonth && selectedMonthKeyRef.current) {
+      return;
+    }
     const cs1Batches = batches.filter((b) => isCoSo1(b.dryFacility) && b.dryDate);
     const dates = cs1Batches.map((b) => b.dryDate);
     const months = getSortedMonthKeysFromDates(dates);
@@ -547,8 +563,31 @@ export default function RiceNhapCS1View() {
 
       setIsParsing(true);
       setParseError(null);
+      setMergeFeedback(null);
+
+      if (selectedMonthKeyRef.current) {
+        await recordPayrollSnapshot({
+          tabKey: 'nhap_cs1',
+          monthKey: selectedMonthKeyRef.current,
+          facilityKey: 'CS1',
+          sourceFileName: loadedFileNameRef.current,
+          entryType: 'pre_upload_backup',
+          stateSnapshot: autoSavePayloadRef.current,
+        });
+      }
+
       const formData = new FormData();
       formData.append('file', file);
+      const protectedKeys = Array.from(
+        collectProtectedBatchKeys(
+          allBatchesRef.current,
+          teamAssignmentRef.current,
+          customTonsRef.current
+        )
+      );
+      if (protectedKeys.length > 0) {
+        formData.append('protectedKeys', JSON.stringify(protectedKeys));
+      }
 
       try {
         const res = await fetch('/api/rice-payroll/parse', {
@@ -562,7 +601,13 @@ export default function RiceNhapCS1View() {
         const data = await res.json();
         setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
         setLoadedFileName(data.fileName || file.name);
-        await applyParsedBatches(data.batches || []);
+        await applyParsedBatches(data.batches || [], Boolean(selectedMonthKeyRef.current));
+        if (data.mergeStats) {
+          setMergeFeedback(
+            `Đã trộn an toàn file mới: +${data.mergeStats.addedCount} lô mới, giữ nguyên ${data.mergeStats.preservedEditedCount} lô đã chỉnh & ${data.mergeStats.preservedArchivedCount} lô tháng cũ (đã lưu bản dự phòng).`
+          );
+          setTimeout(() => setMergeFeedback(null), 6000);
+        }
       } catch (err) {
         setParseError((err as Error).message);
       } finally {
@@ -651,8 +696,8 @@ export default function RiceNhapCS1View() {
 
   const handleHydrateCS1 = useCallback((saved: NhapCS1SavedPayload | null) => {
     if (saved) {
-      setTeamAssignmentMap(saved.teamAssignmentMap || {});
-      setCustomTonsMap(saved.customTonsMap || {});
+      setTeamAssignmentMap(migrateBatchKeyedMap(saved.teamAssignmentMap || {}, allBatchesRef.current));
+      setCustomTonsMap(migrateBatchKeyedMap(saved.customTonsMap || {}, allBatchesRef.current));
       if (Array.isArray(saved.ricePrices) && saved.ricePrices.length > 0) {
         setRicePrices(saved.ricePrices);
       }
@@ -708,6 +753,25 @@ export default function RiceNhapCS1View() {
     void saveTabPreference('nhap_cs1', { monthKey: selectedMonthKey });
   }, [selectedMonthKey]);
 
+  useEffect(() => {
+    allBatchesRef.current = allBatches;
+  }, [allBatches]);
+  useEffect(() => {
+    teamAssignmentRef.current = teamAssignmentMap;
+  }, [teamAssignmentMap]);
+  useEffect(() => {
+    customTonsRef.current = customTonsMap;
+  }, [customTonsMap]);
+  useEffect(() => {
+    selectedMonthKeyRef.current = selectedMonthKey;
+  }, [selectedMonthKey]);
+  useEffect(() => {
+    loadedFileNameRef.current = loadedFileName;
+  }, [loadedFileName]);
+  useEffect(() => {
+    autoSavePayloadRef.current = cs1AutoSavePayload;
+  }, [cs1AutoSavePayload]);
+
   const handleResetToSampleMaster = async () => {
     setIsParsing(true);
     try {
@@ -754,14 +818,16 @@ export default function RiceNhapCS1View() {
       .map((b, idx) => {
         const batchId = b.id || `cs1-${idx}`;
         const autoTons = roundRiceTons(b.dryWeightKg);
-        const tons = customTonsMap[batchId] !== undefined ? customTonsMap[batchId] : autoTons;
+        const overrideTons = resolveBatchMapValue(customTonsMap, b);
+        const tons = overrideTons !== undefined ? overrideTons : autoTons;
         const price = getPriceForRice(b.riceType);
         const thanhTien = tons * price;
 
         // Xác định đội nhập mặc định: nếu đã gán -> lấy gán; nếu purchaser có chữ NGUYÊN -> NGUYÊN; còn lại NGHỊ
         let defaultTeam: CS1TeamKey = 'NGHỊ';
-        if (teamAssignmentMap[batchId]) {
-          defaultTeam = teamAssignmentMap[batchId];
+        const assignedTeam = resolveBatchMapValue(teamAssignmentMap, b);
+        if (assignedTeam) {
+          defaultTeam = assignedTeam;
         } else if ((b.purchaser || '').toUpperCase().includes('NGUYÊN')) {
           defaultTeam = 'NGUYÊN';
         }
@@ -1383,6 +1449,24 @@ export default function RiceNhapCS1View() {
               sourceType={masterSourceType}
               sourceFileName={loadedFileName}
               onResetToSampleMaster={handleResetToSampleMaster}
+              onSaveVersion={async (note) => {
+                await flushNow();
+                const res = await recordPayrollSnapshot({
+                  tabKey: 'nhap_cs1',
+                  monthKey: selectedMonthKey,
+                  facilityKey: 'CS1',
+                  sourceFileName: loadedFileName,
+                  entryType: 'manual_snapshot',
+                  note,
+                  summary: {
+                    totalBatches: rawMonthBatches.length,
+                    totalTons: rawMonthBatches.reduce((s, b) => s + (b.roundedTons || 0), 0),
+                    totalAmount: rawMonthBatches.reduce((s, b) => s + (b.thanhTien || 0), 0),
+                  },
+                  stateSnapshot: cs1AutoSavePayload,
+                });
+                return res !== 'error';
+              }}
               onRestoreSnapshot={(snap, rec) => {
                 if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
                 handleHydrateCS1((snap as NhapCS1SavedPayload) || null);
@@ -1414,6 +1498,11 @@ export default function RiceNhapCS1View() {
         {parseError && (
           <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
             <strong>Lỗi nạp dữ liệu:</strong> {parseError}
+          </div>
+        )}
+        {mergeFeedback && (
+          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+            ✅ {mergeFeedback}
           </div>
         )}
       </div>

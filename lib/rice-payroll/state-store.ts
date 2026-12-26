@@ -16,6 +16,7 @@ export const ALLOWED_PAYROLL_TAB_KEYS = [
   'xuat_nsx_tm_source',
   'chum_lo',
   'husk_draft',
+  'husk_monthly',
   'master_batches',
   'tab_preferences',
 ] as const;

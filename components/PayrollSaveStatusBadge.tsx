@@ -16,6 +16,7 @@ interface PayrollSaveStatusBadgeProps {
   sourceType?: 'db' | 'sample';
   sourceFileName?: string;
   onResetToSampleMaster?: () => void;
+  onSaveVersion?: (note?: string) => Promise<boolean | void> | boolean | void;
   onRestoreSnapshot?: (snapshot: unknown, record: PayrollExportRecord) => void;
   onRedownloadExport?: (exportPayload: unknown, record: PayrollExportRecord) => Promise<void> | void;
 }
@@ -62,12 +63,15 @@ export default function PayrollSaveStatusBadge({
   sourceType,
   sourceFileName,
   onResetToSampleMaster,
+  onSaveVersion,
   onRestoreSnapshot,
   onRedownloadExport,
 }: PayrollSaveStatusBadgeProps) {
   const timeText = formatTimeVN(lastSavedAt);
 
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [savingVersion, setSavingVersion] = useState(false);
+  const [versionFeedback, setVersionFeedback] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyItems, setHistoryItems] = useState<PayrollExportRecord[]>([]);
   const [savedMonths, setSavedMonths] = useState<string[]>([]);
@@ -167,6 +171,27 @@ export default function PayrollSaveStatusBadge({
     }
   };
 
+  const handleSaveVersionClick = async () => {
+    if (!onSaveVersion || savingVersion) return;
+    const note = window.prompt(
+      'Nhập ghi chú cho phiên bản muốn lưu (để trống nếu dùng thời gian hiện tại):',
+      ''
+    );
+    if (note === null) return;
+    setSavingVersion(true);
+    setVersionFeedback(null);
+    try {
+      const ok = await onSaveVersion(note.trim() || undefined);
+      if (ok !== false) {
+        setVersionFeedback('Đã lưu phiên bản!');
+        setTimeout(() => setVersionFeedback(null), 2500);
+        if (historyOpen) void loadHistory();
+      }
+    } finally {
+      setSavingVersion(false);
+    }
+  };
+
   return (
     <>
       <div className="inline-flex flex-wrap items-center gap-1.5">
@@ -253,12 +278,25 @@ export default function PayrollSaveStatusBadge({
           </span>
         )}
 
+        {tabKey && onSaveVersion && (
+          <button
+            type="button"
+            disabled={savingVersion}
+            onClick={() => void handleSaveVersionClick()}
+            className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-50 cursor-pointer"
+            title="Chốt và lưu lại phiên bản hiện tại vào Lịch sử để dễ khôi phục sau này"
+          >
+            <span>📸</span>
+            <span>{savingVersion ? 'Đang lưu...' : versionFeedback || 'Lưu phiên bản'}</span>
+          </button>
+        )}
+
         {tabKey && (
           <button
             type="button"
             onClick={() => setHistoryOpen(true)}
             className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
-            title="Xem lịch sử các lần đã xuất Excel & khôi phục dữ liệu từ DB"
+            title="Xem lịch sử các lần đã xuất Excel, phiên bản đã chốt & khôi phục dữ liệu từ DB"
           >
             <span>📜</span>
             <span>Lịch sử đã lưu</span>
@@ -333,6 +371,23 @@ export default function PayrollSaveStatusBadge({
               ) : (
                 historyItems.map((item) => {
                   const isBusy = busyId === item.id;
+                  const entryType = item.summary?.entryType ?? 'export';
+                  const typeBadgeCls =
+                    entryType === 'manual_snapshot'
+                      ? 'bg-sky-100 text-sky-800 border-sky-200'
+                      : entryType === 'pre_upload_backup'
+                      ? 'bg-amber-100 text-amber-800 border-amber-200'
+                      : 'bg-emerald-100 text-emerald-800 border-emerald-200';
+                  const typeLabel =
+                    entryType === 'manual_snapshot'
+                      ? 'Lưu phiên bản'
+                      : entryType === 'pre_upload_backup'
+                      ? 'Dự phòng tự động'
+                      : 'Xuất Excel';
+                  const canRedownload =
+                    Boolean(onRedownloadExport) &&
+                    entryType !== 'manual_snapshot' &&
+                    entryType !== 'pre_upload_backup';
                   const tonsText =
                     typeof item.summary?.totalTons === 'number'
                       ? `${item.summary.totalTons.toLocaleString('vi-VN')} tấn`
@@ -358,6 +413,11 @@ export default function PayrollSaveStatusBadge({
                           <span className="rounded-lg bg-indigo-600 px-2 py-0.5 text-[11px] font-black text-white">
                             {item.monthKey}
                           </span>
+                          <span
+                            className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold ${typeBadgeCls}`}
+                          >
+                            {typeLabel}
+                          </span>
                           {item.facilityKey && (
                             <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
                               {item.facilityKey}
@@ -375,6 +435,11 @@ export default function PayrollSaveStatusBadge({
                             <span className="font-bold text-emerald-700">· {moneyText}</span>
                           )}
                         </div>
+                        {item.summary?.note && (
+                          <div className="text-[11px] text-slate-600">
+                            Ghi chú: <strong>{item.summary.note}</strong>
+                          </div>
+                        )}
                         {item.sourceFileName && (
                           <div className="text-[11px] text-slate-400 truncate">
                             Nguồn: {item.sourceFileName}
@@ -393,7 +458,7 @@ export default function PayrollSaveStatusBadge({
                             ↩️ Khôi phục vào bảng
                           </button>
                         )}
-                        {onRedownloadExport && (
+                        {canRedownload && (
                           <button
                             type="button"
                             disabled={isBusy}

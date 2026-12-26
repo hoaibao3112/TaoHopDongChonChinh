@@ -4,7 +4,10 @@ import React, { useState, useRef, useMemo, useCallback, ChangeEvent } from 'reac
 import ExcelJS from 'exceljs';
 import { usePayrollAutoSave } from '@/hooks/usePayrollAutoSave';
 import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
-import { recordPayrollExportHistory } from '@/lib/rice-payroll/client-history';
+import {
+  recordPayrollExportHistory,
+  recordPayrollSnapshot,
+} from '@/lib/rice-payroll/client-history';
 import {
   ShipmentEntry,
   WorkbookMetadata,
@@ -559,6 +562,24 @@ export default function NhapTrauView({
             onReset={resetSavedState}
             tabKey="husk_draft"
             monthKey={extractMonthKey(effectiveReportDate) || 'global'}
+            onSaveVersion={async (note) => {
+              await flushNow();
+              const valid = entries.filter((item) => item.weightKg > 0);
+              const res = await recordPayrollSnapshot({
+                tabKey: 'husk_draft',
+                monthKey: extractMonthKey(effectiveReportDate) || 'global',
+                facilityKey: 'NSX_TM',
+                sourceFileName: excelFile?.name || '',
+                entryType: 'manual_snapshot',
+                note,
+                summary: {
+                  rowCount: valid.length,
+                  totalTons: valid.reduce((s, item) => s + item.weightKg / 1000, 0),
+                },
+                stateSnapshot: huskAutoSavePayload,
+              });
+              return res !== 'error';
+            }}
             onRestoreSnapshot={(snap) => {
               handleHydrateHuskDraft((snap as HuskDraftPayload) || null);
             }}

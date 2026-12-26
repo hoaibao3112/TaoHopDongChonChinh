@@ -19,6 +19,10 @@ const NO_STORE_HEADERS = {
 
 const PAYROLL_HISTORY_ROLES = ['admin', 'payroll', 'dangtai', 'husk'] as const;
 
+function isHuskHistoryTabAllowed(tabKey: string): boolean {
+  return tabKey === 'husk_draft' || tabKey === 'husk_monthly';
+}
+
 export async function GET(req: NextRequest) {
   const auth = requireAuthRoles(req, PAYROLL_HISTORY_ROLES, { headers: NO_STORE_HEADERS });
   if (!auth.ok) return auth.response;
@@ -33,7 +37,7 @@ export async function GET(req: NextRequest) {
           { status: 404, headers: NO_STORE_HEADERS }
         );
       }
-      if (auth.role === 'husk' && record.tabKey !== 'husk_draft') {
+      if (auth.role === 'husk' && !isHuskHistoryTabAllowed(record.tabKey)) {
         return NextResponse.json(
           { error: 'Không có quyền xem lịch sử phân hệ khác' },
           { status: 403, headers: NO_STORE_HEADERS }
@@ -53,7 +57,7 @@ export async function GET(req: NextRequest) {
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
-    if (auth.role === 'husk' && tab !== 'husk_draft') {
+    if (auth.role === 'husk' && !isHuskHistoryTabAllowed(tab)) {
       return NextResponse.json(
         { error: 'Không có quyền xem lịch sử phân hệ khác' },
         { status: 403, headers: NO_STORE_HEADERS }
@@ -103,7 +107,7 @@ export async function POST(req: NextRequest) {
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
-    if (auth.role === 'husk' && body.tabKey !== 'husk_draft') {
+    if (auth.role === 'husk' && !isHuskHistoryTabAllowed(body.tabKey)) {
       return NextResponse.json(
         { error: 'Không có quyền lưu lịch sử phân hệ khác' },
         { status: 403, headers: NO_STORE_HEADERS }
@@ -178,7 +182,7 @@ export async function DELETE(req: NextRequest) {
     }
     if (auth.role === 'husk') {
       const existing = await getPayrollExportHistoryById(id);
-      if (existing && existing.tabKey !== 'husk_draft') {
+      if (existing && !isHuskHistoryTabAllowed(existing.tabKey)) {
         return NextResponse.json(
           { error: 'Không có quyền xóa lịch sử phân hệ khác' },
           { status: 403, headers: NO_STORE_HEADERS }

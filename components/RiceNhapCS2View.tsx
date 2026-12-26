@@ -35,9 +35,12 @@ import PayrollSaveStatusBadge from '@/components/PayrollSaveStatusBadge';
 import {
   loadTabPreference,
   recordPayrollExportHistory,
+  recordPayrollSnapshot,
   redownloadExcelPost,
   saveTabPreference,
 } from '@/lib/rice-payroll/client-history';
+import { collectProtectedBatchKeys } from '@/lib/rice-payroll/merge-engine';
+import { migrateBatchKeyedMap, resolveBatchMapValue } from '@/lib/rice-payroll/stable-keys';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -67,7 +70,16 @@ export default function RiceNhapCS2View() {
   const [allBatches, setAllBatches] = useState<RiceBatch[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [mergeFeedback, setMergeFeedback] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const allBatchesRef = useRef<RiceBatch[]>([]);
+  const selectedMonthKeyRef = useRef<string>('');
+  const loadedFileNameRef = useRef<string>('');
+  const xuatTroOverridesRef = useRef<Record<string, boolean>>({});
+  const customBatchPricesRef = useRef<Record<string, number>>({});
+  const customNhapTonsRef = useRef<Record<string, number>>({});
+  const customXuatTonsRef = useRef<Record<string, number>>({});
+  const autoSavePayloadRef = useRef<unknown>(null);
 
   // ── State: tháng chọn ───────────────────────────────────────────────────
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>('');
@@ -140,8 +152,16 @@ export default function RiceNhapCS2View() {
   const [loadedFileName, setLoadedFileName] = useState('');
 
   // ─── Parse file Excel (hoặc nạp dữ liệu mẫu) ────────────────────────────
-  const applyParsedBatches = useCallback(async (batches: RiceBatch[]) => {
+  const applyParsedBatches = useCallback(async (batches: RiceBatch[], preserveCurrentMonth = false) => {
     setAllBatches(batches);
+    allBatchesRef.current = batches;
+    setXuatTroOverrides((prev) => migrateBatchKeyedMap(prev, batches));
+    setCustomBatchPrices((prev) => migrateBatchKeyedMap(prev, batches));
+    setCustomNhapTons((prev) => migrateBatchKeyedMap(prev, batches));
+    setCustomXuatTons((prev) => migrateBatchKeyedMap(prev, batches));
+    if (preserveCurrentMonth && selectedMonthKeyRef.current) {
+      return;
+    }
     // Lấy tháng từ cả ngày nhập (dryDate) và ngày xuất (dischargeDate) của CS2
     const cs2Dates: string[] = [];
     batches.forEach((b) => {
@@ -293,12 +313,12 @@ export default function RiceNhapCS2View() {
         if (typeof saved.iceUnitPricePerDay === 'number') {
           setIceUnitPricePerDay(saved.iceUnitPricePerDay);
         }
-        setXuatTroOverrides(saved.xuatTroOverrides || {});
+        setXuatTroOverrides(migrateBatchKeyedMap(saved.xuatTroOverrides || {}, allBatchesRef.current));
         if (typeof saved.priceCoTro === 'number') setPriceCoTro(saved.priceCoTro);
         if (typeof saved.priceKhongTro === 'number') setPriceKhongTro(saved.priceKhongTro);
-        setCustomBatchPrices(saved.customBatchPrices || {});
-        setCustomNhapTons(saved.customNhapTons || {});
-        setCustomXuatTons(saved.customXuatTons || {});
+        setCustomBatchPrices(migrateBatchKeyedMap(saved.customBatchPrices || {}, allBatchesRef.current));
+        setCustomNhapTons(migrateBatchKeyedMap(saved.customNhapTons || {}, allBatchesRef.current));
+        setCustomXuatTons(migrateBatchKeyedMap(saved.customXuatTons || {}, allBatchesRef.current));
         if (saved.workerAdvances) setWorkerAdvances(saved.workerAdvances);
         if (saved.workerSalaries) setWorkerSalaries(saved.workerSalaries);
       } else {
@@ -367,6 +387,31 @@ export default function RiceNhapCS2View() {
     handleHydrateCS2(null);
   };
 
+  useEffect(() => {
+    allBatchesRef.current = allBatches;
+  }, [allBatches]);
+  useEffect(() => {
+    selectedMonthKeyRef.current = selectedMonthKey;
+  }, [selectedMonthKey]);
+  useEffect(() => {
+    loadedFileNameRef.current = loadedFileName;
+  }, [loadedFileName]);
+  useEffect(() => {
+    xuatTroOverridesRef.current = xuatTroOverrides;
+  }, [xuatTroOverrides]);
+  useEffect(() => {
+    customBatchPricesRef.current = customBatchPrices;
+  }, [customBatchPrices]);
+  useEffect(() => {
+    customNhapTonsRef.current = customNhapTons;
+  }, [customNhapTons]);
+  useEffect(() => {
+    customXuatTonsRef.current = customXuatTons;
+  }, [customXuatTons]);
+  useEffect(() => {
+    autoSavePayloadRef.current = cs2AutoSavePayload;
+  }, [cs2AutoSavePayload]);
+
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
@@ -374,12 +419,34 @@ export default function RiceNhapCS2View() {
 
       setIsParsing(true);
       setParseError(null);
-      setAllBatches([]);
-      setSelectedMonthKey('');
+      setMergeFeedback(null);
 
       try {
+        if (selectedMonthKeyRef.current) {
+          await recordPayrollSnapshot({
+            tabKey: 'cs2_duong',
+            monthKey: selectedMonthKeyRef.current,
+            facilityKey: 'CS2',
+            sourceFileName: loadedFileNameRef.current,
+            entryType: 'pre_upload_backup',
+            stateSnapshot: autoSavePayloadRef.current,
+          });
+        }
+
         const formData = new FormData();
         formData.append('file', file);
+        const protectedKeys = Array.from(
+          collectProtectedBatchKeys(
+            allBatchesRef.current,
+            xuatTroOverridesRef.current,
+            customBatchPricesRef.current,
+            customNhapTonsRef.current,
+            customXuatTonsRef.current
+          )
+        );
+        if (protectedKeys.length > 0) {
+          formData.append('protectedKeys', JSON.stringify(protectedKeys));
+        }
 
         const res = await fetch('/api/rice-payroll/parse', {
           method: 'POST',
@@ -395,14 +462,27 @@ export default function RiceNhapCS2View() {
           batches: RiceBatch[];
           fileName?: string;
           source?: 'db' | 'sample';
+          mergeStats?: {
+            addedCount: number;
+            updatedCount: number;
+            preservedEditedCount: number;
+            preservedArchivedCount: number;
+          };
         };
         setMasterSourceType(data.source === 'db' ? 'db' : 'sample');
         setLoadedFileName(data.fileName || file.name);
-        await applyParsedBatches(data.batches ?? []);
+        await applyParsedBatches(data.batches ?? [], Boolean(selectedMonthKeyRef.current));
+        if (data.mergeStats) {
+          setMergeFeedback(
+            `Đã trộn an toàn file mới: +${data.mergeStats.addedCount} lô mới, giữ nguyên ${data.mergeStats.preservedEditedCount} lô đã chỉnh & ${data.mergeStats.preservedArchivedCount} lô tháng cũ (đã lưu bản dự phòng).`
+          );
+          setTimeout(() => setMergeFeedback(null), 6000);
+        }
       } catch (err) {
         setParseError(err instanceof Error ? err.message : String(err));
       } finally {
         setIsParsing(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
       }
     },
     [applyParsedBatches],
@@ -440,7 +520,8 @@ export default function RiceNhapCS2View() {
         const batchId = b.id ?? `nhap-${idx}`;
         // Áp dụng quy tắc làm tròn chuẩn (< 600 kg làm tròn xuống, >= 600 kg làm tròn lên; vd 117.540 kg -> 117 tấn)
         const defaultTons = roundRiceTons(b.dryWeightKg);
-        const tons = customNhapTons[batchId] !== undefined ? customNhapTons[batchId] : defaultTons;
+        const overrideNhap = resolveBatchMapValue(customNhapTons, b);
+        const tons = overrideNhap !== undefined ? overrideNhap : defaultTons;
         const pricePerTon = getPriceForRiceType(b.riceType, ricePrices);
         const thanhTienNhap = tons * pricePerTon;
         const thanhTienChumLo = tons * chumLoPrice;
@@ -512,16 +593,19 @@ export default function RiceNhapCS2View() {
       .slice()
       .sort((a, b) => parseDate(a.dischargeDate).getTime() - parseDate(b.dischargeDate).getTime())
       .map((b) => {
+        const overrideTro = resolveBatchMapValue(xuatTroOverrides, b);
         const isCoTro =
-          xuatTroOverrides[b.id] !== undefined
-            ? xuatTroOverrides[b.id]
+          overrideTro !== undefined
+            ? overrideTro
             : getDefaultClassification(b);
         const defaultTons = getDefaultTons(b);
-        const tons = customXuatTons[b.id] !== undefined ? customXuatTons[b.id] : defaultTons;
+        const overrideXuatTons = resolveBatchMapValue(customXuatTons, b);
+        const tons = overrideXuatTons !== undefined ? overrideXuatTons : defaultTons;
         const defaultPrice = isCoTro ? priceCoTro : priceKhongTro;
+        const overridePrice = resolveBatchMapValue(customBatchPrices, b);
         const unitPrice =
-          customBatchPrices[b.id] !== undefined
-            ? customBatchPrices[b.id]
+          overridePrice !== undefined
+            ? overridePrice
             : defaultPrice;
         const thanhTien = tons * unitPrice;
         const kg = b.dryWeightKg || 0;
@@ -1018,6 +1102,26 @@ export default function RiceNhapCS2View() {
               sourceType={masterSourceType}
               sourceFileName={loadedFileName}
               onResetToSampleMaster={handleResetToSampleMaster}
+              onSaveVersion={async (note) => {
+                await flushNow();
+                const res = await recordPayrollSnapshot({
+                  tabKey: 'cs2_duong',
+                  monthKey: selectedMonthKey,
+                  facilityKey: 'CS2',
+                  sourceFileName: loadedFileName,
+                  entryType: 'manual_snapshot',
+                  note,
+                  summary: {
+                    totalBatches: nhapBatches.length + xuatBatches.length,
+                    totalTons:
+                      nhapBatches.reduce((s, b) => s + (b.roundedTons || 0), 0) +
+                      xuatSummary.totalTons,
+                    totalAmount: totalTienCanChi,
+                  },
+                  stateSnapshot: cs2AutoSavePayload,
+                });
+                return res !== 'error';
+              }}
               onRestoreSnapshot={(snap, rec) => {
                 if (rec.monthKey) setSelectedMonthKey(rec.monthKey);
                 handleHydrateCS2((snap as CS2SavedPayload) || null);
@@ -1130,6 +1234,9 @@ export default function RiceNhapCS2View() {
           )}
           {parseError && (
             <p className="mt-2 text-xs font-semibold text-rose-600">⚠️ {parseError}</p>
+          )}
+          {mergeFeedback && (
+            <p className="mt-2 text-xs font-semibold text-emerald-700">✅ {mergeFeedback}</p>
           )}
         </div>
 

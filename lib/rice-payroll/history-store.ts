@@ -8,7 +8,11 @@ import {
 } from '@/lib/db';
 import { PayrollTabKey } from './state-store';
 
+export type PayrollHistoryEntryType = 'export' | 'manual_snapshot' | 'pre_upload_backup';
+
 export interface PayrollHistorySummary {
+  entryType?: PayrollHistoryEntryType;
+  note?: string;
   totalBatches?: number;
   totalTons?: number;
   totalAmount?: number;
@@ -133,7 +137,7 @@ export async function savePayrollExportHistory(
 export async function listPayrollExportHistory(
   tabKey: PayrollTabKey,
   monthKey?: string,
-  limit = 40
+  limit = 60
 ): Promise<PayrollExportRecord[]> {
   // 1. PostgreSQL
   try {

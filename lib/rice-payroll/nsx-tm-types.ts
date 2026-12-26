@@ -35,6 +35,12 @@ export type NSXTMEntryOrigin =
 
 export interface NSXTMEntry {
   id: string;
+  /** Khóa tất định theo nội dung dòng Excel để giữ nguyên dòng đã chỉnh khi nạp lại file mới */
+  sourceKey?: string;
+  /** Đánh dấu dòng đã được người dùng chỉnh sửa trên web (đội, kg, tấn, giá, mô tả, tách mẻ) */
+  userEdited?: boolean;
+  /** Đánh dấu dòng đã bị khóa đơn giá riêng (không tự ghi đè khi đổi giá hàng loạt nếu cần) */
+  priceLocked?: boolean;
   source: NSXTMSource;
   entryOrigin?: NSXTMEntryOrigin;
   sourceFacility?: string;   // Nơi sấy nguồn (CƠ SỞ I, CƠ SỞ II, LỢI CHẲNG...)
@@ -103,4 +109,3 @@ export interface NSXTMTeamSummary {
   totalVoBonMoney: number;
   grandTotalMoney: number;
 }
-

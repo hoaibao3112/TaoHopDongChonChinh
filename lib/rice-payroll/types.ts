@@ -16,6 +16,8 @@ export interface RawRiceRow {
 
 export interface RiceBatch {
   id: string;
+  /** ID dạng cũ (batch-${r}-${batchCode}) để tự động khớp và nâng cấp dữ liệu đã lưu trước đó */
+  legacyId?: string;
   batchCode: string;
   customerName: string;
   vehicleName: string;
