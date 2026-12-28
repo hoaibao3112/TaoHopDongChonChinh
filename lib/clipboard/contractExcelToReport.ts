@@ -405,10 +405,10 @@ export function formatCompactDateRanges(
 }
 
 function formatTonsLabel(kg: number): string {
-  const tons = kg / 1000;
+  const tons = Math.round(kg / 1000);
   return `${new Intl.NumberFormat('vi-VN', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   }).format(tons)} tấn`;
 }
 
@@ -740,7 +740,7 @@ export function generateContractReportFromExcelBuffer(
         options.rowAdjustments?.[adjKey] || options.rowAdjustments?.[String(c.rowIndex)];
       const manualExcluded = Boolean(override?.excluded);
       const manualEarlyKg = Math.max(0, Math.round(override?.earlyReceivedKg ?? 0));
-      const planKg = manualExcluded ? 0 : Math.max(0, afterExcessKg - manualEarlyKg);
+      const planKg = manualExcluded ? 0 : Math.max(0, Math.round(afterExcessKg - manualEarlyKg));
 
       const amountVnd =
         c.actualReceivedKg > 0 || excessOffsetKg > 0 || manualEarlyKg > 0

@@ -297,8 +297,8 @@ export function buildPurchasePlanMonth(
     const totalAmountVnd = activeEntries.reduce((s, e) => s + e.finalAmountVnd, 0);
     return {
       contractsCount: uniqueContracts.size,
-      totalKg,
-      totalTons: Number((totalKg / 1000).toFixed(1)),
+      totalKg: Math.round(totalKg),
+      totalTons: Math.round(totalKg / 1000),
       totalAmountVnd: Math.round(totalAmountVnd),
       rows: activeEntries.map((e) => e.row),
       entries,
@@ -342,8 +342,8 @@ export function buildPurchasePlanMonth(
       dry,
       fresh,
       totalContractsCount: allContracts.size,
-      totalKg,
-      totalTons: Number((totalKg / 1000).toFixed(1)),
+      totalKg: Math.round(totalKg),
+      totalTons: Math.round(totalKg / 1000),
       totalAmountVnd: dry.totalAmountVnd + fresh.totalAmountVnd,
     });
   }
@@ -353,14 +353,14 @@ export function buildPurchasePlanMonth(
   return {
     monthKey,
     days,
-    dryTotalKg,
-    dryTotalTons: Number((dryTotalKg / 1000).toFixed(1)),
+    dryTotalKg: Math.round(dryTotalKg),
+    dryTotalTons: Math.round(dryTotalKg / 1000),
     dryTotalAmountVnd: Math.round(dryTotalAmountVnd),
-    freshTotalKg,
-    freshTotalTons: Number((freshTotalKg / 1000).toFixed(1)),
+    freshTotalKg: Math.round(freshTotalKg),
+    freshTotalTons: Math.round(freshTotalKg / 1000),
     freshTotalAmountVnd: Math.round(freshTotalAmountVnd),
-    totalKg,
-    totalTons: Number((totalKg / 1000).toFixed(1)),
+    totalKg: Math.round(totalKg),
+    totalTons: Math.round(totalKg / 1000),
     totalAmountVnd: Math.round(dryTotalAmountVnd + freshTotalAmountVnd),
     adjustableEntries,
     offsetCount,

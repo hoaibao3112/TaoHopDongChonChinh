@@ -314,5 +314,22 @@ describe('contractExcelToReport', () => {
     });
     expect(noOffsetRes.days.find((d) => d.dateIso === '2026-12-29')?.totalKg).toBe(160000);
     expect(noOffsetRes.days.find((d) => d.dateIso === '2026-12-30')?.totalKg).toBe(200000);
+
+    // 5. Làm tròn số tấn ở mục GHI CHÚ không để số thập phân (50.600 kg -> 51 tấn)
+    const roundAoa: unknown[][] = [
+      ['KCS KÝ HĐ', 'NGÀY KÝ', 'SỐ HĐ', 'LOẠI HỢP ĐỒNG (GIÁ)', 'NHÀ CUNG CẤP', 'LOẠI HỢP ĐỒNG (LÚA)', 'LOẠI LÚA', 'NGÀY NHẬN HÀNG DỰ KIẾN', 'SỐ LƯỢNG HĐ KG', 'SỐ LƯỢNG THỰC TẾ NHẬN KG', 'SỐ LƯỢNG CÒN LẠI KG', 'TRẠNG THÁI HĐ', 'GHI CHÚ'],
+      ['ĐẠT', '20/12/2026', '01/HT', 'CỐ ĐỊNH', 'NCC A', 'LÚA TƯƠI', 'OM18', '29/12/2026', 50600, 0, 50600, 'MỚI', 'LƯỢNG DỰ KIẾN'],
+      ['ĐẠT', '20/12/2026', '02/HT', 'CỐ ĐỊNH', 'NCC B', 'NẾP TƯƠI', '4625', '29/12/2026', 100000, 0, 100000, 'MỚI', ''],
+    ];
+    const rws = XLSX.utils.aoa_to_sheet(roundAoa);
+    const rwb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(rwb, rws, 'CHI TIẾT HĐ 2026');
+    const rbuf = XLSX.write(rwb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const roundRes = generateContractReportFromExcelBuffer(rbuf, {
+      reportDate: '2026-12-28',
+      fromDate: '2026-12-29',
+    });
+    expect(roundRes.reportText).toContain('chỉ lúa tươi om18 (51 tấn) là lượng dự kiến');
+    expect(roundRes.reportText).not.toContain('50,6');
   });
 });

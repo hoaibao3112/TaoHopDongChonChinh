@@ -36,8 +36,8 @@ function formatMoneyVN(vnd: number): string {
 function formatTonsVN(tons: number): string {
   return new Intl.NumberFormat('vi-VN', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 1,
-  }).format(tons);
+    maximumFractionDigits: 0,
+  }).format(Math.round(tons));
 }
 
 function getFrameColorClasses(level: PlanColorLevel): string {
@@ -334,11 +334,11 @@ export default function PurchasePlanCalendarView() {
     const totalKg = dryKg + freshKg;
     return {
       hiddenInMonth,
-      dryTons: Number((dryKg / 1000).toFixed(1)),
+      dryTons: Math.round(dryKg / 1000),
       dryVnd: Math.round(dryVnd),
-      freshTons: Number((freshKg / 1000).toFixed(1)),
+      freshTons: Math.round(freshKg / 1000),
       freshVnd: Math.round(freshVnd),
-      totalTons: Number((totalKg / 1000).toFixed(1)),
+      totalTons: Math.round(totalKg / 1000),
       totalVnd: Math.round(dryVnd + freshVnd),
     };
   }, [monthSummary, hiddenSet]);

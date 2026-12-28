@@ -340,4 +340,68 @@ describe('purchase-plan calendar parser & thresholds', () => {
     expect(excludedDec.days.find((d) => d.dayNumber === 29)?.fresh.totalKg).toBe(0);
     expect(excludedDec.days.find((d) => d.dayNumber === 29)?.fresh.entries.find((e) => e.rowKey === chiBKey)?.manualExcluded).toBe(true);
   });
+
+  it('rounds all tonnage outputs (totalTons, dryTotalTons, freshTotalTons) to whole integers without decimal places', () => {
+    const rows: ParsedContractRow[] = [
+      {
+        rowIndex: 1,
+        kcs: 'ĐẠT',
+        signDate: '20/12/2026',
+        signMonthKey: '12/2026',
+        contractNo: '09/TĐ',
+        priceType: 'CỐ ĐỊNH',
+        supplier: 'LÀM TRÒN KG',
+        riceForm: 'LÚA TƯƠI',
+        variety: 'OM18',
+        expectedDate: '29/12/2026',
+        expectedMonthKey: '12/2026',
+        expectedTs: Date.UTC(2026, 11, 29),
+        contractKg: 489531,
+        unitPrice: 7000,
+        contractAmount: 3426717000,
+        deposit: 0,
+        depositBank: '-',
+        depositDeducted: 0,
+        depositRemaining: 0,
+        receivedKg: 0,
+        remainingKg: 489531,
+        signedRemainingKg: 489531,
+        status: 'MỚI',
+      },
+      {
+        rowIndex: 2,
+        kcs: 'ĐẠT',
+        signDate: '20/12/2026',
+        signMonthKey: '12/2026',
+        contractNo: '10/TĐ',
+        priceType: 'CỐ ĐỊNH',
+        supplier: 'LÀM TRÒN KHÔ',
+        riceForm: 'LÚA KHÔ',
+        variety: 'OM18',
+        expectedDate: '29/12/2026',
+        expectedMonthKey: '12/2026',
+        expectedTs: Date.UTC(2026, 11, 29),
+        contractKg: 50200,
+        unitPrice: 8000,
+        contractAmount: 401600000,
+        deposit: 0,
+        depositBank: '-',
+        depositDeducted: 0,
+        depositRemaining: 0,
+        receivedKg: 0,
+        remainingKg: 50200,
+        signedRemainingKg: 50200,
+        status: 'MỚI',
+      },
+    ];
+
+    const summary = buildPurchasePlanMonth(rows, '12/2026', true);
+    const day29 = summary.days.find((d) => d.dayNumber === 29);
+    expect(day29?.fresh.totalTons).toBe(490);
+    expect(day29?.dry.totalTons).toBe(50);
+    expect(day29?.totalTons).toBe(540);
+    expect(summary.freshTotalTons).toBe(490);
+    expect(summary.dryTotalTons).toBe(50);
+    expect(summary.totalTons).toBe(540);
+  });
 });

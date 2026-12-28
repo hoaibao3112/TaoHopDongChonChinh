@@ -14,8 +14,8 @@ function formatMoneyVN(vnd: number): string {
 function formatTonsVN(tons: number): string {
   return new Intl.NumberFormat('vi-VN', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 1,
-  }).format(tons);
+    maximumFractionDigits: 0,
+  }).format(Math.round(tons));
 }
 
 function drawRoundedRect(
