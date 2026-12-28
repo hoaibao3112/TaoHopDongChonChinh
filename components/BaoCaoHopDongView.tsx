@@ -2,14 +2,17 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LICH_KCS_OPTIONS } from '@/lib/lich-hop-dong/kcs-options';
-import {
-  copyRichZaloToClipboard,
-  copyStyledLinesAsImage,
-} from '@/lib/clipboard/richZaloCopy';
+import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import {
   SAMPLE_CONTRACT_REPORT_TEXT,
   parseContractReportText,
 } from '@/lib/clipboard/contractPlanReport';
+import {
+  buildVisualContractReportFromExcel,
+  buildVisualContractReportFromText,
+  formatTonsNumber,
+} from '@/lib/clipboard/contractVisualReport';
+import ContractVisualBoard from '@/components/ContractVisualBoard';
 import {
   ContractRowAdjustment,
   ExcelContractRow,
@@ -37,7 +40,10 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
   const twoDaysAgoIso = useMemo(() => addDaysIso(todayIso, -2), [todayIso]);
 
   const [rawText, setRawText] = useState<string>('');
-  const [copyStatus, setCopyStatus] = useState<'idle' | 'text' | 'image'>('idle');
+  const [visualSource, setVisualSource] = useState<'excel' | 'text'>('excel');
+  const [groupIdenticalDays, setGroupIdenticalDays] = useState<boolean>(true);
+  const [showTextDrawer, setShowTextDrawer] = useState<boolean>(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'text'>('idle');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -75,9 +81,40 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
 
   const handleChangeText = (val: string) => {
     setRawText(val);
+    setVisualSource('text');
   };
 
   const parsed = useMemo(() => parseContractReportText(rawText), [rawText]);
+
+  const visualReport = useMemo(() => {
+    if (visualSource === 'excel' && excelSummary && excelSummary.days.length > 0) {
+      return buildVisualContractReportFromExcel(excelSummary, {
+        reportDateIso: reportDate,
+        fromDateIso: fromDate,
+        newlySignedDateIso: newlySignedDate.trim() || undefined,
+        kcsFilter,
+        groupIdenticalDays,
+      });
+    }
+    if (rawText.trim()) {
+      const fromText = buildVisualContractReportFromText(rawText, {
+        groupIdenticalDays,
+        newlySignedDateIso: newlySignedDate.trim() || undefined,
+        kcsLabel: kcsFilter !== 'ALL' ? kcsFilter : undefined,
+      });
+      return fromText.rows.length > 0 ? fromText : null;
+    }
+    return null;
+  }, [
+    visualSource,
+    excelSummary,
+    reportDate,
+    fromDate,
+    newlySignedDate,
+    kcsFilter,
+    groupIdenticalDays,
+    rawText,
+  ]);
 
   const showTempMessage = (msg: string) => {
     setErrorMessage(null);
@@ -122,14 +159,15 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
       });
 
       setExcelSummary(result);
+      setVisualSource('excel');
 
       if (result.reportText) {
-        handleChangeText(result.reportText);
+        setRawText(result.reportText);
         showTempMessage(
           `Đã nạp "${fileName}" (${result.days.length} ngày kế hoạch, ${result.totalRows} dòng hợp đồng MỚI/ĐANG NHẬN).`
         );
       } else {
-        handleChangeText('');
+        setRawText('');
         setErrorMessage(
           result.warnings[0] ||
             `Không tìm thấy kế hoạch hợp đồng phù hợp trong "${fileName}".`
@@ -353,7 +391,8 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
 
   const handlePasteFromClipboard = async () => {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
-      showTempMessage('Trình duyệt không hỗ trợ đọc clipboard tự động — anh hãy bấm Ctrl + V trực tiếp vào ô nhập nhé.');
+      setShowTextDrawer(true);
+      showTempMessage('Trình duyệt không hỗ trợ đọc clipboard tự động — hãy mở khung bên dưới và bấm Ctrl + V nhé.');
       return;
     }
     try {
@@ -363,9 +402,10 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
         return;
       }
       handleChangeText(clipText);
-      showTempMessage('Đã dán nội dung từ Clipboard và tự động định dạng màu!');
+      showTempMessage('Đã dán nội dung và rút gọn thành Ảnh Báo Cáo!');
     } catch {
-      showTempMessage('Không đọc được Clipboard — anh bấm chuột vào ô bên trái rồi nhấn Ctrl + V nhé.');
+      setShowTextDrawer(true);
+      showTempMessage('Không đọc được Clipboard — hãy bấm vào ô văn bản bên dưới rồi nhấn Ctrl + V nhé.');
     }
   };
 
@@ -375,28 +415,16 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
     if (ok) {
       setCopyStatus('text');
       window.setTimeout(() => setCopyStatus('idle'), 2500);
-      showTempMessage('Đã copy văn bản định dạng chuẩn! Qua Zalo ấn Ctrl + V.');
+      showTempMessage('Đã copy văn bản thuần định dạng! Qua Zalo ấn Ctrl + V.');
     } else {
-      showTempMessage('Không thể truy cập Clipboard — anh bôi đen khung xem trước rồi bấm Ctrl + C.');
-    }
-  };
-
-  const handleCopyImage = async () => {
-    if (!parsed.normalizedPlainText.trim()) return;
-    const ok = await copyStyledLinesAsImage(parsed.lines);
-    if (ok) {
-      setCopyStatus('image');
-      window.setTimeout(() => setCopyStatus('idle'), 2500);
-      showTempMessage('Đã copy ẢNH CÓ MÀU! Qua Zalo ấn Ctrl + V để gửi ảnh giữ màu 100%.');
-    } else {
-      showTempMessage('Trình duyệt không hỗ trợ copy ảnh vào Clipboard — anh dùng nút Copy Văn Bản nhé.');
+      showTempMessage('Không thể truy cập Clipboard — bạn mở khung văn bản để copy thủ công nhé.');
     }
   };
 
   const handleNormalizeInputBox = () => {
     if (!parsed.normalizedPlainText) return;
     handleChangeText(parsed.normalizedPlainText);
-    showTempMessage('Đã căn chỉnh khoảng cách chuẩn trong ô nhập!');
+    showTempMessage('Đã căn chỉnh khoảng cách chuẩn trong ô văn bản!');
   };
 
   return (
@@ -406,16 +434,15 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 border border-emerald-400/30 px-3 py-1 text-[11px] font-bold text-emerald-200">
-              <span>📑</span>
-              <span>BÁO CÁO KẾ HOẠCH NHẬN LÚA THEO HỢP ĐỒNG · ZALO</span>
+              <span>🖼️</span>
+              <span>BÁO CÁO KẾ HOẠCH NHẬN LÚA THEO HỢP ĐỒNG · HÌNH ẢNH MÀU</span>
             </div>
             <h1 className="mt-2 text-xl sm:text-2xl font-black tracking-tight">
               Báo Cáo Hợp Đồng
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-300">
-              Dán nội dung báo cáo hằng ngày vào ô bên trái — tự động căn khoảng cách dòng, tô màu{' '}
-              <strong className="text-rose-300">Đỏ</strong> / <strong className="text-emerald-300">Xanh lá</strong>,{' '}
-              <strong>In đậm</strong> &amp; <em>In nghiêng</em> đúng chuẩn để gửi Zalo.
+              Nạp file Excel hợp đồng (hoặc dán báo cáo cũ) để tự động gom giống lúa, gộp các ngày giống nhau và xuất{' '}
+              <strong className="text-emerald-300">Ảnh Báo Cáo Màu Sắc</strong> ngắn gọn gửi Zalo.
             </p>
           </div>
 
@@ -424,16 +451,16 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
               <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
                 Số Ngày Kế Hoạch
               </div>
-              <div className="text-lg font-black text-white font-mono">
-                {parsed.stats.dayCount} ngày
+              <div className="text-lg font-black text-white font-mono tabular-nums">
+                {visualReport ? `${visualReport.totalDays} ngày` : '0 ngày'}
               </div>
             </div>
             <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2 text-right">
               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200">
                 Tổng Lượng Nhận
               </div>
-              <div className="text-lg font-black text-emerald-300 font-mono">
-                {formatNumberVi(parsed.stats.totalKg)} kg
+              <div className="text-lg font-black text-emerald-300 font-mono tabular-nums">
+                {visualReport ? `${formatTonsNumber(visualReport.totalKg)} tấn` : '0 tấn'}
               </div>
             </div>
           </div>
@@ -952,126 +979,140 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
         )}
       </section>
 
-      {/* 2 Cột: Nhập liệu & Xem trước có màu */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* CỘT TRÁI: Ô dán nội dung thô */}
-        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h2 className="text-sm font-black uppercase tracking-wider text-slate-900">
-                1. Dán Nội Dung Báo Cáo Vào Đây
-              </h2>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Không lưu nháp cũ — mỗi lần mở trang nạp file Excel mới hoặc dán nội dung trực tiếp
+      {/* KẾT QUẢ CHÍNH: ẢNH BÁO CÁO MÀU SẮC RÚT GỌN */}
+      {visualReport ? (
+        <ContractVisualBoard
+          report={visualReport}
+          groupIdenticalDays={groupIdenticalDays}
+          onToggleGroupIdenticalDays={setGroupIdenticalDays}
+          onNotify={showTempMessage}
+          onError={(msg) => setErrorMessage(msg)}
+        />
+      ) : (
+        <section className="rounded-3xl border border-dashed border-zinc-300 bg-white p-8 sm:p-10 text-center space-y-4">
+          <div className="mx-auto max-w-md space-y-1.5">
+            <h2 className="text-base font-bold text-zinc-900">
+              Chưa có dữ liệu báo cáo để vẽ ảnh
+            </h2>
+            <p className="text-sm sm:text-xs text-zinc-500">
+              Hãy nạp File Excel Hợp Đồng ở trên, dùng File Mẫu Hệ Thống, hoặc dán báo cáo văn bản dài vào để chuyển sang Ảnh Màu Rút Gọn.
+            </p>
+            {rawText.trim() && (
+              <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+                Chưa nhận diện được các ngày kế hoạch từ đoạn văn bản hiện tại (mỗi ngày cần dạng &quot;1. Kế hoạch nhận lúa THỨ ... ngày DD/MM/YYYY là ... kg&quot;).
               </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => void handlePasteFromClipboard()}
-                className="rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition cursor-pointer active:scale-95"
-              >
-                📋 Dán Nhanh
-              </button>
-              <button
-                type="button"
-                onClick={handleNormalizeInputBox}
-                title="Tự động căn đều khoảng trắng và dòng trống ngay trong ô nhập"
-                className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 transition cursor-pointer"
-              >
-                ✨ Căn Khoảng Cách
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeText(SAMPLE_CONTRACT_REPORT_TEXT)}
-                className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-800 transition cursor-pointer"
-              >
-                📝 Mẫu Chuẩn
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeText('')}
-                className="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-700 transition cursor-pointer"
-              >
-                🗑️ Xóa
-              </button>
-            </div>
+            )}
           </div>
-
-          <textarea
-            value={rawText}
-            onChange={(e) => handleChangeText(e.target.value)}
-            rows={24}
-            placeholder="Dán nội dung báo cáo kế hoạch nhận lúa theo hợp đồng vào đây..."
-            className="w-full rounded-2xl border border-slate-300 bg-slate-50/70 p-4 font-sans text-xs sm:text-sm text-slate-800 leading-relaxed focus:border-emerald-500 focus:bg-white focus:outline-none shadow-inner resize-y"
-          />
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-sm sm:text-xs font-bold text-white shadow-xs transition cursor-pointer"
+            >
+              📂 Nạp File Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLoadSampleWorkbook()}
+              disabled={isLoadingSample}
+              className="rounded-xl border border-zinc-300 bg-zinc-50 hover:bg-zinc-100 px-4 py-2 text-sm sm:text-xs font-bold text-zinc-800 transition cursor-pointer disabled:opacity-50"
+            >
+              {isLoadingSample ? '⏳ Đang nạp...' : '📄 Dùng File Mẫu Hệ Thống'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handlePasteFromClipboard()}
+              className="rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 px-4 py-2 text-sm sm:text-xs font-bold text-sky-800 transition cursor-pointer"
+            >
+              📋 Dán Báo Cáo Dài → Tạo Ảnh
+            </button>
+          </div>
         </section>
+      )}
 
-        {/* CỘT PHẢI: Kết quả đã tô màu & căn khoảng cách chuẩn */}
-        <section className="rounded-3xl border-2 border-emerald-400 bg-gradient-to-br from-emerald-50/60 via-teal-50/30 to-white p-5 shadow-md space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 pb-3">
-            <div>
-              <h2 className="text-sm font-black uppercase tracking-wider text-emerald-950">
-                2. Kết Quả Định Dạng Màu (Gửi Zalo)
-              </h2>
-              <p className="text-[11px] text-emerald-800 mt-0.5">
-                Đã tự động căn dòng trống giữa các ngày, tô màu &amp; in đậm/nghiêng đúng mẫu
-              </p>
-            </div>
+      {/* KHUNG PHỤ THU GỌN: Dán văn bản cũ để chuyển thành ảnh hoặc xem/copy chữ thuần */}
+      <section className="rounded-2xl bg-white ring-1 ring-zinc-950/8 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-zinc-50/70">
+          <button
+            type="button"
+            onClick={() => setShowTextDrawer((v) => !v)}
+            className="inline-flex items-center gap-2 text-sm sm:text-xs font-bold text-zinc-700 hover:text-zinc-950 cursor-pointer"
+          >
+            <span>{showTextDrawer ? '▾' : '▸'}</span>
+            <span>📝 Dán văn bản báo cáo dài để tạo ảnh / Xem lại chữ thuần</span>
+            {rawText.trim() && (
+              <span className="rounded-full bg-zinc-200/80 px-2 py-0.5 text-[10px] font-bold text-zinc-700">
+                {parsed.stats.dayCount} ngày
+              </span>
+            )}
+          </button>
 
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handlePasteFromClipboard()}
+              className="rounded-lg bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs font-bold text-white transition cursor-pointer"
+            >
+              📋 Dán Nhanh → Tạo Ảnh
+            </button>
+            {parsed.normalizedPlainText.trim() && (
               <button
                 type="button"
                 onClick={() => void handleCopyRichText()}
-                disabled={!parsed.normalizedPlainText.trim()}
-                className={`rounded-xl px-4 py-2 text-xs font-black shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${
-                  copyStatus === 'text'
-                    ? 'bg-emerald-600 text-white ring-2 ring-emerald-400 scale-102'
-                    : 'bg-emerald-700 hover:bg-emerald-800 text-white active:scale-95'
-                }`}
+                className="rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700 transition cursor-pointer"
               >
-                <span>{copyStatus === 'text' ? '✓' : '📋'}</span>
-                <span>{copyStatus === 'text' ? 'Đã Copy Chữ!' : 'Copy Văn Bản'}</span>
+                {copyStatus === 'text' ? '✓ Đã Copy Chữ' : 'Copy Chữ Thuần'}
               </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyImage()}
-                disabled={!parsed.normalizedPlainText.trim()}
-                className={`rounded-xl px-4 py-2 text-xs font-black shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${
-                  copyStatus === 'image'
-                    ? 'bg-indigo-600 text-white ring-2 ring-indigo-400 scale-102'
-                    : 'bg-indigo-700 hover:bg-indigo-800 text-white active:scale-95'
-                }`}
-                title="Chụp khung báo cáo thành ảnh sắc nét vào Clipboard để dán Ctrl + V vào Zalo giữ 100% màu sắc"
-              >
-                <span>{copyStatus === 'image' ? '✓' : '📸'}</span>
-                <span>{copyStatus === 'image' ? 'Đã Copy Ảnh!' : 'Copy Ảnh Có Màu'}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-blue-200 bg-[#eef5ff]/80 p-3 sm:p-4 shadow-inner max-h-[640px] overflow-y-auto">
-            {parsed.normalizedPlainText.trim() ? (
-              <div
-                className="rounded-2xl border border-blue-100 bg-white p-4 sm:p-5 text-xs sm:text-sm leading-relaxed shadow-2xs select-all"
-                dangerouslySetInnerHTML={{ __html: parsed.html }}
-              />
-            ) : (
-              <div className="py-16 text-center text-xs font-medium text-slate-400">
-                Chưa có nội dung — hãy dán báo cáo vào ô bên trái để xem kết quả có màu.
-              </div>
             )}
           </div>
+        </div>
 
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            💡 <strong>Mẹo dán vào Zalo:</strong> Nếu dán bằng nút <strong>Copy Văn Bản</strong> mà Zalo PC tự bỏ màu
-            chữ (chỉ giữ in đậm/nghiêng), anh bấm nút <strong>📸 Copy Ảnh Có Màu</strong> rồi ấn{' '}
-            <strong>Ctrl + V</strong> vào Zalo để giữ nguyên 100% màu đỏ/xanh như hình nhé!
-          </p>
-        </section>
-      </div>
+        {showTextDrawer && (
+          <div className="border-t border-zinc-950/8 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-zinc-500">
+                Dán nội dung báo cáo văn bản dài vào đây — Ảnh Báo Cáo phía trên sẽ tự động cập nhật theo văn bản này.
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleNormalizeInputBox}
+                  className="rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700 transition cursor-pointer"
+                >
+                  ✨ Căn Khoảng Cách
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeText(SAMPLE_CONTRACT_REPORT_TEXT)}
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 transition cursor-pointer"
+                >
+                  📝 Nạp Mẫu Văn Bản
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRawText('');
+                    if (excelSummary && excelSummary.days.length > 0) {
+                      setVisualSource('excel');
+                    }
+                  }}
+                  className="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700 transition cursor-pointer"
+                >
+                  🗑️ Xóa Văn Bản
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              value={rawText}
+              onChange={(e) => handleChangeText(e.target.value)}
+              rows={12}
+              placeholder="Dán đoạn báo cáo kế hoạch nhận lúa theo hợp đồng vào đây..."
+              className="w-full rounded-xl border border-zinc-300 bg-zinc-50/70 p-3.5 font-sans text-sm sm:text-xs text-zinc-800 leading-relaxed focus:border-emerald-500 focus:bg-white focus:outline-none resize-y"
+            />
+          </div>
+        )}
+      </section>
     </div>
   );
 }
