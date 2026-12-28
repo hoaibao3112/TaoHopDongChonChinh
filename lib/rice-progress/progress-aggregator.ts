@@ -4,6 +4,7 @@ import {
 } from '../contract-deduction/contract-parser';
 import { ContractGroup, ContractSheetRow } from '../contract-deduction/types';
 import {
+  countUniquePendingVehicles,
   DailyIntakeKhoRow,
   DailyIntakeTuoiRow,
   formatKgVN,
@@ -708,11 +709,9 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
       )
       : [];
 
-  const pendingVehiclesCount = new Set(
-    khoRows
-      .filter((r) => r.isPendingVehicle)
-      .map((r) => (r.phuongTien || r.id).trim().toUpperCase())
-  ).size;
+  const pendingKhoVehiclesCount = countUniquePendingVehicles(khoRows);
+  const pendingTuoiVehiclesCount = countUniquePendingVehicles(tuoiRows);
+  const pendingVehiclesCount = pendingKhoVehiclesCount + pendingTuoiVehiclesCount;
 
   const periodLabel =
     mode === 'day'
@@ -874,7 +873,19 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
     detailLines.push(carryoverNote);
   }
   if (pendingVehiclesCount > 0) {
-    detailLines.push(`* Ghi chú: hiện còn ${String(pendingVehiclesCount).padStart(2, '0')} phương tiện lúa khô chưa về, chờ thanh toán.`);
+    if (pendingTuoiVehiclesCount > 0 && pendingKhoVehiclesCount === 0) {
+      detailLines.push(
+        `* Ghi chú: hiện còn ${String(pendingTuoiVehiclesCount).padStart(2, '0')} phương tiện lúa tươi chưa về, chờ thanh toán.`
+      );
+    } else if (pendingKhoVehiclesCount > 0 && pendingTuoiVehiclesCount === 0) {
+      detailLines.push(
+        `* Ghi chú: hiện còn ${String(pendingKhoVehiclesCount).padStart(2, '0')} phương tiện lúa khô chưa về, chờ thanh toán.`
+      );
+    } else {
+      detailLines.push(
+        `* Ghi chú: hiện còn ${String(pendingVehiclesCount).padStart(2, '0')} phương tiện chưa về, chờ thanh toán (${String(pendingTuoiVehiclesCount).padStart(2, '0')} lúa tươi, ${String(pendingKhoVehiclesCount).padStart(2, '0')} lúa khô).`
+      );
+    }
   }
   if (!suppressMissingPlanWarning && missingPlanDatesDmy.length > 0) {
     detailLines.push(`* Thiếu tab kế hoạch ngày: ${missingPlanDatesDmy.join(', ')}.`);
@@ -895,6 +906,8 @@ export function buildProgressReport(input: BuildProgressReportInput): ProgressRe
     anomalies,
     missingPlanDatesDmy,
     pendingVehiclesCount,
+    pendingKhoVehiclesCount,
+    pendingTuoiVehiclesCount,
     zaloShortText: shortLines.join('\n'),
     zaloDetailText: detailLines.join('\n'),
   };

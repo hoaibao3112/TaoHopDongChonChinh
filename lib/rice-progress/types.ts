@@ -176,6 +176,8 @@ export interface ProgressReportResult {
   anomalies: ContractProgressAnomaly[];
   missingPlanDatesDmy: string[];
   pendingVehiclesCount: number;
+  pendingKhoVehiclesCount?: number;
+  pendingTuoiVehiclesCount?: number;
   zaloShortText: string;
   zaloDetailText: string;
 }

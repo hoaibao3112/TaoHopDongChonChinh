@@ -516,4 +516,66 @@ describe('rice-progress parser and aggregator', () => {
     expect(manualPlanReport.zaloShortText).toContain('Theo HĐ: 200 tấn => Đạt 80,0%');
     expect(manualPlanReport.zaloShortText).toContain('Ngoài HĐ: 50 tấn => Đạt 50,0%');
   });
+
+  it('đếm và hiển thị phương tiện lúa tươi (và kết hợp lúa khô) chưa về chờ thanh toán trong Báo Cáo Tiến Độ', () => {
+    const freshOnly = buildProgressReport({
+      planDays: [],
+      tuoiRows: [
+        {
+          id: 't-p1',
+          hd: '01',
+          ngayCan: '27/12/2026',
+          loaiLua: 'OM18',
+          slKg: 50000,
+          diaDiemSay: '',
+          phuongTien: 'GHE TUYẾT',
+          isPendingVehicle: true,
+        },
+      ],
+      khoRows: [],
+      mode: 'day',
+      dateIso: '2026-12-27',
+    });
+
+    expect(freshOnly.pendingVehiclesCount).toBe(1);
+    expect(freshOnly.pendingTuoiVehiclesCount).toBe(1);
+    expect(freshOnly.pendingKhoVehiclesCount).toBe(0);
+    expect(freshOnly.zaloDetailText).toContain(
+      '* Ghi chú: hiện còn 01 phương tiện lúa tươi chưa về, chờ thanh toán.'
+    );
+
+    const both = buildProgressReport({
+      planDays: [],
+      tuoiRows: [
+        {
+          id: 't-p1',
+          hd: '01',
+          ngayCan: '27/12/2026',
+          loaiLua: 'OM18',
+          slKg: 50000,
+          diaDiemSay: '',
+          phuongTien: 'GHE TUYẾT',
+          isPendingVehicle: true,
+        },
+      ],
+      khoRows: [
+        {
+          id: 'k-p1',
+          hd: '01',
+          ngayCan: '27/12/2026',
+          loaiLua: 'OM18',
+          slKg: 80000,
+          phuongTien: 'NGUYÊN NGUYÊN 01',
+          isPendingVehicle: true,
+        },
+      ],
+      mode: 'day',
+      dateIso: '2026-12-27',
+    });
+
+    expect(both.pendingVehiclesCount).toBe(2);
+    expect(both.zaloDetailText).toContain(
+      '* Ghi chú: hiện còn 02 phương tiện chưa về, chờ thanh toán (01 lúa tươi, 01 lúa khô).'
+    );
+  });
 });

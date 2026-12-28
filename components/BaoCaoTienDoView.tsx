@@ -692,6 +692,25 @@ export default function BaoCaoTienDoView() {
           <span className="rounded-lg bg-black/15 px-2.5 py-1">
             File HĐ: <b>{contractRows.length} dòng</b>
           </span>
+          {report.pendingVehiclesCount > 0 && (
+            <span className="rounded-lg bg-rose-500/30 px-2.5 py-1 font-bold text-rose-50 ring-1 ring-rose-300/40">
+              🚢 PT chưa về (chờ TT):{' '}
+              <b>{String(report.pendingVehiclesCount).padStart(2, '0')}</b>
+              {(report.pendingTuoiVehiclesCount ?? 0) > 0 ||
+              (report.pendingKhoVehiclesCount ?? 0) > 0
+                ? ` (${[
+                    (report.pendingTuoiVehiclesCount ?? 0) > 0
+                      ? `${report.pendingTuoiVehiclesCount} tươi`
+                      : '',
+                    (report.pendingKhoVehiclesCount ?? 0) > 0
+                      ? `${report.pendingKhoVehiclesCount} khô`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')})`
+                : ''}
+            </span>
+          )}
         </div>
       </div>
 

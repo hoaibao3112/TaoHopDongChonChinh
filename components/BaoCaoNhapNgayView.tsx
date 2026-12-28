@@ -12,6 +12,10 @@ import {
 } from '@/lib/rice-payroll/daily-intake-report';
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import { formatDailyIntakeZaloHtml } from '@/lib/clipboard/zaloReportHtml';
+import {
+  PendingVehiclesKpiCard,
+  PendingVehiclesTable,
+} from '@/components/PendingVehiclesPanel';
 
 const LOCAL_STORAGE_DAILY_KHO = 'daily_intake_kho_v1';
 const LOCAL_STORAGE_DAILY_TUOI = 'daily_intake_tuoi_v1';
@@ -34,31 +38,33 @@ export default function BaoCaoNhapNgayView() {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      let loadedLocal = false;
+      let hasLocalKho = false;
+      let hasLocalTuoi = false;
       try {
         const rawK = localStorage.getItem(LOCAL_STORAGE_DAILY_KHO);
         const rawT = localStorage.getItem(LOCAL_STORAGE_DAILY_TUOI);
-        if (rawK && rawT) {
-          const pk = JSON.parse(rawK);
-          const pt = JSON.parse(rawT);
-          if (Array.isArray(pk) && Array.isArray(pt) && (pk.length > 0 || pt.length > 0)) {
-            setKhoRows(pk);
-            setTuoiRows(pt);
-            loadedLocal = true;
-          }
+        const pk = rawK ? JSON.parse(rawK) : null;
+        const pt = rawT ? JSON.parse(rawT) : null;
+        if (Array.isArray(pk) && pk.length > 0) {
+          setKhoRows(pk);
+          hasLocalKho = true;
+        }
+        if (Array.isArray(pt) && pt.length > 0) {
+          setTuoiRows(pt);
+          hasLocalTuoi = true;
         }
       } catch {}
 
-      if (!loadedLocal) {
+      if (!hasLocalKho || !hasLocalTuoi) {
         fetch('/api/rice-payroll/daily-intake-report')
           .then((res) => res.json())
           .then((json) => {
             if (cancelled) return;
-            if (Array.isArray(json.khoRows)) {
+            if (!hasLocalKho && Array.isArray(json.khoRows)) {
               setKhoRows(json.khoRows);
               try { localStorage.setItem(LOCAL_STORAGE_DAILY_KHO, JSON.stringify(json.khoRows)); } catch {}
             }
-            if (Array.isArray(json.tuoiRows)) {
+            if (!hasLocalTuoi && Array.isArray(json.tuoiRows)) {
               setTuoiRows(json.tuoiRows);
               try { localStorage.setItem(LOCAL_STORAGE_DAILY_TUOI, JSON.stringify(json.tuoiRows)); } catch {}
             }
@@ -317,22 +323,7 @@ export default function BaoCaoNhapNgayView() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 shadow-sm">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
-            PT Lúa Khô Chưa Về (Chờ TT)
-          </span>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-black text-rose-700">
-              {String(report.pendingVehicles.count).padStart(2, '0')}
-            </span>
-            <span className="text-xs font-bold text-rose-600">phương tiện</span>
-          </div>
-          {report.pendingVehicles.minDate && (
-            <div className="mt-1 text-[11px] text-rose-600">
-              {report.pendingVehicles.minDate} - {report.pendingVehicles.maxDate}
-            </div>
-          )}
-        </div>
+        <PendingVehiclesKpiCard pendingVehicles={report.pendingVehicles} />
       </div>
 
       {/* Khung văn bản Zalo */}
@@ -373,39 +364,7 @@ export default function BaoCaoNhapNgayView() {
       </div>
 
       {/* Bảng chi tiết phương tiện chưa về chờ TT */}
-      {report.pendingVehicles.vehicles.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-rose-200 bg-white shadow-sm">
-          <div className="border-b border-rose-100 bg-rose-50/60 px-5 py-3 flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-rose-900">
-              🚢 Chi Tiết Phương Tiện Lúa Khô Chưa Về, Chờ Thanh Toán ({report.pendingVehicles.count} PT)
-            </h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-bold">
-                  <th className="px-4 py-2.5">Ngày Cân</th>
-                  <th className="px-4 py-2.5">Phương Tiện</th>
-                  <th className="px-4 py-2.5">Loại Lúa</th>
-                  <th className="px-4 py-2.5 text-right">Số Lượng (kg)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {report.pendingVehicles.vehicles.map((v, idx) => (
-                  <tr key={idx} className="hover:bg-rose-50/30">
-                    <td className="px-4 py-2 font-mono text-slate-700">{v.ngayCan}</td>
-                    <td className="px-4 py-2 font-bold text-slate-900">{v.phuongTien}</td>
-                    <td className="px-4 py-2 text-slate-700">{v.loaiLua}</td>
-                    <td className="px-4 py-2 text-right font-mono font-semibold text-slate-800">
-                      {formatKgVN(v.slKg)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <PendingVehiclesTable pendingVehicles={report.pendingVehicles} />
     </div>
   );
 }
