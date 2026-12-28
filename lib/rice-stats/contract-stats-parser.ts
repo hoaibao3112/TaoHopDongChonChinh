@@ -88,6 +88,12 @@ export interface ParsedContractRow {
   receivedKg: number;
   remainingKg: number;
   status: string;
+  /** Số dòng trên file Excel (1-indexed), dùng làm khóa ổn định khi điều chỉnh. */
+  rowIndex?: number;
+  /** NGÀY TRỪ CỌC (DD/MM/YYYY) từ Excel để nhận diện lượng nhận sớm trước ngày dự kiến. */
+  deductDate?: string;
+  /** Giá trị CÒN LẠI có dấu âm (chưa clamp 0) để phát hiện dòng nhận vượt/dư kế hoạch. */
+  signedRemainingKg?: number;
 }
 
 export function parseContractWorkbook(data: Uint8Array): ParsedContractRow[] {
@@ -138,6 +144,7 @@ export function parseContractWorkbook(data: Uint8Array): ParsedContractRow[] {
   const cDeposit = findCol(['TIỀN CỌC'], 13);
   const cBank = findCol(['NGÂN HÀNG CHUYỂN', 'NGÂN HÀNG'], 15);
   const cDeducted = findCol(['TRỪ CỌC'], 16);
+  const cDeductDate = findCol(['NGÀY TRỪ CỌC', 'NGÀY TRỪ'], 17);
   const cDepositRem = findCol(['TIỀN CỌC CÒN LẠI', 'CÒN LẠI'], 19);
   const cReceivedKg = findCol(['SỐ LƯỢNG THỰC TẾ NHẬN'], 20);
   const cRemainingKg = findCol(['SỐ LƯỢNG CÒN LẠI'], 21);
@@ -153,9 +160,13 @@ export function parseContractWorkbook(data: Uint8Array): ParsedContractRow[] {
 
     const signInfo = parseDateInfo(r[cSignDate]);
     const expInfo = parseDateInfo(r[cExpected]);
+    const deductDateInfo = parseDateInfo(r[cDeductDate]);
     const receivedKg = toNum(r[cReceivedKg]);
+    const remCellText = normText(r[cRemainingKg]);
+    const hasRemCell = cRemainingKg >= 0 && remCellText !== '' && remCellText !== '-';
     const rawRemKg = toNum(r[cRemainingKg]);
     const remainingKg = rawRemKg !== 0 ? rawRemKg : Math.max(0, contractKg - receivedKg);
+    const signedRemainingKg = hasRemCell ? rawRemKg : contractKg - receivedKg;
     const deposit = toNum(r[cDeposit]);
     const depositDeducted = toNum(r[cDeducted]);
     const rawDepRem = toNum(r[cDepositRem]);
@@ -183,6 +194,9 @@ export function parseContractWorkbook(data: Uint8Array): ParsedContractRow[] {
       receivedKg,
       remainingKg,
       status: normText(r[cStatus]) || (remainingKg <= 0 && contractKg > 0 ? 'HẾT HĐ' : 'ĐANG THỰC HIỆN'),
+      rowIndex: i + 1,
+      deductDate: deductDateInfo?.dateStr || '',
+      signedRemainingKg,
     });
   }
   return result;

@@ -5,12 +5,12 @@ import {
   buildPurchasePlanMonth,
   DEFAULT_RICE_THRESHOLDS,
   getAvailableContractMonths,
-  getEffectivePlanAmountVnd,
-  getEffectivePlanKg,
   getThresholdColorLevel,
   parseContractRowsForCalendar,
   PlanColorLevel,
-  PurchasePlanDaySummary,
+  PurchasePlanCalendarEntry,
+  PurchasePlanDayBucket,
+  PurchasePlanRowAdjustment,
   RiceThresholds,
 } from '@/lib/purchase-plan/calendar-parser';
 import { renderPurchasePlanCalendarPng } from '@/lib/purchase-plan/calendar-image-renderer';
@@ -70,6 +70,12 @@ export default function PurchasePlanCalendarView() {
 
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [onlyActiveContracts, setOnlyActiveContracts] = useState<boolean>(true);
+  const [autoOffsetExcess, setAutoOffsetExcess] = useState<boolean>(true);
+  const [rowAdjustments, setRowAdjustments] = useState<Record<string, PurchasePlanRowAdjustment>>({});
+  const [showAdjustPanel, setShowAdjustPanel] = useState<boolean>(false);
+  const [adjustDateFilter, setAdjustDateFilter] = useState<string>('ALL');
+  const [adjustSearchText, setAdjustSearchText] = useState<string>('');
+  const [adjustOnlyHighlighted, setAdjustOnlyHighlighted] = useState<boolean>(false);
   const [thresholds, setThresholds] = useState<RiceThresholds>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -90,7 +96,7 @@ export default function PurchasePlanCalendarView() {
     return DEFAULT_RICE_THRESHOLDS;
   });
   const [showThresholdEditor, setShowThresholdEditor] = useState<boolean>(false);
-  const [selectedDay, setSelectedDay] = useState<PurchasePlanDaySummary | null>(null);
+  const [selectedDayDateIso, setSelectedDayDateIso] = useState<string | null>(null);
   const [hiddenDates, setHiddenDates] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -125,6 +131,9 @@ export default function PurchasePlanCalendarView() {
       const rows = parseContractRowsForCalendar(buf);
       setAllRows(rows);
       setFileName(decodedName);
+      setRowAdjustments({});
+      setAdjustDateFilter('ALL');
+      setAdjustSearchText('');
       const months = getAvailableContractMonths(rows);
       if (months.length > 0) {
         setSelectedMonth((prev) => prev || months[months.length - 1]);
@@ -189,6 +198,9 @@ export default function PurchasePlanCalendarView() {
       }
       setAllRows(rows);
       setFileName(file.name);
+      setRowAdjustments({});
+      setAdjustDateFilter('ALL');
+      setAdjustSearchText('');
       const months = getAvailableContractMonths(rows);
       if (months.length > 0 && !months.includes(selectedMonth)) {
         setSelectedMonth(months[months.length - 1]);
@@ -221,7 +233,7 @@ export default function PurchasePlanCalendarView() {
       persistHiddenDates(hiddenDates.filter((d) => d !== dateIso));
     } else {
       persistHiddenDates([...hiddenDates, dateIso]);
-      if (selectedDay?.dateIso === dateIso) setSelectedDay(null);
+      if (selectedDayDateIso === dateIso) setSelectedDayDateIso(null);
     }
   };
 
@@ -231,9 +243,77 @@ export default function PurchasePlanCalendarView() {
   const activeMonth = selectedMonth || availableMonths[availableMonths.length - 1] || '12/2026';
 
   const monthSummary = useMemo(
-    () => buildPurchasePlanMonth(allRows, activeMonth, onlyActiveContracts),
-    [allRows, activeMonth, onlyActiveContracts]
+    () =>
+      buildPurchasePlanMonth(allRows, activeMonth, onlyActiveContracts, {
+        autoOffsetExcess,
+        rowAdjustments,
+      }),
+    [allRows, activeMonth, onlyActiveContracts, autoOffsetExcess, rowAdjustments]
   );
+
+  const selectedDay = useMemo(
+    () =>
+      selectedDayDateIso
+        ? monthSummary.days.find((d) => d.dateIso === selectedDayDateIso) ?? null
+        : null,
+    [monthSummary, selectedDayDateIso]
+  );
+
+  const applyRowAdjustmentPatch = (
+    entry: PurchasePlanCalendarEntry,
+    patch: PurchasePlanRowAdjustment
+  ) => {
+    setRowAdjustments((prev) => {
+      const next = { ...prev };
+      const merged: PurchasePlanRowAdjustment = {
+        excluded: patch.excluded ?? next[entry.rowKey]?.excluded ?? false,
+        earlyReceivedKg:
+          patch.earlyReceivedKg ?? next[entry.rowKey]?.earlyReceivedKg ?? 0,
+      };
+      if (!merged.excluded && (!merged.earlyReceivedKg || merged.earlyReceivedKg <= 0)) {
+        delete next[entry.rowKey];
+      } else {
+        next[entry.rowKey] = merged;
+      }
+      return next;
+    });
+  };
+
+  const activeAdjustmentCount = useMemo(
+    () =>
+      Object.values(rowAdjustments).filter(
+        (a) => a.excluded || (a.earlyReceivedKg ?? 0) > 0
+      ).length,
+    [rowAdjustments]
+  );
+
+  const adjustableDateOptions = useMemo(() => {
+    const dates = new Set<string>();
+    for (const entry of monthSummary.adjustableEntries) {
+      dates.add(entry.expectedIso);
+    }
+    return Array.from(dates).sort();
+  }, [monthSummary]);
+
+  const filteredAdjustableEntries = useMemo(() => {
+    const q = adjustSearchText.trim().toUpperCase();
+    return monthSummary.adjustableEntries.filter((e) => {
+      if (adjustDateFilter !== 'ALL' && e.expectedIso !== adjustDateFilter) return false;
+      if (adjustOnlyHighlighted) {
+        const modified =
+          e.manualExcluded ||
+          e.manualEarlyKg > 0 ||
+          e.excessOffsetKg > 0 ||
+          e.isEarlyReceipt;
+        if (!modified) return false;
+      }
+      if (q) {
+        const hay = `${e.row.supplier} ${e.row.contractNo} ${e.row.riceForm} ${e.row.variety} ${e.row.kcs}`.toUpperCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [monthSummary, adjustDateFilter, adjustSearchText, adjustOnlyHighlighted]);
 
   const visibleTotals = useMemo(() => {
     let dryKg = 0;
@@ -485,6 +565,39 @@ export default function PurchasePlanCalendarView() {
               <span>Chỉ hiện HĐ đang mở (MỚI / ĐANG NHẬN)</span>
             </label>
 
+            <label
+              className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer"
+              title="Nếu các ngày trước nhận dư (Cột Còn lại âm) cùng hợp đồng, tự động trừ bù vào sản lượng ngày sau."
+            >
+              <input
+                type="checkbox"
+                checked={autoOffsetExcess}
+                onChange={(e) => setAutoOffsetExcess(e.target.checked)}
+              />
+              <span>Tự cấn trừ lượng nhận dư ngày trước</span>
+            </label>
+
+            {monthSummary.adjustableEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAdjustPanel((v) => !v)}
+                className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-900 hover:bg-indigo-100 cursor-pointer"
+              >
+                {showAdjustPanel ? '▾ Thu gọn điều chỉnh' : `✏️ Điều chỉnh nhận sớm (${monthSummary.adjustableEntries.length})`}
+                {activeAdjustmentCount > 0 ? ` · Đang chỉnh ${activeAdjustmentCount}` : ''}
+              </button>
+            )}
+
+            {activeAdjustmentCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setRowAdjustments({})}
+                className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+              >
+                ↺ Đặt lại
+              </button>
+            )}
+
             {visibleTotals.hiddenInMonth > 0 && (
               <div className="flex items-center gap-2">
                 <button
@@ -542,6 +655,190 @@ export default function PurchasePlanCalendarView() {
             <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#eb5d59] align-middle mx-1" />&gt;{thresholds.freshYellowMaxTons}T
           </span>
         </div>
+
+        {(monthSummary.offsetCount > 0 || monthSummary.earlyReceiptCount > 0) && (
+          <details className="rounded-2xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-950">
+            <summary className="cursor-pointer font-bold select-none">
+              🔄 Tháng {activeMonth}: Có {monthSummary.offsetCount} dòng được tự cấn trừ từ ngày trước &amp; {monthSummary.earlyReceiptCount} dòng đã nhận sớm trên Excel — bấm xem chi tiết
+            </summary>
+            <div className="mt-2 max-h-48 overflow-y-auto space-y-1 border-t border-amber-200/80 pt-2">
+              {monthSummary.adjustableEntries
+                .filter((e) => e.excessOffsetKg > 0 || e.isEarlyReceipt)
+                .map((e) => (
+                  <div key={e.rowKey} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-mono font-bold text-amber-900">
+                      {e.row.expectedDate}
+                    </span>
+                    <span>·</span>
+                    <span className="font-bold">{e.row.supplier}</span>
+                    <span>({e.row.contractNo} · {e.row.variety})</span>
+                    {e.isEarlyReceipt && (
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                        Nhận sớm Excel{e.row.deductDate ? ` (${e.row.deductDate})` : ''}:{' '}
+                        {formatTonsVN(e.row.receivedKg / 1000)} T
+                      </span>
+                    )}
+                    {e.excessOffsetKg > 0 && (
+                      <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                        Tự trừ dư dòng {e.excessSourceRows.join(', ')}:{' '}
+                        -{formatTonsVN(e.excessOffsetKg / 1000)} T
+                      </span>
+                    )}
+                    <span>→ Còn tính lịch:</span>
+                    <strong className="text-emerald-900">
+                      {formatTonsVN(e.finalPlanKg / 1000)} T
+                    </strong>
+                  </div>
+                ))}
+            </div>
+          </details>
+        )}
+
+        {showAdjustPanel && (
+          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-black text-indigo-950">
+                ✏️ Điều chỉnh nhanh hợp đồng nhận sớm / bỏ dòng (Tháng {activeMonth})
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={adjustDateFilter}
+                  onChange={(e) => setAdjustDateFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+                >
+                  <option value="ALL">Tất cả ngày ({adjustableDateOptions.length})</option>
+                  {adjustableDateOptions.map((d) => {
+                    const [, mm, dd] = d.split('-');
+                    return (
+                      <option key={d} value={d}>
+                        Ngày {dd}/{mm}
+                      </option>
+                    );
+                  })}
+                </select>
+                <input
+                  type="search"
+                  value={adjustSearchText}
+                  onChange={(e) => setAdjustSearchText(e.target.value)}
+                  placeholder="Tìm NCC, số HĐ, loại lúa..."
+                  className="w-52 rounded-xl border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-800"
+                />
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={adjustOnlyHighlighted}
+                    onChange={(e) => setAdjustOnlyHighlighted(e.target.checked)}
+                  />
+                  <span>Chỉ hiện nhận sớm / cấn trừ / đang chỉnh</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="max-h-72 overflow-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full border-collapse text-left text-[11px]">
+                <thead className="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200">
+                  <tr>
+                    <th className="px-2.5 py-2 font-bold">Ngày DK</th>
+                    <th className="px-2.5 py-2 font-bold">Nhà Cung Cấp / HĐ</th>
+                    <th className="px-2.5 py-2 font-bold">Loại Lúa</th>
+                    <th className="px-2.5 py-2 text-right font-bold">Từ Excel</th>
+                    <th className="px-2.5 py-2 text-right font-bold">Nhận sớm thêm (kg)</th>
+                    <th className="px-2.5 py-2 text-center font-bold">Nhận xong (Bỏ)</th>
+                    <th className="px-2.5 py-2 text-right font-bold">Tính Trên Lịch</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredAdjustableEntries.map((entry) => {
+                    const isZero = entry.finalPlanKg <= 0;
+                    const afterOffsetKg = Math.max(0, entry.rawPlanKg - entry.excessOffsetKg);
+                    return (
+                      <tr
+                        key={entry.rowKey}
+                        className={
+                          entry.manualExcluded
+                            ? 'bg-rose-50/50 text-slate-400'
+                            : entry.manualEarlyKg > 0
+                              ? 'bg-indigo-50/40'
+                              : entry.excessOffsetKg > 0 || entry.isEarlyReceipt
+                                ? 'bg-amber-50/35'
+                                : 'hover:bg-slate-50'
+                        }
+                      >
+                        <td className="whitespace-nowrap px-2.5 py-2 font-mono font-semibold text-slate-800">
+                          {entry.row.expectedDate}
+                          {entry.row.deductDate && (
+                            <div className="text-[10px] text-emerald-700">TC: {entry.row.deductDate}</div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <div className="font-bold text-slate-900">
+                            {entry.row.supplier} ({entry.row.contractNo})
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap gap-1">
+                            {entry.isEarlyReceipt && (
+                              <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                Đã nhận Excel: {formatTonsVN(entry.row.receivedKg / 1000)}T
+                              </span>
+                            )}
+                            {entry.excessOffsetKg > 0 && (
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                Tự trừ dư: -{formatTonsVN(entry.excessOffsetKg / 1000)}T
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-2">
+                          {entry.isDry ? '☀️ Khô' : '🌾 Tươi'} · {entry.row.variety}
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-2 text-right font-mono">
+                          {formatTonsVN(entry.rawPlanKg / 1000)} T
+                          {entry.excessOffsetKg > 0 && (
+                            <div className="text-[10px] text-amber-800">
+                              còn {formatTonsVN(afterOffsetKg / 1000)} T
+                            </div>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-2 text-right">
+                          <input
+                            type="number"
+                            min={0}
+                            step={1000}
+                            disabled={entry.manualExcluded}
+                            value={entry.manualEarlyKg > 0 ? entry.manualEarlyKg : ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const val = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                              applyRowAdjustmentPatch(entry, { earlyReceivedKg: val });
+                            }}
+                            placeholder="0"
+                            className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right font-mono text-[11px] font-semibold text-slate-800 disabled:bg-slate-100 disabled:opacity-50"
+                          />
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-2 text-center">
+                          <input
+                            type="checkbox"
+                            checked={entry.manualExcluded}
+                            onChange={(e) =>
+                              applyRowAdjustmentPatch(entry, { excluded: e.target.checked })
+                            }
+                            className="h-4 w-4 rounded border-slate-300 text-rose-600 cursor-pointer"
+                          />
+                        </td>
+                        <td
+                          className={`whitespace-nowrap px-2.5 py-2 text-right font-mono font-bold ${
+                            isZero ? 'text-rose-600 line-through' : 'text-emerald-800'
+                          }`}
+                        >
+                          {formatTonsVN(entry.finalPlanKg / 1000)} T
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Lưới Lịch Tháng (Thứ 2 -> Chủ Nhật) */}
@@ -601,10 +898,14 @@ export default function PurchasePlanCalendarView() {
               );
               const hasAny = day.totalKg > 0;
 
+              const dayEntriesAll = [...day.dry.entries, ...day.fresh.entries];
+              const dayHasOffsetOrEdit = dayEntriesAll.some(
+                (e) => e.excessOffsetKg > 0 || e.manualExcluded || e.manualEarlyKg > 0 || e.isEarlyReceipt
+              );
               return (
                 <div
                   key={day.dateIso}
-                  onClick={() => setSelectedDay(day)}
+                  onClick={() => setSelectedDayDateIso(day.dateIso)}
                   className={`group min-h-0 md:min-h-[245px] rounded-2xl border p-3 text-left flex flex-col gap-2.5 transition-all cursor-pointer ${
                     isHidden
                       ? 'border-dashed border-amber-300 bg-amber-50/30 opacity-65'
@@ -615,7 +916,17 @@ export default function PurchasePlanCalendarView() {
                 >
                   {/* Header ngày */}
                   <div className="flex items-center justify-between gap-1 px-0.5">
-                    <span className="text-base sm:text-lg font-black text-slate-900">{day.dayNumber}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-base sm:text-lg font-black text-slate-900">{day.dayNumber}</span>
+                      {dayHasOffsetOrEdit && (
+                        <span
+                          title="Ngày này có dòng nhận sớm / tự cấn trừ hoặc điều chỉnh tay"
+                          className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-300/70"
+                        >
+                          🔄
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5">
                       {hasAny && (
                         <span className="text-xs sm:text-sm font-black text-slate-700">
@@ -690,11 +1001,11 @@ export default function PurchasePlanCalendarView() {
       {selectedDay && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-3 sm:p-6"
-          onClick={() => setSelectedDay(null)}
+          onClick={() => setSelectedDayDateIso(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+            className="w-full max-w-5xl max-h-[88vh] flex flex-col rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
               <div>
@@ -718,7 +1029,7 @@ export default function PurchasePlanCalendarView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedDay(null)}
+                  onClick={() => setSelectedDayDateIso(null)}
                   className="h-8 w-8 rounded-full bg-slate-200/70 text-slate-600 hover:bg-slate-300 font-bold cursor-pointer"
                 >
                   ✕
@@ -727,10 +1038,12 @@ export default function PurchasePlanCalendarView() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {[
-                { title: '☀️ LÚA KHÔ', bucket: selectedDay.dry },
-                { title: '🌾 LÚA TƯƠI', bucket: selectedDay.fresh },
-              ].map((sec) => (
+              {(
+                [
+                  { title: '☀️ LÚA KHÔ', bucket: selectedDay.dry },
+                  { title: '🌾 LÚA TƯƠI', bucket: selectedDay.fresh },
+                ] as Array<{ title: string; bucket: PurchasePlanDayBucket }>
+              ).map((sec) => (
                 <div key={sec.title} className="space-y-2">
                   <div className="flex items-center justify-between text-xs font-black text-slate-900">
                     <span>{sec.title}</span>
@@ -739,7 +1052,7 @@ export default function PurchasePlanCalendarView() {
                       {formatMoneyVN(sec.bucket.totalAmountVnd)}
                     </span>
                   </div>
-                  {sec.bucket.rows.length === 0 ? (
+                  {sec.bucket.entries.length === 0 ? (
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-400">
                       Không có lịch nhận {sec.title.toLowerCase()} trong ngày này.
                     </div>
@@ -751,6 +1064,8 @@ export default function PurchasePlanCalendarView() {
                             <th className="px-3 py-2">Nhà Cung Cấp</th>
                             <th className="px-3 py-2">Số HĐ</th>
                             <th className="px-3 py-2">Loại Lúa</th>
+                            <th className="px-3 py-2 text-right">Đã nhận sớm thêm (kg)</th>
+                            <th className="px-3 py-2 text-center">Bỏ</th>
                             <th className="px-3 py-2 text-right">Số Tấn</th>
                             <th className="px-3 py-2 text-right">Đơn Giá</th>
                             <th className="px-3 py-2 text-right">Thành Tiền</th>
@@ -758,27 +1073,86 @@ export default function PurchasePlanCalendarView() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {sec.bucket.rows.map((r, i) => (
-                            <tr key={`${r.contractNo}-${i}`} className="hover:bg-slate-50">
-                              <td className="px-3 py-2 font-bold text-slate-900">{r.supplier}</td>
-                              <td className="px-3 py-2 font-mono">{r.contractNo}</td>
-                              <td className="px-3 py-2">{r.variety}</td>
-                              <td className="px-3 py-2 text-right font-mono font-bold">
-                                {formatTonsVN(getEffectivePlanKg(r) / 1000)} T
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono">
-                                {r.unitPrice.toLocaleString('vi-VN')}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono font-semibold">
-                                {formatMoneyVN(getEffectivePlanAmountVnd(r))}
-                              </td>
-                              <td className="px-3 py-2">
-                                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                                  {r.status}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
+                          {sec.bucket.entries.map((entry) => {
+                            const r = entry.row;
+                            const isZero = entry.finalPlanKg <= 0;
+                            return (
+                              <tr
+                                key={entry.rowKey}
+                                className={
+                                  entry.manualExcluded
+                                    ? 'bg-rose-50/40 text-slate-400'
+                                    : entry.excessOffsetKg > 0 || entry.isEarlyReceipt
+                                      ? 'bg-amber-50/30 hover:bg-amber-50/50'
+                                      : 'hover:bg-slate-50'
+                                }
+                              >
+                                <td className="px-3 py-2 font-bold text-slate-900">
+                                  <div>{r.supplier}</div>
+                                  <div className="mt-0.5 flex flex-wrap gap-1 font-normal">
+                                    {entry.isEarlyReceipt && (
+                                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                        Nhận sớm Excel{r.deductDate ? ` (${r.deductDate})` : ''}:{' '}
+                                        {formatTonsVN(r.receivedKg / 1000)}T
+                                      </span>
+                                    )}
+                                    {entry.excessOffsetKg > 0 && (
+                                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                        Tự trừ dư: -{formatTonsVN(entry.excessOffsetKg / 1000)}T
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 font-mono">{r.contractNo}</td>
+                                <td className="px-3 py-2">{r.variety}</td>
+                                <td className="px-3 py-2 text-right">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step={1000}
+                                    disabled={entry.manualExcluded}
+                                    value={entry.manualEarlyKg > 0 ? entry.manualEarlyKg : ''}
+                                    onChange={(e) => {
+                                      const raw = e.target.value.trim();
+                                      const val = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                                      applyRowAdjustmentPatch(entry, { earlyReceivedKg: val });
+                                    }}
+                                    placeholder="0"
+                                    className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right font-mono text-[11px] font-semibold text-slate-800 disabled:bg-slate-100 disabled:opacity-50"
+                                  />
+                                </td>
+                                <td className="px-3 py-2 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={entry.manualExcluded}
+                                    onChange={(e) =>
+                                      applyRowAdjustmentPatch(entry, { excluded: e.target.checked })
+                                    }
+                                    title="Tích nếu ngày này đã nhận xong ở ngày trước"
+                                    className="h-4 w-4 rounded border-slate-300 text-rose-600 cursor-pointer"
+                                  />
+                                </td>
+                                <td
+                                  className={`px-3 py-2 text-right font-mono font-bold ${
+                                    isZero ? 'text-rose-600 line-through' : ''
+                                  }`}
+                                >
+                                  {formatTonsVN(entry.finalPlanKg / 1000)} T
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono">
+                                  {r.unitPrice.toLocaleString('vi-VN')}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-semibold">
+                                  {formatMoneyVN(entry.finalAmountVnd)}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                                    {entry.manualExcluded ? 'ĐÃ BỎ' : r.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

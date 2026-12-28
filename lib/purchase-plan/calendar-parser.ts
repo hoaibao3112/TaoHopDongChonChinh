@@ -17,12 +17,42 @@ export const DEFAULT_RICE_THRESHOLDS: RiceThresholds = {
   freshYellowMaxTons: 700,
 };
 
+export interface PurchasePlanRowAdjustment {
+  /** Tích bỏ hẳn dòng khỏi lịch (vd: dự kiến nhận ngày 29 nhưng 28 đã nhận xong). */
+  excluded?: boolean;
+  /** Số kg đã nhận sớm thêm ngoài thực tế để trừ thẳng vào dòng này. */
+  earlyReceivedKg?: number;
+}
+
+export interface PurchasePlanBuildOptions {
+  /** Tự động lấy lượng nhận dư (CÒN LẠI âm) ở các ngày trước trừ bù qua dòng ngày sau cùng HĐ/NCC. Mặc định true. */
+  autoOffsetExcess?: boolean;
+  /** Điều chỉnh thủ công từng dòng từ UI theo `buildPurchasePlanRowKey`. */
+  rowAdjustments?: Record<string, PurchasePlanRowAdjustment>;
+}
+
+export interface PurchasePlanCalendarEntry {
+  rowKey: string;
+  row: ParsedContractRow;
+  expectedIso: string;
+  isDry: boolean;
+  rawPlanKg: number;
+  excessOffsetKg: number;
+  manualEarlyKg: number;
+  manualExcluded: boolean;
+  finalPlanKg: number;
+  finalAmountVnd: number;
+  isEarlyReceipt: boolean;
+  excessSourceRows: number[];
+}
+
 export interface PurchasePlanDayBucket {
   contractsCount: number;
   totalKg: number;
   totalTons: number;
   totalAmountVnd: number;
   rows: ParsedContractRow[];
+  entries: PurchasePlanCalendarEntry[];
 }
 
 export interface PurchasePlanDaySummary {
@@ -49,12 +79,31 @@ export interface PurchasePlanMonthSummary {
   totalKg: number;
   totalTons: number;
   totalAmountVnd: number;
+  /** Tất cả dòng trong tháng có thể điều chỉnh / đã bị cấn trừ (để hiện danh sách chi tiết & chỉnh nhanh). */
+  adjustableEntries: PurchasePlanCalendarEntry[];
+  offsetCount: number;
+  earlyReceiptCount: number;
 }
 
 function dmyToIso(dmy: string): string {
   const m = dmy.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (!m) return '';
   return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+export function buildPurchasePlanRowKey(r: ParsedContractRow, fallbackIdx = 0): string {
+  const rowId = r.rowIndex && r.rowIndex > 0 ? String(r.rowIndex) : `idx${fallbackIdx}`;
+  const datePart = dmyToIso(r.expectedDate) || r.expectedDate;
+  return `${rowId}_${datePart}`;
+}
+
+function buildPurchaseGroupKey(r: ParsedContractRow): string {
+  const sup = (r.supplier || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const hd = (r.contractNo || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const form = (r.riceForm || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const variety = (r.variety || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const hdPart = hd && hd !== '-' ? hd : `NOSIGN_${r.signDate || 'NONE'}`;
+  return `${sup}__${hdPart}__${form}__${variety}`;
 }
 
 export function isDryRiceForm(riceForm: string): boolean {
@@ -89,10 +138,11 @@ export function getEffectivePlanKg(r: ParsedContractRow): number {
   return r.contractKg > 0 ? r.contractKg : Math.max(0, r.remainingKg);
 }
 
-export function getEffectivePlanAmountVnd(r: ParsedContractRow): number {
-  const kg = getEffectivePlanKg(r);
-  if (r.receivedKg > 0) {
-    return r.unitPrice > 0 ? kg * r.unitPrice : r.contractAmount;
+export function getEffectivePlanAmountVnd(r: ParsedContractRow, overrideKg?: number): number {
+  const kg = overrideKg !== undefined ? Math.max(0, overrideKg) : getEffectivePlanKg(r);
+  if (kg <= 0) return 0;
+  if (r.receivedKg > 0 || (overrideKg !== undefined && overrideKg !== r.contractKg)) {
+    return r.unitPrice > 0 ? kg * r.unitPrice : Math.round(r.contractAmount * (r.contractKg > 0 ? kg / r.contractKg : 1));
   }
   return r.contractAmount > 0 ? r.contractAmount : kg * r.unitPrice;
 }
@@ -100,44 +150,158 @@ export function getEffectivePlanAmountVnd(r: ParsedContractRow): number {
 export function buildPurchasePlanMonth(
   allRows: ParsedContractRow[],
   monthKey: string,
-  onlyActiveContracts = true
+  onlyActiveContracts = true,
+  options?: PurchasePlanBuildOptions
 ): PurchasePlanMonthSummary {
   const [mmStr, yyyyStr] = monthKey.split('/');
   const mm = Number(mmStr);
   const yyyy = Number(yyyyStr);
   const daysInMonth = mm && yyyy ? new Date(Date.UTC(yyyy, mm, 0)).getUTCDate() : 31;
+  const autoOffsetExcess = options?.autoOffsetExcess ?? true;
+  const rowAdjustments = options?.rowAdjustments;
 
-  const filtered = allRows.filter((r) => {
-    if (r.expectedMonthKey !== monthKey) return false;
-    if (getEffectivePlanKg(r) <= 0) return false;
+  // Lọc theo trạng thái (nếu bật) trên toàn bộ các tháng để tính cấn trừ lũy kế chính xác xuyên ngày/tháng
+  const candidatesByGroup = new Map<
+    string,
+    Array<{ row: ParsedContractRow; seq: number; expectedIso: string }>
+  >();
+
+  for (let idx = 0; idx < allRows.length; idx++) {
+    const r = allRows[idx];
     if (onlyActiveContracts) {
       const st = r.status.trim().toUpperCase();
-      return st === 'MỚI' || st === 'ĐANG NHẬN' || st === '';
+      if (st !== 'MỚI' && st !== 'ĐANG NHẬN' && st !== '') continue;
     }
-    return true;
-  });
-
-  const byIso = new Map<string, ParsedContractRow[]>();
-  for (const r of filtered) {
-    const iso = dmyToIso(r.expectedDate);
-    if (!iso) continue;
-    const list = byIso.get(iso) || [];
-    list.push(r);
-    byIso.set(iso, list);
+    const expectedIso = dmyToIso(r.expectedDate);
+    if (!expectedIso) continue;
+    const gKey = buildPurchaseGroupKey(r);
+    const arr = candidatesByGroup.get(gKey) || [];
+    arr.push({ row: r, seq: idx, expectedIso });
+    candidatesByGroup.set(gKey, arr);
   }
 
-  const buildBucket = (rows: ParsedContractRow[]): PurchasePlanDayBucket => {
-    const uniqueContracts = new Set(
-      rows.map((r) => `${r.supplier.toUpperCase()}|${r.contractNo.toUpperCase()}`)
+  const byIso = new Map<string, PurchasePlanCalendarEntry[]>();
+  const adjustableEntries: PurchasePlanCalendarEntry[] = [];
+  let offsetCount = 0;
+  let earlyReceiptCount = 0;
+
+  for (const groupItems of candidatesByGroup.values()) {
+    groupItems.sort(
+      (a, b) =>
+        a.expectedIso.localeCompare(b.expectedIso) ||
+        (a.row.rowIndex ?? a.seq) - (b.row.rowIndex ?? b.seq)
     );
-    const totalKg = rows.reduce((s, r) => s + getEffectivePlanKg(r), 0);
-    const totalAmountVnd = rows.reduce((s, r) => s + getEffectivePlanAmountVnd(r), 0);
+
+    let carryExcessKg = 0;
+    let carrySourceRows: number[] = [];
+
+    for (const item of groupItems) {
+      const r = item.row;
+      const rawPlanKg = getEffectivePlanKg(r);
+      const signedRem =
+        r.signedRemainingKg !== undefined
+          ? r.signedRemainingKg
+          : r.contractKg - r.receivedKg;
+
+      let excessOffsetKg = 0;
+      let afterExcessKg = rawPlanKg;
+      let usedSourceRows: number[] = [];
+
+      if (autoOffsetExcess) {
+        if (rawPlanKg > 0 && carryExcessKg > 0) {
+          excessOffsetKg = Math.min(rawPlanKg, carryExcessKg);
+          afterExcessKg = rawPlanKg - excessOffsetKg;
+          carryExcessKg -= excessOffsetKg;
+          usedSourceRows = [...carrySourceRows];
+          if (carryExcessKg === 0) carrySourceRows = [];
+        } else if (signedRem < 0) {
+          carryExcessKg += -signedRem;
+          carrySourceRows.push(r.rowIndex ?? item.seq + 1);
+        } else if (r.receivedKg > 0 && signedRem > 0 && carryExcessKg > 0) {
+          carryExcessKg = Math.max(0, carryExcessKg - signedRem);
+          if (carryExcessKg === 0) carrySourceRows = [];
+        } else if (rawPlanKg === 0 && signedRem > 0 && carryExcessKg > 0) {
+          carryExcessKg = Math.max(0, carryExcessKg - signedRem);
+          if (carryExcessKg === 0) carrySourceRows = [];
+        }
+      }
+
+      if (r.expectedMonthKey !== monthKey) {
+        continue;
+      }
+
+      const rowKey = buildPurchasePlanRowKey(r, item.seq);
+      const adj =
+        rowAdjustments?.[rowKey] ||
+        (r.rowIndex ? rowAdjustments?.[String(r.rowIndex)] : undefined);
+      const manualExcluded = Boolean(adj?.excluded);
+      const manualEarlyKg = Math.max(0, Math.round(adj?.earlyReceivedKg ?? 0));
+      const finalPlanKg = manualExcluded ? 0 : Math.max(0, afterExcessKg - manualEarlyKg);
+      const finalAmountVnd = getEffectivePlanAmountVnd(r, finalPlanKg);
+
+      const deductIso = dmyToIso(r.deductDate || '');
+      const isEarlyReceipt = Boolean(
+        (deductIso && deductIso < item.expectedIso) ||
+          (r.receivedKg > 0 && rawPlanKg > 0)
+      );
+
+      if (
+        rawPlanKg <= 0 &&
+        excessOffsetKg <= 0 &&
+        !manualExcluded &&
+        manualEarlyKg <= 0
+      ) {
+        continue;
+      }
+
+      const entry: PurchasePlanCalendarEntry = {
+        rowKey,
+        row: r,
+        expectedIso: item.expectedIso,
+        isDry: isDryRiceForm(r.riceForm),
+        rawPlanKg,
+        excessOffsetKg,
+        manualEarlyKg,
+        manualExcluded,
+        finalPlanKg,
+        finalAmountVnd,
+        isEarlyReceipt,
+        excessSourceRows: usedSourceRows,
+      };
+
+      const dayList = byIso.get(item.expectedIso) || [];
+      dayList.push(entry);
+      byIso.set(item.expectedIso, dayList);
+      adjustableEntries.push(entry);
+
+      if (excessOffsetKg > 0) offsetCount++;
+      if (isEarlyReceipt) earlyReceiptCount++;
+    }
+  }
+
+  adjustableEntries.sort(
+    (a, b) =>
+      a.expectedIso.localeCompare(b.expectedIso) ||
+      a.row.supplier.localeCompare(b.row.supplier, 'vi') ||
+      (a.row.rowIndex ?? 0) - (b.row.rowIndex ?? 0)
+  );
+
+  const buildBucket = (entries: PurchasePlanCalendarEntry[]): PurchasePlanDayBucket => {
+    const activeEntries = entries.filter((e) => e.finalPlanKg > 0);
+    const uniqueContracts = new Set(
+      activeEntries.map(
+        (e) => `${e.row.supplier.toUpperCase()}|${e.row.contractNo.toUpperCase()}`
+      )
+    );
+    const totalKg = activeEntries.reduce((s, e) => s + e.finalPlanKg, 0);
+    const totalAmountVnd = activeEntries.reduce((s, e) => s + e.finalAmountVnd, 0);
     return {
       contractsCount: uniqueContracts.size,
       totalKg,
       totalTons: Number((totalKg / 1000).toFixed(1)),
       totalAmountVnd: Math.round(totalAmountVnd),
-      rows,
+      rows: activeEntries.map((e) => e.row),
+      entries,
     };
   };
 
@@ -151,13 +315,13 @@ export function buildPurchasePlanMonth(
     const ddStr = String(d).padStart(2, '0');
     const iso = `${yyyyStr}-${mmStr.padStart(2, '0')}-${ddStr}`;
     const dmy = `${ddStr}/${mmStr.padStart(2, '0')}/${yyyyStr}`;
-    const dayRows = byIso.get(iso) || [];
+    const dayEntries = byIso.get(iso) || [];
 
-    const dryRows = dayRows.filter((r) => isDryRiceForm(r.riceForm));
-    const freshRows = dayRows.filter((r) => !isDryRiceForm(r.riceForm));
+    const dryEntries = dayEntries.filter((e) => e.isDry);
+    const freshEntries = dayEntries.filter((e) => !e.isDry);
 
-    const dry = buildBucket(dryRows);
-    const fresh = buildBucket(freshRows);
+    const dry = buildBucket(dryEntries);
+    const fresh = buildBucket(freshEntries);
 
     dryTotalKg += dry.totalKg;
     dryTotalAmountVnd += dry.totalAmountVnd;
@@ -166,7 +330,9 @@ export function buildPurchasePlanMonth(
 
     const totalKg = dry.totalKg + fresh.totalKg;
     const allContracts = new Set(
-      dayRows.map((r) => `${r.supplier.toUpperCase()}|${r.contractNo.toUpperCase()}`)
+      dayEntries
+        .filter((e) => e.finalPlanKg > 0)
+        .map((e) => `${e.row.supplier.toUpperCase()}|${e.row.contractNo.toUpperCase()}`)
     );
 
     days.push({
@@ -196,6 +362,9 @@ export function buildPurchasePlanMonth(
     totalKg,
     totalTons: Number((totalKg / 1000).toFixed(1)),
     totalAmountVnd: Math.round(dryTotalAmountVnd + freshTotalAmountVnd),
+    adjustableEntries,
+    offsetCount,
+    earlyReceiptCount,
   };
 }
 

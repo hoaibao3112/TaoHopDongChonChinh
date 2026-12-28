@@ -3,6 +3,7 @@ import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import {
   buildPurchasePlanMonth,
+  buildPurchasePlanRowKey,
   DEFAULT_RICE_THRESHOLDS,
   getThresholdColorLevel,
   parseContractRowsForCalendar,
@@ -174,5 +175,169 @@ describe('purchase-plan calendar parser & thresholds', () => {
     expect(day10?.dry.contractsCount).toBe(1);
     expect(day10?.dry.totalKg).toBe(170000);
     expect(day10?.totalKg).toBe(170000);
+  });
+
+  it('auto-offsets prior excess across days & month boundary and supports manual web adjustments', () => {
+    const rows: ParsedContractRow[] = [
+      // Ngày 28/12 nhận dư +130T (-130.000 còn lại)
+      {
+        rowIndex: 10,
+        kcs: 'MINH',
+        signDate: '20/12/2026',
+        signMonthKey: '12/2026',
+        contractNo: '01/TĐ',
+        priceType: 'CỐ ĐỊNH',
+        supplier: 'ANH A',
+        riceForm: 'LÚA TƯƠI',
+        variety: 'OM18',
+        expectedDate: '28/12/2026',
+        expectedMonthKey: '12/2026',
+        expectedTs: Date.UTC(2026, 11, 28),
+        deductDate: '28/12/2026',
+        contractKg: 100000,
+        unitPrice: 7000,
+        contractAmount: 700000000,
+        deposit: 0,
+        depositBank: '-',
+        depositDeducted: 0,
+        depositRemaining: 0,
+        receivedKg: 230000,
+        remainingKg: -130000,
+        signedRemainingKg: -130000,
+        status: 'ĐANG NHẬN',
+      },
+      // Ngày 29/12 kế hoạch 100T -> tự cấn trừ hết còn 0T (dư 30T qua 31/12)
+      {
+        rowIndex: 11,
+        kcs: 'MINH',
+        signDate: '20/12/2026',
+        signMonthKey: '12/2026',
+        contractNo: '01/TĐ',
+        priceType: 'CỐ ĐỊNH',
+        supplier: 'ANH A',
+        riceForm: 'LÚA TƯƠI',
+        variety: 'OM18',
+        expectedDate: '29/12/2026',
+        expectedMonthKey: '12/2026',
+        expectedTs: Date.UTC(2026, 11, 29),
+        contractKg: 100000,
+        unitPrice: 7000,
+        contractAmount: 700000000,
+        deposit: 0,
+        depositBank: '-',
+        depositDeducted: 0,
+        depositRemaining: 0,
+        receivedKg: 0,
+        remainingKg: 100000,
+        signedRemainingKg: 100000,
+        status: 'ĐANG NHẬN',
+      },
+      // Ngày 31/12 kế hoạch 20T -> trừ 20T từ phần dư 30T -> còn 0T, dư 10T chảy sang 02/01/2027!
+      {
+        rowIndex: 12,
+        kcs: 'MINH',
+        signDate: '20/12/2026',
+        signMonthKey: '12/2026',
+        contractNo: '01/TĐ',
+        priceType: 'CỐ ĐỊNH',
+        supplier: 'ANH A',
+        riceForm: 'LÚA TƯƠI',
+        variety: 'OM18',
+        expectedDate: '31/12/2026',
+        expectedMonthKey: '12/2026',
+        expectedTs: Date.UTC(2026, 11, 31),
+        contractKg: 20000,
+        unitPrice: 7000,
+        contractAmount: 140000000,
+        deposit: 0,
+        depositBank: '-',
+        depositDeducted: 0,
+        depositRemaining: 0,
+        receivedKg: 0,
+        remainingKg: 20000,
+        signedRemainingKg: 20000,
+        status: 'ĐANG NHẬN',
+      },
+      // Ngày 02/01/2027: 50T -> trừ tiếp 10T dư từ tháng 12 -> còn 40T
+      {
+        rowIndex: 13,
+        kcs: 'MINH',
+        signDate: '20/12/2026',
+        signMonthKey: '12/2026',
+        contractNo: '01/TĐ',
+        priceType: 'CỐ ĐỊNH',
+        supplier: 'ANH A',
+        riceForm: 'LÚA TƯƠI',
+        variety: 'OM18',
+        expectedDate: '02/01/2027',
+        expectedMonthKey: '01/2027',
+        expectedTs: Date.UTC(2027, 0, 2),
+        contractKg: 50000,
+        unitPrice: 7000,
+        contractAmount: 350000000,
+        deposit: 0,
+        depositBank: '-',
+        depositDeducted: 0,
+        depositRemaining: 0,
+        receivedKg: 0,
+        remainingKg: 50000,
+        signedRemainingKg: 50000,
+        status: 'ĐANG NHẬN',
+      },
+      // NCC khác ngày 29/12: nhận sớm 1 phần ngày 28/12 (40T/100T) -> còn 60T
+      {
+        rowIndex: 14,
+        kcs: 'THUẬN',
+        signDate: '20/12/2026',
+        signMonthKey: '12/2026',
+        contractNo: '02/TĐ',
+        priceType: 'CỐ ĐỊNH',
+        supplier: 'CHỊ B',
+        riceForm: 'LÚA TƯƠI',
+        variety: 'ST24',
+        expectedDate: '29/12/2026',
+        expectedMonthKey: '12/2026',
+        expectedTs: Date.UTC(2026, 11, 29),
+        deductDate: '28/12/2026',
+        contractKg: 100000,
+        unitPrice: 8000,
+        contractAmount: 800000000,
+        deposit: 0,
+        depositBank: '-',
+        depositDeducted: 0,
+        depositRemaining: 0,
+        receivedKg: 40000,
+        remainingKg: 60000,
+        signedRemainingKg: 60000,
+        status: 'ĐANG NHẬN',
+      },
+    ];
+
+    const decSummary = buildPurchasePlanMonth(rows, '12/2026', true);
+    const dec29 = decSummary.days.find((d) => d.dayNumber === 29);
+    const dec31 = decSummary.days.find((d) => d.dayNumber === 31);
+    expect(dec29?.fresh.totalKg).toBe(60000);
+    expect(dec29?.fresh.contractsCount).toBe(1);
+    expect(dec29?.fresh.entries.find((e) => e.row.rowIndex === 11)?.finalPlanKg).toBe(0);
+    expect(dec31?.fresh.totalKg).toBe(0);
+
+    // Xuyên tháng: tháng 01/2027 tự trừ tiếp 10T dư từ tháng 12 -> còn 40T
+    const janSummary = buildPurchasePlanMonth(rows, '01/2027', true);
+    const jan2 = janSummary.days.find((d) => d.dayNumber === 2);
+    expect(jan2?.fresh.totalKg).toBe(40000);
+    expect(jan2?.fresh.totalAmountVnd).toBe(280000000);
+
+    // Điều chỉnh tay trên web cho CHỊ B: trừ thêm 15T -> còn 45T, rồi tích bỏ -> 0T
+    const chiBKey = buildPurchasePlanRowKey(rows[4]);
+    const reducedDec = buildPurchasePlanMonth(rows, '12/2026', true, {
+      rowAdjustments: { [chiBKey]: { earlyReceivedKg: 15000 } },
+    });
+    expect(reducedDec.days.find((d) => d.dayNumber === 29)?.fresh.totalKg).toBe(45000);
+
+    const excludedDec = buildPurchasePlanMonth(rows, '12/2026', true, {
+      rowAdjustments: { [chiBKey]: { excluded: true } },
+    });
+    expect(excludedDec.days.find((d) => d.dayNumber === 29)?.fresh.totalKg).toBe(0);
+    expect(excludedDec.days.find((d) => d.dayNumber === 29)?.fresh.entries.find((e) => e.rowKey === chiBKey)?.manualExcluded).toBe(true);
   });
 });
