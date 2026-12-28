@@ -142,6 +142,11 @@ function parseNumber(val: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function roundKgToWholeTon(kg: number): number {
+  if (!Number.isFinite(kg) || kg <= 0) return 0;
+  return Math.round(kg / 1000) * 1000;
+}
+
 export function formatIsoToDmy(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return iso;
@@ -719,7 +724,7 @@ export function generateContractReportFromExcelBuffer(
             sourceRows: [...excessSourceRows],
             rawPlanKg: c.rawPlanKg,
             offsetKg: excessOffsetKg,
-            remainingAfterOffsetKg: afterExcessKg,
+            remainingAfterOffsetKg: roundKgToWholeTon(afterExcessKg),
           });
 
           if (carryExcessKg === 0) {
@@ -740,7 +745,7 @@ export function generateContractReportFromExcelBuffer(
         options.rowAdjustments?.[adjKey] || options.rowAdjustments?.[String(c.rowIndex)];
       const manualExcluded = Boolean(override?.excluded);
       const manualEarlyKg = Math.max(0, Math.round(override?.earlyReceivedKg ?? 0));
-      const planKg = manualExcluded ? 0 : Math.max(0, Math.round(afterExcessKg - manualEarlyKg));
+      const planKg = manualExcluded ? 0 : roundKgToWholeTon(Math.max(0, afterExcessKg - manualEarlyKg));
 
       const amountVnd =
         c.actualReceivedKg > 0 || excessOffsetKg > 0 || manualEarlyKg > 0

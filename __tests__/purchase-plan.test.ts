@@ -397,6 +397,9 @@ describe('purchase-plan calendar parser & thresholds', () => {
 
     const summary = buildPurchasePlanMonth(rows, '12/2026', true);
     const day29 = summary.days.find((d) => d.dayNumber === 29);
+    expect(day29?.fresh.totalKg).toBe(490000);
+    expect(day29?.dry.totalKg).toBe(50000);
+    expect(day29?.totalKg).toBe(540000);
     expect(day29?.fresh.totalTons).toBe(490);
     expect(day29?.dry.totalTons).toBe(50);
     expect(day29?.totalTons).toBe(540);

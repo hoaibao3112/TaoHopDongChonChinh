@@ -859,7 +859,7 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
                               <div>{formatNumberVi(row.rawPlanKg)}</div>
                               {row.excessOffsetKg > 0 && (
                                 <div className="text-[10px] text-amber-800">
-                                  còn {formatNumberVi(Math.max(0, row.rawPlanKg - row.excessOffsetKg))}
+                                  còn {formatNumberVi(Math.round(Math.max(0, row.rawPlanKg - row.excessOffsetKg) / 1000) * 1000)}
                                 </div>
                               )}
                             </td>

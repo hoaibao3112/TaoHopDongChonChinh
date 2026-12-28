@@ -91,6 +91,11 @@ function dmyToIso(dmy: string): string {
   return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
 }
 
+function roundKgToWholeTon(kg: number): number {
+  if (!Number.isFinite(kg) || kg <= 0) return 0;
+  return Math.round(kg / 1000) * 1000;
+}
+
 export function buildPurchasePlanRowKey(r: ParsedContractRow, fallbackIdx = 0): string {
   const rowId = r.rowIndex && r.rowIndex > 0 ? String(r.rowIndex) : `idx${fallbackIdx}`;
   const datePart = dmyToIso(r.expectedDate) || r.expectedDate;
@@ -236,7 +241,9 @@ export function buildPurchasePlanMonth(
         (r.rowIndex ? rowAdjustments?.[String(r.rowIndex)] : undefined);
       const manualExcluded = Boolean(adj?.excluded);
       const manualEarlyKg = Math.max(0, Math.round(adj?.earlyReceivedKg ?? 0));
-      const finalPlanKg = manualExcluded ? 0 : Math.max(0, afterExcessKg - manualEarlyKg);
+      const finalPlanKg = manualExcluded
+        ? 0
+        : roundKgToWholeTon(Math.max(0, afterExcessKg - manualEarlyKg));
       const finalAmountVnd = getEffectivePlanAmountVnd(r, finalPlanKg);
 
       const deductIso = dmyToIso(r.deductDate || '');

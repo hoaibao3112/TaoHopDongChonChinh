@@ -329,7 +329,10 @@ describe('contractExcelToReport', () => {
       reportDate: '2026-12-28',
       fromDate: '2026-12-29',
     });
+    expect(roundRes.days[0].totalKg).toBe(151000);
+    expect(roundRes.reportText).toContain('- Lúa tươi OM18: 51.000 kg (dự kiến)');
     expect(roundRes.reportText).toContain('chỉ lúa tươi om18 (51 tấn) là lượng dự kiến');
     expect(roundRes.reportText).not.toContain('50,6');
+    expect(roundRes.reportText).not.toContain('50.600');
   });
 });
