@@ -3,6 +3,7 @@ import path from 'path';
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import {
+  buildAdjustmentRowKey,
   formatVietnameseDateRanges,
   generateContractReportFromExcelBuffer,
   isProjectedNoteText,
@@ -225,5 +226,93 @@ describe('contractExcelToReport', () => {
     const parsed = parseContractReportText(res.reportText);
     expect(parsed.html).toContain('<font color="#0f172a"><b>+ 18-19/12, 21/12:</b></font>');
     expect(parsed.html).toContain('<font color="#db342e"><b><i>50 tấn</i></b></font>');
+  });
+
+  it('handles early receipt on day 28 for day 29 schedule, excess carry-over, and web row adjustments', () => {
+    const aoa: unknown[][] = [
+      [''],
+      [
+        'KCS KÝ HĐ',
+        'NGÀY KÝ',
+        'SỐ HĐ',
+        'LOẠI HỢP ĐỒNG (GIÁ)',
+        'NHÀ CUNG CẤP',
+        'LOẠI HỢP ĐỒNG (LÚA)',
+        'LOẠI LÚA',
+        'NGÀY NHẬN HÀNG DỰ KIẾN',
+        'SỐ LƯỢNG HĐ KG',
+        'NGÀY TRỪ CỌC',
+        'SỐ LƯỢNG THỰC TẾ NHẬN KG',
+        'SỐ LƯỢNG CÒN LẠI KG',
+        'TRẠNG THÁI HĐ',
+        'GHI CHÚ',
+      ],
+      // Row 3: HĐ 01/TĐ (NCC ANH A, OM18) ngày 28/12 nhận dư +130T (-130.000 còn lại)
+      ['ĐẠT', '20/12/2026', '01/TĐ', 'CỐ ĐỊNH', 'ANH A', 'LÚA TƯƠI', 'OM18', '28/12/2026', 100000, '28/12/2026', 230000, -130000, 'ĐANG NHẬN', ''],
+      // Row 4: Cùng HĐ 01/TĐ (NCC ANH A, OM18) ngày 29/12: 100T -> tự cấn trừ hết còn 0 kg (dư 30T qua 30/12)
+      ['ĐẠT', '20/12/2026', '01/TĐ', 'CỐ ĐỊNH', 'ANH A', 'LÚA TƯƠI', 'OM18', '29/12/2026', 100000, '', 0, 100000, 'ĐANG NHẬN', ''],
+      // Row 5: Cùng HĐ 01/TĐ (NCC ANH A, OM18) ngày 30/12: 100T -> trừ 30T dư = 70.000 kg
+      ['ĐẠT', '20/12/2026', '01/TĐ', 'CỐ ĐỊNH', 'ANH A', 'LÚA TƯƠI', 'OM18', '30/12/2026', 100000, '', 0, 100000, 'ĐANG NHẬN', ''],
+      // Row 6: HĐ 02/TĐ (NCC CHỊ B, ST24) ngày 29/12: nhận sớm 1 phần ngày 28/12 (40T/100T), còn 60.000 kg (không bị cấn trừ nhầm từ ANH A)
+      ['ĐẠT', '20/12/2026', '02/TĐ', 'CỐ ĐỊNH', 'CHỊ B', 'LÚA TƯƠI', 'ST24', '29/12/2026', 100000, '28/12/2026', 40000, 60000, 'ĐANG NHẬN', ''],
+      // Row 7: HĐ 03/TĐ (NCC CHÚ C, OM18) ngày 29/12: nhận vượt sớm 120T/100T ở ngày 28/12 -> bỏ 29/12 & dư 20T trừ qua 30/12
+      ['ĐẠT', '20/12/2026', '03/TĐ', 'CỐ ĐỊNH', 'CHÚ C', 'LÚA TƯƠI', 'OM18', '29/12/2026', 100000, '28/12/2026', 120000, -20000, 'ĐANG NHẬN', ''],
+      // Row 8: HĐ 03/TĐ (NCC CHÚ C, OM18) ngày 30/12: 100T -> còn 80.000 kg
+      ['ĐẠT', '20/12/2026', '03/TĐ', 'CỐ ĐỊNH', 'CHÚ C', 'LÚA TƯƠI', 'OM18', '30/12/2026', 100000, '', 0, 100000, 'ĐANG NHẬN', ''],
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'CHI TIẾT HĐ 2026');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    // 1. Mặc định: tự cấn trừ phần dư ngày 28/12 và nhận vượt sớm ở 29/12 sang 30/12
+    const autoRes = generateContractReportFromExcelBuffer(buf, {
+      reportDate: '2026-12-28',
+      fromDate: '2026-12-29',
+    });
+
+    expect(autoRes.offsetDetails).toHaveLength(3);
+    const dec29 = autoRes.days.find((d) => d.dateIso === '2026-12-29');
+    const dec30 = autoRes.days.find((d) => d.dateIso === '2026-12-30');
+    expect(dec29?.totalKg).toBe(60000); // chỉ còn CHỊ B 60T; ANH A (trừ dư = 0) và CHÚ C (vượt sớm = 0) đều không tính trùng
+    expect(dec30?.totalKg).toBe(150000); // ANH A còn 70T + CHÚ C còn 80T = 150T
+    expect(autoRes.adjustableRows.some((r) => r.rowIndex === 4 && r.planKg === 0)).toBe(true);
+
+    const chiBRow = autoRes.adjustableRows.find((r) => r.rowIndex === 6);
+    expect(chiBRow?.isEarlyReceipt).toBe(true);
+    expect(chiBRow?.deductDate).toBe('2026-12-28');
+    expect(chiBRow?.planKg).toBe(60000);
+
+    // 2. Điều chỉnh trên web: trừ thêm 25.000 kg cho CHỊ B ở ngày 29/12 -> còn 35.000 kg
+    const chiBKey = buildAdjustmentRowKey(6, '2026-12-29');
+    const reducedRes = generateContractReportFromExcelBuffer(buf, {
+      reportDate: '2026-12-28',
+      fromDate: '2026-12-29',
+      rowAdjustments: {
+        [chiBKey]: { earlyReceivedKg: 25000 },
+      },
+    });
+    expect(reducedRes.days.find((d) => d.dateIso === '2026-12-29')?.totalKg).toBe(35000);
+
+    // 3. Tích bỏ hẳn dòng CHỊ B (nhận đủ sớm) -> ngày 29/12 biến mất khỏi báo cáo nhưng vẫn nằm trong adjustableRows để bỏ tích lại
+    const excludedRes = generateContractReportFromExcelBuffer(buf, {
+      reportDate: '2026-12-28',
+      fromDate: '2026-12-29',
+      rowAdjustments: {
+        [chiBKey]: { excluded: true },
+      },
+    });
+    expect(excludedRes.days.find((d) => d.dateIso === '2026-12-29')).toBeUndefined();
+    expect(excludedRes.adjustableRows.some((r) => r.rowIndex === 6 && r.manualExcluded && r.planKg === 0)).toBe(true);
+
+    // 4. Tắt tự cấn trừ -> khôi phục nguyên số liệu từng dòng độc lập
+    const noOffsetRes = generateContractReportFromExcelBuffer(buf, {
+      reportDate: '2026-12-28',
+      fromDate: '2026-12-29',
+      autoOffsetExcess: false,
+    });
+    expect(noOffsetRes.days.find((d) => d.dateIso === '2026-12-29')?.totalKg).toBe(160000);
+    expect(noOffsetRes.days.find((d) => d.dateIso === '2026-12-30')?.totalKg).toBe(200000);
   });
 });

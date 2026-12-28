@@ -1,5 +1,12 @@
 import * as XLSX from 'xlsx';
 
+export interface ContractRowAdjustment {
+  /** Tích bỏ hẳn dòng này khỏi báo cáo (vd: dự kiến nhận ngày 29 nhưng ngày 28 đã nhận xong). */
+  excluded?: boolean;
+  /** Số kg đã nhận sớm thêm trong thực tế (ngoài số đã ghi trên Excel), sẽ trừ thẳng vào dòng này. */
+  earlyReceivedKg?: number;
+}
+
 export interface ExcelContractRow {
   rowIndex: number;
   kcs: string;
@@ -10,16 +17,22 @@ export interface ExcelContractRow {
   paddyCategory: string; // e.g. LÚA TƯƠI, LÚA KHÔ, NẾP TƯƠI
   riceType: string; // e.g. OM18, 4625, ST24
   expectedDate: string; // YYYY-MM-DD
+  deductDate: string; // NGÀY TRỪ CỌC (YYYY-MM-DD)
   quantityKg: number;
   unitPrice: number;
   amountVnd: number;
   actualReceivedKg: number;
   remainingKg: number;
+  rawPlanKg: number;
+  excessOffsetKg: number;
+  manualEarlyKg: number;
+  manualExcluded: boolean;
   planKg: number;
   contractStatus: string;
   rawNote: string;
   isProjected: boolean;
   isHomePaddy: boolean;
+  isEarlyReceipt: boolean;
 }
 
 export interface ContractReportGroupItem {
@@ -51,6 +64,10 @@ export interface ContractExcelReportOptions {
   maxSignDate?: string;
   /** Chỉ lấy các dòng của KCS này (so khớp không phân biệt hoa thường). Bỏ trống = tất cả. */
   kcsFilter?: string;
+  /** Tự động lấy phần nhận dư (CÒN LẠI âm / vượt kế hoạch) ở các ngày trước trừ bù qua dòng ngày sau cùng HĐ/NCC. Mặc định true. */
+  autoOffsetExcess?: boolean;
+  /** Điều chỉnh thủ công từng dòng theo key `${rowIndex}_${expectedDate}` hoặc `${rowIndex}`. */
+  rowAdjustments?: Record<string, ContractRowAdjustment>;
 }
 
 export interface ProjectedRowDetail {
@@ -62,16 +79,31 @@ export interface ProjectedRowDetail {
   sourceCells: string[];
 }
 
+export interface ExcessOffsetDetail {
+  targetRowIndex: number;
+  targetExpectedDateDisplay: string;
+  supplier: string;
+  contractNo: string;
+  riceLabel: string;
+  sourceRows: number[];
+  rawPlanKg: number;
+  offsetKg: number;
+  remainingAfterOffsetKg: number;
+}
+
 export interface GeneratedContractExcelReport {
   sheetName: string;
   reportText: string;
   days: ContractReportDay[];
   filteredRows: ExcelContractRow[];
+  /** Danh sách đầy đủ các dòng từ fromDate (gồm cả dòng bị cấn trừ hết hoặc người dùng tích bỏ trên web) để hiển thị bảng điều chỉnh nhanh. */
+  adjustableRows: ExcelContractRow[];
   totalKg: number;
   totalRows: number;
   affectedChangeDates: string[];
   latestSignDate: string;
   projectedDetails: ProjectedRowDetail[];
+  offsetDetails: ExcessOffsetDetail[];
   warnings: string[];
 }
 
@@ -212,11 +244,58 @@ function findColumnIndices(headers: string[]) {
     quantityKg: findIdx([/SỐ LƯỢNG HĐ/, /^SỐ LƯỢNG \(KG\)/, /^SỐ LƯỢNG/]),
     unitPrice: findIdx([/^ĐƠN GIÁ/, /^GIÁ/]),
     amountVnd: findIdx([/^THÀNH TIỀN/]),
+    deductDate: findIdx([/^NGÀY TRỪ CỌC/, /^NGÀY TRỪ/]),
     actualReceivedKg: findIdx([/SỐ LƯỢNG THỰC TẾ NHẬN/]),
     remainingKg: findIdx([/SỐ LƯỢNG CÒN LẠI/]),
     contractStatus: findIdx([/TRẠNG THÁI HĐ/, /TRẠNG THÁI/]),
     note: findIdx([/^GHI CHÚ/]),
   };
+}
+
+function buildContractGroupKey(params: {
+  supplier: string;
+  contractNo: string;
+  riceLabel: string;
+  signDate: string;
+}): string {
+  const sup = params.supplier.trim().replace(/\s+/g, ' ').toUpperCase();
+  const hd = params.contractNo.trim().replace(/\s+/g, ' ').toUpperCase();
+  const rice = params.riceLabel.trim().replace(/\s+/g, ' ').toUpperCase();
+  const hdPart = hd || `NOSIGN_${params.signDate || 'NONE'}`;
+  return `${sup}__${hdPart}__${rice}`;
+}
+
+export function buildAdjustmentRowKey(rowIndex: number, expectedDate: string): string {
+  return `${rowIndex}_${expectedDate}`;
+}
+
+interface ParsedCandidateRow {
+  rowIndex: number;
+  kcs: string;
+  signDate: string;
+  contractNo: string;
+  priceType: string;
+  supplier: string;
+  paddyCategory: string;
+  riceType: string;
+  riceLabel: string;
+  expectedDate: string;
+  deductDate: string;
+  quantityKg: number;
+  unitPrice: number;
+  rawAmountVnd: number;
+  actualReceivedKg: number;
+  remainingKg: number;
+  signedRemainingKg: number;
+  hasMinorRemainderSkipped: boolean;
+  rawPlanKg: number;
+  contractStatus: string;
+  rawNote: string;
+  projectedSourceCells: string[];
+  isProjected: boolean;
+  isHomePaddy: boolean;
+  isEarlyReceipt: boolean;
+  groupKey: string;
 }
 
 function collectRowNoteInfo(
@@ -425,11 +504,13 @@ export function generateContractReportFromExcelBuffer(
       reportText: '',
       days: [],
       filteredRows: [],
+      adjustableRows: [],
       totalKg: 0,
       totalRows: 0,
       affectedChangeDates: [],
       latestSignDate: '',
       projectedDetails: [],
+      offsetDetails: [],
       warnings: ['Không tìm thấy sheet dữ liệu trong file Excel.'],
     };
   }
@@ -452,19 +533,22 @@ export function generateContractReportFromExcelBuffer(
       reportText: '',
       days: [],
       filteredRows: [],
+      adjustableRows: [],
       totalKg: 0,
       totalRows: 0,
       affectedChangeDates: [],
       latestSignDate: '',
       projectedDetails: [],
+      offsetDetails: [],
       warnings: [`Không tìm thấy dòng tiêu đề chứa "NHÀ CUNG CẤP" trong sheet "${preferredSheet}".`],
     };
   }
 
   const headers = (rows[headerRowIdx] || []).map(normalizeHeader);
   const cols = findColumnIndices(headers);
-  const parsedRows: ExcelContractRow[] = [];
+  const candidatesByGroup = new Map<string, ParsedCandidateRow[]>();
   const projectedDetails: ProjectedRowDetail[] = [];
+  const offsetDetails: ExcessOffsetDetail[] = [];
   let latestSignDate = '';
 
   for (let i = headerRowIdx + 1; i < rows.length; i++) {
@@ -497,58 +581,63 @@ export function generateContractReportFromExcelBuffer(
       continue;
     }
 
-    if (expectedDate < options.fromDate) continue;
-    if (options.toDate && expectedDate > options.toDate) continue;
+    const kcs = cols.kcs >= 0 ? String(row[cols.kcs] ?? '').trim() : '';
+    if (options.kcsFilter && kcs.toUpperCase() !== options.kcsFilter.toUpperCase()) continue;
 
     const quantityKg = cols.quantityKg >= 0 ? parseNumber(row[cols.quantityKg]) : 0;
     const actualReceivedKg =
       cols.actualReceivedKg >= 0 ? parseNumber(row[cols.actualReceivedKg]) : 0;
-    const remainingKgRaw = cols.remainingKg >= 0 ? parseNumber(row[cols.remainingKg]) : 0;
-    const remainingKg =
-      cols.remainingKg >= 0 ? remainingKgRaw : Math.max(0, quantityKg - actualReceivedKg);
+    const hasRemainingCell =
+      cols.remainingKg >= 0 &&
+      row[cols.remainingKg] !== null &&
+      row[cols.remainingKg] !== undefined &&
+      String(row[cols.remainingKg]).trim() !== '';
+    const signedRemainingKg = hasRemainingCell
+      ? parseNumber(row[cols.remainingKg])
+      : quantityKg - actualReceivedKg;
+    const remainingKg = hasRemainingCell
+      ? signedRemainingKg
+      : Math.max(0, quantityKg - actualReceivedKg);
 
     // Bỏ phần lẻ còn lại (< 50% HĐ) của các dòng đã nhận thực tế (vd nhận 140T/150T thì bỏ 10T lẻ)
-    if (actualReceivedKg > 0 && quantityKg > 0 && remainingKg < quantityKg * 0.5) {
-      continue;
-    }
+    const hasMinorRemainderSkipped =
+      actualReceivedKg > 0 && quantityKg > 0 && remainingKg < quantityKg * 0.5;
 
-    const planKg =
-      actualReceivedKg > 0 && cols.remainingKg >= 0
-        ? remainingKg
-        : quantityKg > 0
-          ? quantityKg
-          : remainingKg;
+    const rawPlanKg = hasMinorRemainderSkipped
+      ? 0
+      : Math.max(
+          0,
+          actualReceivedKg > 0 && hasRemainingCell
+            ? remainingKg
+            : quantityKg > 0
+              ? quantityKg
+              : remainingKg
+        );
 
-    if (planKg <= 0) continue;
-
-    const kcs = cols.kcs >= 0 ? String(row[cols.kcs] ?? '').trim() : '';
-    if (options.kcsFilter && kcs.toUpperCase() !== options.kcsFilter.toUpperCase()) continue;
+    const deductDate = cols.deductDate >= 0 ? parseExcelDate(row[cols.deductDate]) : '';
     const priceType = cols.priceType >= 0 ? String(row[cols.priceType] ?? '').trim() : '';
     const unitPrice = cols.unitPrice >= 0 ? parseNumber(row[cols.unitPrice]) : 0;
     const rawAmountVnd = cols.amountVnd >= 0 ? parseNumber(row[cols.amountVnd]) : 0;
-    const amountVnd =
-      actualReceivedKg > 0
-        ? (unitPrice > 0 ? Math.round(planKg * unitPrice) : rawAmountVnd)
-        : (rawAmountVnd > 0 ? rawAmountVnd : Math.round(planKg * unitPrice));
     const paddyCategory =
       cols.paddyCategory >= 0 ? String(row[cols.paddyCategory] ?? '').trim() : '';
     const riceType = cols.riceType >= 0 ? String(row[cols.riceType] ?? '').trim() : '';
+    const riceLabel = buildRiceLabel(paddyCategory, riceType);
     const contractNo = cols.contractNo >= 0 ? String(row[cols.contractNo] ?? '').trim() : '';
     const { rawNote, projectedSourceCells } = collectRowNoteInfo(row, cols);
     const isProjected = isProjectedNoteText(rawNote);
+    const isEarlyReceipt = Boolean(
+      (deductDate && deductDate < expectedDate) ||
+        (actualReceivedKg > 0 && expectedDate >= options.fromDate)
+    );
 
-    if (isProjected) {
-      projectedDetails.push({
-        rowIndex: i + 1,
-        expectedDateDisplay: formatIsoToDmy(expectedDate),
-        supplier,
-        riceLabel: buildRiceLabel(paddyCategory, riceType),
-        planKg,
-        sourceCells: projectedSourceCells,
-      });
-    }
+    const groupKey = buildContractGroupKey({
+      supplier,
+      contractNo,
+      riceLabel,
+      signDate,
+    });
 
-    parsedRows.push({
+    const candidate: ParsedCandidateRow = {
       rowIndex: i + 1,
       kcs,
       signDate,
@@ -557,18 +646,158 @@ export function generateContractReportFromExcelBuffer(
       supplier,
       paddyCategory,
       riceType,
+      riceLabel,
       expectedDate,
+      deductDate,
       quantityKg,
       unitPrice,
-      amountVnd,
+      rawAmountVnd,
       actualReceivedKg,
       remainingKg,
-      planKg,
+      signedRemainingKg,
+      hasMinorRemainderSkipped,
+      rawPlanKg,
       contractStatus: contractStatus || 'MỚI',
       rawNote,
+      projectedSourceCells,
       isProjected,
       isHomePaddy: isHomePaddyRow(supplier, rawNote),
-    });
+      isEarlyReceipt,
+      groupKey,
+    };
+
+    const arr = candidatesByGroup.get(groupKey) || [];
+    arr.push(candidate);
+    candidatesByGroup.set(groupKey, arr);
+  }
+
+  const autoOffsetExcess = options.autoOffsetExcess ?? true;
+  const parsedRows: ExcelContractRow[] = [];
+  const adjustableRows: ExcelContractRow[] = [];
+
+  for (const groupRows of candidatesByGroup.values()) {
+    groupRows.sort(
+      (a, b) => a.expectedDate.localeCompare(b.expectedDate) || a.rowIndex - b.rowIndex
+    );
+
+    let carryExcessKg = 0;
+    let excessSourceRows: number[] = [];
+
+    for (const c of groupRows) {
+      if (c.expectedDate < options.fromDate) {
+        if (autoOffsetExcess) {
+          if (c.signedRemainingKg < 0) {
+            carryExcessKg += -c.signedRemainingKg;
+            excessSourceRows.push(c.rowIndex);
+          } else if (c.signedRemainingKg > 0 && carryExcessKg > 0) {
+            carryExcessKg = Math.max(0, carryExcessKg - c.signedRemainingKg);
+            if (carryExcessKg === 0) excessSourceRows = [];
+          }
+        }
+        continue;
+      }
+
+      if (options.toDate && c.expectedDate > options.toDate) {
+        continue;
+      }
+
+      let excessOffsetKg = 0;
+      let afterExcessKg = c.rawPlanKg;
+
+      if (autoOffsetExcess) {
+        if (c.rawPlanKg > 0 && carryExcessKg > 0) {
+          excessOffsetKg = Math.min(c.rawPlanKg, carryExcessKg);
+          afterExcessKg = c.rawPlanKg - excessOffsetKg;
+          carryExcessKg -= excessOffsetKg;
+
+          offsetDetails.push({
+            targetRowIndex: c.rowIndex,
+            targetExpectedDateDisplay: formatIsoToDmy(c.expectedDate),
+            supplier: c.supplier,
+            contractNo: c.contractNo,
+            riceLabel: c.riceLabel,
+            sourceRows: [...excessSourceRows],
+            rawPlanKg: c.rawPlanKg,
+            offsetKg: excessOffsetKg,
+            remainingAfterOffsetKg: afterExcessKg,
+          });
+
+          if (carryExcessKg === 0) {
+            excessSourceRows = [];
+          }
+        } else if (c.signedRemainingKg < 0) {
+          // Dòng từ fromDate trở đi nhưng đã nhận vượt sớm (Còn lại âm) -> cộng dồn cấn trừ sang ngày tiếp theo
+          carryExcessKg += -c.signedRemainingKg;
+          excessSourceRows.push(c.rowIndex);
+        } else if (c.hasMinorRemainderSkipped && c.signedRemainingKg > 0 && carryExcessKg > 0) {
+          carryExcessKg = Math.max(0, carryExcessKg - c.signedRemainingKg);
+          if (carryExcessKg === 0) excessSourceRows = [];
+        }
+      }
+
+      const adjKey = buildAdjustmentRowKey(c.rowIndex, c.expectedDate);
+      const override =
+        options.rowAdjustments?.[adjKey] || options.rowAdjustments?.[String(c.rowIndex)];
+      const manualExcluded = Boolean(override?.excluded);
+      const manualEarlyKg = Math.max(0, Math.round(override?.earlyReceivedKg ?? 0));
+      const planKg = manualExcluded ? 0 : Math.max(0, afterExcessKg - manualEarlyKg);
+
+      const amountVnd =
+        c.actualReceivedKg > 0 || excessOffsetKg > 0 || manualEarlyKg > 0
+          ? c.unitPrice > 0
+            ? Math.round(planKg * c.unitPrice)
+            : c.rawAmountVnd
+          : c.rawAmountVnd > 0
+            ? c.rawAmountVnd
+            : Math.round(planKg * c.unitPrice);
+
+      const builtRow: ExcelContractRow = {
+        rowIndex: c.rowIndex,
+        kcs: c.kcs,
+        signDate: c.signDate,
+        contractNo: c.contractNo,
+        priceType: c.priceType,
+        supplier: c.supplier,
+        paddyCategory: c.paddyCategory,
+        riceType: c.riceType,
+        expectedDate: c.expectedDate,
+        deductDate: c.deductDate,
+        quantityKg: c.quantityKg,
+        unitPrice: c.unitPrice,
+        amountVnd,
+        actualReceivedKg: c.actualReceivedKg,
+        remainingKg: c.remainingKg,
+        rawPlanKg: c.rawPlanKg,
+        excessOffsetKg,
+        manualEarlyKg,
+        manualExcluded,
+        planKg,
+        contractStatus: c.contractStatus,
+        rawNote: c.rawNote,
+        isProjected: c.isProjected,
+        isHomePaddy: c.isHomePaddy,
+        isEarlyReceipt: c.isEarlyReceipt,
+      };
+
+      if (c.rawPlanKg > 0 || excessOffsetKg > 0 || manualExcluded || manualEarlyKg > 0) {
+        adjustableRows.push(builtRow);
+      }
+
+      if (planKg <= 0) continue;
+
+      if (c.isProjected) {
+        projectedDetails.push({
+          rowIndex: c.rowIndex,
+          expectedDateDisplay: formatIsoToDmy(c.expectedDate),
+          supplier: c.supplier,
+          riceLabel: c.riceLabel,
+          planKg,
+          sourceCells: c.projectedSourceCells,
+        });
+      }
+
+      parsedRows.push(builtRow);
+    }
   }
 
   // Nhóm theo ngày nhận dự kiến
@@ -629,20 +858,50 @@ export function generateContractReportFromExcelBuffer(
     };
   });
 
+  const sortRowsChrono = (list: ExcelContractRow[]) =>
+    [...list].sort((a, b) => {
+      if (a.expectedDate !== b.expectedDate) {
+        return a.expectedDate.localeCompare(b.expectedDate);
+      }
+      const supCmp = a.supplier.localeCompare(b.supplier, 'vi');
+      if (supCmp !== 0) return supCmp;
+      return a.rowIndex - b.rowIndex;
+    });
+
+  const sortedAdjustableRows = sortRowsChrono(adjustableRows);
+  const parseDmyToSortIso = (dmy: string) => {
+    const m = dmy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : dmy;
+  };
+  projectedDetails.sort(
+    (a, b) =>
+      parseDmyToSortIso(a.expectedDateDisplay).localeCompare(
+        parseDmyToSortIso(b.expectedDateDisplay)
+      ) || a.rowIndex - b.rowIndex
+  );
+  offsetDetails.sort(
+    (a, b) =>
+      parseDmyToSortIso(a.targetExpectedDateDisplay).localeCompare(
+        parseDmyToSortIso(b.targetExpectedDateDisplay)
+      ) || a.targetRowIndex - b.targetRowIndex
+  );
+
   if (days.length === 0) {
     warnings.push(
-      `Không có hợp đồng MỚI / ĐANG NHẬN nào từ ngày ${formatIsoToDmy(options.fromDate)}.`
+      `Không có hợp đồng MỚI / ĐANG NHẬN nào có sản lượng kế hoạch từ ngày ${formatIsoToDmy(options.fromDate)}.`
     );
     return {
       sheetName: preferredSheet,
       reportText: '',
       days: [],
       filteredRows: [],
+      adjustableRows: sortedAdjustableRows,
       totalKg: 0,
       totalRows: 0,
       affectedChangeDates: [],
       latestSignDate,
       projectedDetails: [],
+      offsetDetails,
       warnings,
     };
   }
@@ -683,25 +942,20 @@ export function generateContractReportFromExcelBuffer(
 
   const totalKg = days.reduce((sum, d) => sum + d.totalKg, 0);
 
-  const filteredRows = [...parsedRows].sort((a, b) => {
-    if (a.expectedDate !== b.expectedDate) {
-      return a.expectedDate.localeCompare(b.expectedDate);
-    }
-    const supCmp = a.supplier.localeCompare(b.supplier, 'vi');
-    if (supCmp !== 0) return supCmp;
-    return a.rowIndex - b.rowIndex;
-  });
+  const filteredRows = sortRowsChrono(parsedRows);
 
   return {
     sheetName: preferredSheet,
     reportText: (options.kcsFilter ? `KCS: ${options.kcsFilter.toUpperCase()}\n` : '') + outputLines.join('\n').trim(),
     days,
     filteredRows,
+    adjustableRows: sortedAdjustableRows,
     totalKg,
     totalRows: parsedRows.length,
     affectedChangeDates,
     latestSignDate,
     projectedDetails,
+    offsetDetails,
     warnings,
   };
 }

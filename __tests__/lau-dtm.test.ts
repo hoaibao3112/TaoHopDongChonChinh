@@ -47,6 +47,7 @@ import {
   PUT as putEntriesRoute,
 } from '@/app/api/lau-dtm/entries/route';
 import { POST as postExportRoute } from '@/app/api/lau-dtm/export/route';
+import { POST as postImportRoute } from '@/app/api/lau-dtm/import/route';
 
 const TEST_MONTH = '2099-08';
 const TEST_ENTRIES_FILE = path.join(process.cwd(), 'data', 'lau-dtm', `entries-${TEST_MONTH}.json`);
@@ -384,5 +385,60 @@ describe('Lau Bóng NSX ĐTM (Đội Bình + Đội Tèo)', () => {
     const wb = XLSX.read(Buffer.from(arrayBuf), { type: 'buffer' });
     expect(wb.SheetNames).toEqual(['ĐỘI TÈO (ÂN)-LAU']);
     expect(wb.Sheets['ĐỘI TÈO (ÂN)-LAU']['L5'].v).toBe('TESTU 123456');
+
+    // Tái nhập lại chính file Excel vừa xuất qua POST /api/lau-dtm/import (FormData upload)
+    const fd = new FormData();
+    const blob = new Blob([arrayBuf], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    fd.append('file', blob, 'luong-teo-test.xlsx');
+    fd.append('activeMonthKey', '2099-01');
+    const impReq = new NextRequest('http://localhost/api/lau-dtm/import', {
+      method: 'POST',
+      body: fd,
+    });
+    const impRes = await postImportRoute(impReq);
+    expect(impRes.status).toBe(200);
+    const impBody = await impRes.json();
+    expect(impBody.activeMonthKey).toBe(TEST_MONTH);
+    expect(impBody.importedMonths).toContain(TEST_MONTH);
+    expect(impBody.addedCount).toBe(1);
+    expect(Array.isArray(impBody.entries)).toBe(true);
+    expect(impBody.entries).toHaveLength(2);
+    expect(impBody.entries.every((e: { totalAmount: number }) => e.totalAmount === 750000)).toBe(true);
+
+    // Tái nhập lại lần 2 cùng file Excel đó -> phải chống trùng (addedCount === 0, vẫn 2 dòng)
+    const fd2 = new FormData();
+    fd2.append('file', blob, 'luong-teo-test.xlsx');
+    fd2.append('activeMonthKey', TEST_MONTH);
+    const impRes2 = await postImportRoute(
+      new NextRequest('http://localhost/api/lau-dtm/import', {
+        method: 'POST',
+        body: fd2,
+      })
+    );
+    expect(impRes2.status).toBe(200);
+    const impBody2 = await impRes2.json();
+    expect(impBody2.addedCount).toBe(0);
+    expect(impBody2.entries).toHaveLength(2);
+  });
+
+  it('parseLauDtmWorkbook hỗ trợ sheet tổng hợp không ghi tên đội và header NGÀY NHẬP linh hoạt', () => {
+    const aoa: unknown[][] = [
+      ['NGÀY NHẬP', 'ĐỘI', 'XUẤT NHẬP', 'CÔNG VIỆC', 'HÀNG HÓA', 'SỐ LƯỢNG (BAO)', 'TỊNH', 'SỐ LƯỢNG (KG)', 'ĐƠN GIÁ XUẤT/XUỐNG XE'],
+      [`10/08/2099`, '', 'N', 'Xuống xe tấm', 'Tấm 1', 100, 50, 5000, 1000],
+      [`11/08/2099`, '', 'X', 'Lên xe gạo', 'Gạo', 50, 50, 2500, 1200],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'TONG HOP');
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    const parsed = parseLauDtmWorkbook(buf);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].team).toBe('BÌNH'); // ngày chẵn 10
+    expect(parsed[1].team).toBe('TÈO');  // ngày lẻ 11
+    expect(parsed[0].totalAmount).toBe(100000);
+    expect(parsed[1].totalAmount).toBe(60000);
   });
 });

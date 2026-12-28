@@ -6,6 +6,7 @@ import {
   normalizeLauDtmIoType,
   normalizeLauDtmTeam,
   normalizeWorkDateIso,
+  resolveDefaultTeamByDate,
 } from './calculator';
 import { LauDtmEntry, LauDtmTeam } from './types';
 
@@ -109,7 +110,17 @@ function detectColumnLayout(ws: XLSX.WorkSheet, maxRow: number): ColumnLayout | 
     for (let c = 0; c <= 23; c++) {
       texts.push(getCellText(ws, r, c).toUpperCase().replace(/\s+/g, ' '));
     }
-    const dateCol = texts.findIndex((t) => t.includes('NGÀY XUẤT') || t.includes('NGAY XUAT'));
+    const dateCol = texts.findIndex(
+      (t) =>
+        t.includes('NGÀY XUẤT') ||
+        t.includes('NGAY XUAT') ||
+        t.includes('NGÀY NHẬP') ||
+        t.includes('NGAY NHAP') ||
+        t.includes('NGÀY LÀM') ||
+        t.includes('NGAY LAM') ||
+        t === 'NGÀY' ||
+        t === 'NGAY'
+    );
     const jobCol = texts.findIndex((t) => t.includes('CÔNG VIỆC') || t.includes('CONG VIEC'));
     if (dateCol >= 0 && jobCol >= 0) {
       const findCol = (pred: (s: string) => boolean, fallback: number) => {
@@ -159,6 +170,12 @@ export function parseLauDtmWorkbook(buffer: Buffer | ArrayBuffer): LauDtmEntry[]
     if (!layout) continue;
 
     const sheetDefaultTeam: LauDtmTeam = normalizeLauDtmTeam(sheetName);
+    const sheetUpper = sheetName.toUpperCase();
+    const hasExplicitSheetTeam =
+      sheetUpper.includes('BÌNH') ||
+      sheetUpper.includes('BINH') ||
+      sheetUpper.includes('TÈO') ||
+      sheetUpper.includes('TEO');
     let seqInSheet = 0;
 
     for (let r = layout.headerRowIdx + 1; r <= range.e.r; r++) {
@@ -179,7 +196,11 @@ export function parseLauDtmWorkbook(buffer: Buffer | ArrayBuffer): LauDtmEntry[]
       if (!monthKey) continue;
 
       const rawTeam = getCellText(ws, r, layout.teamCol);
-      const team: LauDtmTeam = rawTeam ? normalizeLauDtmTeam(rawTeam) : sheetDefaultTeam;
+      const team: LauDtmTeam = rawTeam
+        ? normalizeLauDtmTeam(rawTeam)
+        : hasExplicitSheetTeam
+          ? sheetDefaultTeam
+          : resolveDefaultTeamByDate(workDate, 'BÌNH');
       const ioType = normalizeLauDtmIoType(getCellText(ws, r, layout.ioCol));
       const commodityRaw = getCellText(ws, r, layout.commodityCol);
       const commodity = commodityRaw || 'Gạo';

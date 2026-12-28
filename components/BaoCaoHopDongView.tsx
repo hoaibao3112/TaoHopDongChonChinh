@@ -11,8 +11,12 @@ import {
   parseContractReportText,
 } from '@/lib/clipboard/contractPlanReport';
 import {
+  ContractRowAdjustment,
+  ExcelContractRow,
   GeneratedContractExcelReport,
   addDaysIso,
+  buildAdjustmentRowKey,
+  formatIsoToDm,
   formatIsoToDmy,
   generateContractReportFromExcelBuffer,
   getTodayVietnamIso,
@@ -52,6 +56,12 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
   const [limitBySignDate, setLimitBySignDate] = useState<boolean>(false);
   const [maxSignDate, setMaxSignDate] = useState<string>(yesterdayIso);
   const [kcsFilter, setKcsFilter] = useState<string>('ALL');
+  const [autoOffsetExcess, setAutoOffsetExcess] = useState<boolean>(true);
+  const [rowAdjustments, setRowAdjustments] = useState<Record<string, ContractRowAdjustment>>({});
+  const [showAdjustPanel, setShowAdjustPanel] = useState<boolean>(false);
+  const [adjustDateFilter, setAdjustDateFilter] = useState<string>('ALL');
+  const [adjustSearchText, setAdjustSearchText] = useState<string>('');
+  const [adjustOnlyHighlighted, setAdjustOnlyHighlighted] = useState<boolean>(false);
   const [excelSummary, setExcelSummary] =
     useState<GeneratedContractExcelReport | null>(null);
 
@@ -87,6 +97,8 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
       limitBySignDate?: boolean;
       maxSignDate?: string;
       kcsFilter?: string;
+      autoOffsetExcess?: boolean;
+      rowAdjustments?: Record<string, ContractRowAdjustment>;
     }
   ) => {
     const rDate = opts?.reportDate ?? reportDate;
@@ -95,6 +107,8 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
     const lBySign = opts?.limitBySignDate ?? limitBySignDate;
     const mSign = opts?.maxSignDate ?? maxSignDate;
     const kFil = opts?.kcsFilter ?? kcsFilter;
+    const aOffset = opts?.autoOffsetExcess ?? autoOffsetExcess;
+    const rAdj = opts?.rowAdjustments ?? rowAdjustments;
 
     try {
       const result = generateContractReportFromExcelBuffer(buffer, {
@@ -103,6 +117,8 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
         newlySignedDate: nDate.trim() || undefined,
         maxSignDate: lBySign && mSign.trim() ? mSign.trim() : undefined,
         kcsFilter: kFil && kFil !== 'ALL' ? kFil : undefined,
+        autoOffsetExcess: aOffset,
+        rowAdjustments: rAdj,
       });
 
       setExcelSummary(result);
@@ -113,6 +129,7 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
           `Đã nạp "${fileName}" (${result.days.length} ngày kế hoạch, ${result.totalRows} dòng hợp đồng MỚI/ĐANG NHẬN).`
         );
       } else {
+        handleChangeText('');
         setErrorMessage(
           result.warnings[0] ||
             `Không tìm thấy kế hoạch hợp đồng phù hợp trong "${fileName}".`
@@ -137,7 +154,10 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
       setExcelBuffer(buffer);
       setExcelFileName(file.name);
       setExcelFileSourceInfo(timeLabel);
-      applyExcelBuffer(buffer, file.name);
+      setRowAdjustments({});
+      setAdjustDateFilter('ALL');
+      setAdjustSearchText('');
+      applyExcelBuffer(buffer, file.name, { rowAdjustments: {} });
     } catch {
       setErrorMessage(
         'Không đọc được nội dung file Excel vừa chọn (có thể Excel đang lưu dở hoặc đổi file sau khi chọn). Hãy bấm Ctrl+S trong Excel rồi chọn nạp lại file.'
@@ -182,7 +202,10 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
       setExcelBuffer(buffer);
       setExcelFileName(fileName);
       setExcelFileSourceInfo(sourceLabel);
-      applyExcelBuffer(buffer, fileName);
+      setRowAdjustments({});
+      setAdjustDateFilter('ALL');
+      setAdjustSearchText('');
+      applyExcelBuffer(buffer, fileName, { rowAdjustments: {} });
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -252,6 +275,8 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
     limitBySignDate?: boolean;
     maxSignDate?: string;
     kcsFilter?: string;
+    autoOffsetExcess?: boolean;
+    rowAdjustments?: Record<string, ContractRowAdjustment>;
   }) => {
     if (patch.reportDate !== undefined) setReportDate(patch.reportDate);
     if (patch.fromDate !== undefined) setFromDate(patch.fromDate);
@@ -259,10 +284,72 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
     if (patch.limitBySignDate !== undefined) setLimitBySignDate(patch.limitBySignDate);
     if (patch.maxSignDate !== undefined) setMaxSignDate(patch.maxSignDate);
     if (patch.kcsFilter !== undefined) setKcsFilter(patch.kcsFilter);
+    if (patch.autoOffsetExcess !== undefined) setAutoOffsetExcess(patch.autoOffsetExcess);
+    if (patch.rowAdjustments !== undefined) setRowAdjustments(patch.rowAdjustments);
     if (excelBuffer) {
       applyExcelBuffer(excelBuffer, excelFileName, patch);
     }
   };
+
+  const applyRowAdjustmentPatch = (
+    row: ExcelContractRow,
+    patch: ContractRowAdjustment
+  ) => {
+    const key = buildAdjustmentRowKey(row.rowIndex, row.expectedDate);
+    const nextMap = { ...rowAdjustments };
+    const merged: ContractRowAdjustment = {
+      excluded: patch.excluded ?? nextMap[key]?.excluded ?? false,
+      earlyReceivedKg: patch.earlyReceivedKg ?? nextMap[key]?.earlyReceivedKg ?? 0,
+    };
+    if (!merged.excluded && (!merged.earlyReceivedKg || merged.earlyReceivedKg <= 0)) {
+      delete nextMap[key];
+    } else {
+      nextMap[key] = merged;
+    }
+    updateExcelOption({ rowAdjustments: nextMap });
+  };
+
+  const handleResetAdjustments = () => {
+    updateExcelOption({ rowAdjustments: {} });
+  };
+
+  const activeAdjustmentCount = useMemo(
+    () =>
+      Object.values(rowAdjustments).filter(
+        (a) => a.excluded || (a.earlyReceivedKg ?? 0) > 0
+      ).length,
+    [rowAdjustments]
+  );
+
+  const earlyExcelRows = useMemo(
+    () => (excelSummary?.adjustableRows || []).filter((r) => r.isEarlyReceipt),
+    [excelSummary]
+  );
+
+  const adjustableDateOptions = useMemo(() => {
+    const dates = new Set<string>();
+    for (const r of excelSummary?.adjustableRows || []) {
+      dates.add(r.expectedDate);
+    }
+    return Array.from(dates).sort();
+  }, [excelSummary]);
+
+  const filteredAdjustableRows = useMemo(() => {
+    const rows = excelSummary?.adjustableRows || [];
+    const q = adjustSearchText.trim().toUpperCase();
+    return rows.filter((r) => {
+      if (adjustDateFilter !== 'ALL' && r.expectedDate !== adjustDateFilter) return false;
+      if (adjustOnlyHighlighted) {
+        const modified = r.manualExcluded || r.manualEarlyKg > 0 || r.excessOffsetKg > 0 || r.isEarlyReceipt;
+        if (!modified) return false;
+      }
+      if (q) {
+        const hay = `${r.supplier} ${r.contractNo} ${r.paddyCategory} ${r.riceType} ${r.kcs}`.toUpperCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [excelSummary, adjustDateFilter, adjustSearchText, adjustOnlyHighlighted]);
 
   const handlePasteFromClipboard = async () => {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
@@ -516,22 +603,37 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
 
         {/* Tùy chọn nâng cao + Tóm tắt file đã nạp */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-[11px]">
-          <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={limitBySignDate}
-              onChange={(e) => updateExcelOption({ limitBySignDate: e.target.checked })}
-              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span>Chỉ lấy HĐ ký đến ngày:</span>
-            <input
-              type="date"
-              value={maxSignDate}
-              disabled={!limitBySignDate}
-              onChange={(e) => updateExcelOption({ maxSignDate: e.target.value })}
-              className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 disabled:opacity-45"
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={limitBySignDate}
+                onChange={(e) => updateExcelOption({ limitBySignDate: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span>Chỉ lấy HĐ ký đến ngày:</span>
+              <input
+                type="date"
+                value={maxSignDate}
+                disabled={!limitBySignDate}
+                onChange={(e) => updateExcelOption({ maxSignDate: e.target.value })}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 disabled:opacity-45"
+              />
+            </label>
+
+            <label
+              className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"
+              title="Nếu hợp đồng có ngày trước nhận dư (Cột Còn lại âm) hoặc nhận vượt trước ngày dự kiến, tự động trừ bù vào kế hoạch các ngày sau cùng hợp đồng."
+            >
+              <input
+                type="checkbox"
+                checked={autoOffsetExcess}
+                onChange={(e) => updateExcelOption({ autoOffsetExcess: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span>Tự cấn trừ lượng nhận dư ngày trước</span>
+            </label>
+          </div>
 
           {excelFileName ? (
             <div className="flex flex-wrap items-center gap-2 text-slate-600">
@@ -559,6 +661,265 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
             </span>
           )}
         </div>
+
+        {excelSummary && (excelSummary.offsetDetails.length > 0 || earlyExcelRows.length > 0) && (
+          <details className="rounded-2xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-950">
+            <summary className="cursor-pointer font-bold select-none">
+              🔄 Nhận sớm &amp; Tự cấn trừ ngày trước: {excelSummary.offsetDetails.length} dòng tự trừ dư · {earlyExcelRows.length} dòng đã có trừ cọc/thực tế nhận sớm trên Excel — bấm xem chi tiết
+            </summary>
+            <div className="mt-2 max-h-52 overflow-y-auto space-y-1.5 border-t border-amber-200/80 pt-2">
+              {excelSummary.offsetDetails.map((d) => (
+                <div
+                  key={`off-${d.targetRowIndex}-${d.targetExpectedDateDisplay}`}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
+                >
+                  <span className="rounded bg-amber-200/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-950">
+                    Tự cấn trừ dư
+                  </span>
+                  <span className="font-mono font-bold">Dòng {d.targetRowIndex}</span>
+                  <span>·</span>
+                  <span className="font-semibold">{d.targetExpectedDateDisplay}</span>
+                  <span>·</span>
+                  <span className="font-bold">{d.supplier}</span>
+                  {d.contractNo && <span className="text-slate-600">({d.contractNo})</span>}
+                  <span>→</span>
+                  <span>
+                    Gốc {formatNumberVi(d.rawPlanKg)} kg, trừ dư từ dòng {d.sourceRows.join(', ')}:{' '}
+                    <strong className="text-rose-700">-{formatNumberVi(d.offsetKg)} kg</strong> ⇒ còn{' '}
+                    <strong className="text-emerald-800">{formatNumberVi(d.remainingAfterOffsetKg)} kg</strong>
+                  </span>
+                </div>
+              ))}
+              {earlyExcelRows.map((r) => (
+                <div
+                  key={`early-${r.rowIndex}-${r.expectedDate}`}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
+                >
+                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-900">
+                    Đã nhận sớm
+                  </span>
+                  <span className="font-mono font-bold">Dòng {r.rowIndex}</span>
+                  <span>·</span>
+                  <span className="font-semibold">DK {formatIsoToDmy(r.expectedDate)}</span>
+                  {r.deductDate && (
+                    <span className="text-emerald-800 font-semibold">
+                      (Trừ cọc {formatIsoToDm(r.deductDate)})
+                    </span>
+                  )}
+                  <span>·</span>
+                  <span className="font-bold">{r.supplier}</span>
+                  <span>·</span>
+                  <span>
+                    HĐ {formatNumberVi(r.quantityKg)} kg, đã nhận{' '}
+                    <strong>{formatNumberVi(r.actualReceivedKg)} kg</strong> → đưa vào báo cáo{' '}
+                    <strong className="text-emerald-900">{formatNumberVi(r.planKg)} kg</strong>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+
+        {excelSummary && excelSummary.adjustableRows.length > 0 && (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAdjustPanel((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-800 transition cursor-pointer"
+                >
+                  <span>{showAdjustPanel ? '▾' : '▸'}</span>
+                  <span>
+                    ✏️ Điều chỉnh nhanh hợp đồng nhận sớm / bỏ dòng ({excelSummary.adjustableRows.length} dòng)
+                  </span>
+                </button>
+                {activeAdjustmentCount > 0 && (
+                  <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                    Đang chỉnh {activeAdjustmentCount} dòng trên web
+                  </span>
+                )}
+              </div>
+
+              {activeAdjustmentCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleResetAdjustments}
+                  className="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition cursor-pointer"
+                >
+                  ↺ Đặt lại mặc định Excel
+                </button>
+              )}
+            </div>
+
+            {showAdjustPanel && (
+              <div className="space-y-2.5 border-t border-slate-200/80 pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={adjustDateFilter}
+                    onChange={(e) => setAdjustDateFilter(e.target.value)}
+                    aria-label="Lọc bảng điều chỉnh theo ngày dự kiến"
+                    className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                  >
+                    <option value="ALL">Tất cả ngày ({adjustableDateOptions.length} ngày)</option>
+                    {adjustableDateOptions.map((d) => (
+                      <option key={d} value={d}>
+                        Ngày {formatIsoToDmy(d)}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="search"
+                    value={adjustSearchText}
+                    onChange={(e) => setAdjustSearchText(e.target.value)}
+                    placeholder="Tìm NCC, số HĐ, loại lúa..."
+                    aria-label="Tìm nhà cung cấp hoặc số hợp đồng"
+                    className="w-56 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-emerald-500 focus:outline-none"
+                  />
+
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adjustOnlyHighlighted}
+                      onChange={(e) => setAdjustOnlyHighlighted(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600"
+                    />
+                    <span>Chỉ hiện dòng nhận sớm / cấn trừ / đang chỉnh</span>
+                  </label>
+                </div>
+
+                <div className="max-h-80 overflow-auto rounded-xl border border-slate-200 bg-white">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <thead className="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="whitespace-nowrap px-2.5 py-2 font-bold">Ngày DK</th>
+                        <th className="px-2.5 py-2 font-bold">Nhà Cung Cấp / HĐ</th>
+                        <th className="whitespace-nowrap px-2.5 py-2 font-bold">Loại Lúa</th>
+                        <th className="whitespace-nowrap px-2.5 py-2 text-right font-bold">Từ Excel (kg)</th>
+                        <th className="whitespace-nowrap px-2.5 py-2 text-right font-bold">Đã nhận sớm thêm (kg)</th>
+                        <th className="whitespace-nowrap px-2.5 py-2 text-center font-bold">Nhận xong (Bỏ)</th>
+                        <th className="whitespace-nowrap px-2.5 py-2 text-right font-bold">Vào Báo Cáo</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredAdjustableRows.map((row) => {
+                        const isZeroed = row.planKg === 0;
+                        const isModified = row.manualExcluded || row.manualEarlyKg > 0;
+                        return (
+                          <tr
+                            key={`${row.rowIndex}-${row.expectedDate}`}
+                            className={
+                              row.manualExcluded
+                                ? 'bg-rose-50/50 text-slate-400'
+                                : isModified
+                                  ? 'bg-indigo-50/40'
+                                  : row.excessOffsetKg > 0 || row.isEarlyReceipt
+                                    ? 'bg-amber-50/35'
+                                    : 'hover:bg-slate-50'
+                            }
+                          >
+                            <td className="whitespace-nowrap px-2.5 py-2 font-mono font-semibold text-slate-800">
+                              {formatIsoToDmy(row.expectedDate)}
+                              {row.deductDate && (
+                                <div className="text-[10px] text-emerald-700">
+                                  TC: {formatIsoToDm(row.deductDate)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2">
+                              <div className="font-bold text-slate-900">
+                                {row.supplier}{' '}
+                                <span className="font-normal text-slate-500">
+                                  (D{row.rowIndex}{row.contractNo ? ` · ${row.contractNo}` : ''})
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap gap-1">
+                                {row.isEarlyReceipt && (
+                                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                    Nhận sớm trên Excel: {formatNumberVi(row.actualReceivedKg)} kg
+                                  </span>
+                                )}
+                                {row.excessOffsetKg > 0 && (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                    Tự trừ dư ngày trước: -{formatNumberVi(row.excessOffsetKg)} kg
+                                  </span>
+                                )}
+                                {row.isProjected && (
+                                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 italic">
+                                    dự kiến
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-2.5 py-2 text-slate-700">
+                              {row.paddyCategory} {row.riceType}
+                            </td>
+                            <td className="whitespace-nowrap px-2.5 py-2 text-right font-mono text-slate-700">
+                              <div>{formatNumberVi(row.rawPlanKg)}</div>
+                              {row.excessOffsetKg > 0 && (
+                                <div className="text-[10px] text-amber-800">
+                                  còn {formatNumberVi(Math.max(0, row.rawPlanKg - row.excessOffsetKg))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap px-2.5 py-2 text-right">
+                              <input
+                                type="number"
+                                min={0}
+                                step={1000}
+                                disabled={row.manualExcluded}
+                                value={row.manualEarlyKg > 0 ? row.manualEarlyKg : ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  const val = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                                  applyRowAdjustmentPatch(row, { earlyReceivedKg: val });
+                                }}
+                                placeholder="0"
+                                aria-label={`Số kg đã nhận sớm thêm cho ${row.supplier} ngày ${formatIsoToDmy(row.expectedDate)}`}
+                                className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right font-mono text-[11px] font-semibold text-slate-800 disabled:bg-slate-100 disabled:opacity-50"
+                              />
+                            </td>
+                            <td className="whitespace-nowrap px-2.5 py-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={row.manualExcluded}
+                                onChange={(e) =>
+                                  applyRowAdjustmentPatch(row, { excluded: e.target.checked })
+                                }
+                                title="Tích nếu ngày này đã nhận đủ ở ngày trước"
+                                aria-label={`Bỏ dòng ${row.supplier} ngày ${formatIsoToDmy(row.expectedDate)}`}
+                                className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                              />
+                            </td>
+                            <td
+                              className={`whitespace-nowrap px-2.5 py-2 text-right font-mono font-bold ${
+                                isZeroed
+                                  ? 'text-rose-600 line-through'
+                                  : isModified || row.excessOffsetKg > 0
+                                    ? 'text-indigo-700'
+                                    : 'text-emerald-800'
+                              }`}
+                            >
+                              {formatNumberVi(row.planKg)} kg
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredAdjustableRows.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="py-6 text-center text-slate-400">
+                            Không có dòng nào khớp bộ lọc.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {excelSummary && excelSummary.projectedDetails.length > 0 && (
           <details className="rounded-2xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-[11px] text-rose-900">

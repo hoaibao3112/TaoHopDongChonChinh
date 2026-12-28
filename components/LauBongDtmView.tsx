@@ -175,6 +175,8 @@ export default function LauBongDtmView() {
   const [commodityFilter, setCommodityFilter] = useState<string>('ALL');
   const [searchText, setSearchText] = useState<string>('');
   const [isImporting, setIsImporting] = useState<boolean>(false);
+  const [isLoadingSample, setIsLoadingSample] = useState<boolean>(false);
+  const [isDraggingExcel, setIsDraggingExcel] = useState<boolean>(false);
   const [exportingTeam, setExportingTeam] = useState<'NONE' | 'BÌNH' | 'TÈO' | 'BOTH'>('NONE');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -661,10 +663,49 @@ export default function LauBongDtmView() {
   };
 
   // ── Import Excel ─────────────────────────────────────────────────────────
-  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
+  const applyImportResponse = useCallback(
+    (
+      data: LauDtmImportResult & {
+        error?: string;
+        activeMonthKey?: string;
+        entries?: LauDtmEntry[];
+        settings?: LauDtmMonthSettings | null;
+        months?: string[];
+        commodities?: LauDtmCommodityItem[];
+      }
+    ) => {
+      if (data.activeMonthKey) setSelectedMonthKey(data.activeMonthKey);
+      if (Array.isArray(data.months) && data.months.length > 0) setMonths(data.months);
+      if (Array.isArray(data.entries)) setEntries(data.entries);
+      if (data.settings) setSettings(data.settings);
+      if (Array.isArray(data.commodities)) setCommodities(data.commodities);
+
+      setSaveStatus('saved');
+      setLastSavedAt(new Date().toISOString());
+      const monthInfo =
+        Array.isArray(data.importedMonths) && data.importedMonths.length > 0
+          ? ` (${data.importedMonths.length} tháng)`
+          : '';
+      const commodityInfo = data.addedCommodities?.length
+        ? ` • Thêm ${data.addedCommodities.length} hàng hóa mới vào CSDL`
+        : '';
+      setStatusBanner({
+        type: 'success',
+        message: `${data.message}${monthInfo}${commodityInfo}`,
+      });
+    },
+    []
+  );
+
+  const uploadExcelFile = async (file: File) => {
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
+      setStatusBanner({
+        type: 'error',
+        message: 'Vui lòng chọn đúng định dạng file Excel (.xlsx hoặc .xls).',
+      });
+      return;
+    }
+
     setIsImporting(true);
     setStatusBanner(null);
 
@@ -690,18 +731,7 @@ export default function LauBongDtmView() {
         throw new Error(data.error || 'Không thể nạp file Excel');
       }
 
-      if (data.activeMonthKey) setSelectedMonthKey(data.activeMonthKey);
-      if (Array.isArray(data.months) && data.months.length > 0) setMonths(data.months);
-      if (Array.isArray(data.entries)) setEntries(data.entries);
-      if (data.settings) setSettings(data.settings);
-      if (Array.isArray(data.commodities)) setCommodities(data.commodities);
-
-      setSaveStatus('saved');
-      setLastSavedAt(new Date().toISOString());
-      setStatusBanner({
-        type: 'success',
-        message: `${data.message}${data.addedCommodities?.length ? ` • Thêm ${data.addedCommodities.length} hàng hóa mới vào CSDL` : ''}`,
-      });
+      applyImportResponse(data);
     } catch (err) {
       setStatusBanner({
         type: 'error',
@@ -709,6 +739,50 @@ export default function LauBongDtmView() {
       });
     } finally {
       setIsImporting(false);
+    }
+  };
+
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    await uploadExcelFile(file);
+  };
+
+  const handleLoadSampleExcel = async () => {
+    setIsLoadingSample(true);
+    setStatusBanner(null);
+
+    try {
+      const res = await fetch('/api/lau-dtm/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          useSample: true,
+          activeMonthKey: selectedMonthKey,
+        }),
+      });
+      const data = (await res.json()) as LauDtmImportResult & {
+        error?: string;
+        activeMonthKey?: string;
+        entries?: LauDtmEntry[];
+        settings?: LauDtmMonthSettings | null;
+        months?: string[];
+        commodities?: LauDtmCommodityItem[];
+      };
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Không thể nạp file mẫu hệ thống');
+      }
+
+      applyImportResponse(data);
+    } catch (err) {
+      setStatusBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Lỗi nạp file mẫu hệ thống',
+      });
+    } finally {
+      setIsLoadingSample(false);
     }
   };
 
@@ -934,11 +1008,78 @@ export default function LauBongDtmView() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
+              disabled={isImporting || isLoadingSample}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/15 py-1.5 pr-3 pl-2.5 text-sm font-medium text-white ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-50"
             >
               <Upload className="size-4 shrink-0" />
-              <span>{isImporting ? 'Đang nạp Excel...' : 'Nạp file Excel'}</span>
+              <span>{isImporting ? 'Đang nạp Excel...' : 'Tải file Excel lên'}</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Drag & Drop Excel Upload Card */}
+      <section
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingExcel(true);
+        }}
+        onDragLeave={() => setIsDraggingExcel(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingExcel(false);
+          const dropped = Array.from(e.dataTransfer.files || []).find((f) =>
+            /\.(xlsx|xls)$/i.test(f.name)
+          );
+          if (dropped) {
+            void uploadExcelFile(dropped);
+          } else if (e.dataTransfer.files?.length) {
+            setStatusBanner({
+              type: 'error',
+              message: 'File vừa kéo thả không phải định dạng Excel (.xlsx / .xls).',
+            });
+          }
+        }}
+        className={`rounded-xl border-2 border-dashed p-3.5 transition-colors ${
+          isDraggingExcel
+            ? 'border-sky-500 bg-sky-50'
+            : 'border-sky-200 bg-sky-50/40'
+        }`}
+      >
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700">
+              <FileSpreadsheet className="size-4" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-slate-800">
+                Nạp dữ liệu từ file Excel (.xlsx / .xls) vào phần mềm
+              </p>
+              <p className="text-xs text-slate-600">
+                Kéo thả file <strong>YLINH. NHẬP LAU-NSX ĐTM-ĐỘI BÌNH+TÈO</strong> hoặc file xuất từng đội vào đây — hệ thống tự đọc các tháng, tự bổ sung danh mục hàng hóa &amp; bảo toàn dòng đã sửa tay.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isImporting || isLoadingSample}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-sky-700 px-3 text-xs font-semibold text-white transition hover:bg-sky-800 disabled:opacity-50"
+            >
+              <Upload className="size-3.5 shrink-0" />
+              <span>{isImporting ? 'Đang tải & phân tích...' : 'Chọn File Excel'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLoadSampleExcel()}
+              disabled={isImporting || isLoadingSample}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-slate-700 ring-1 ring-slate-900/15 transition hover:bg-slate-100 disabled:opacity-50"
+              title="Nạp sẵn toàn bộ các tháng từ file YLINH 2026 trên máy chủ"
+            >
+              <FileSpreadsheet className="size-3.5 shrink-0 text-emerald-700" />
+              <span>{isLoadingSample ? 'Đang nạp mẫu...' : 'Nạp File Mẫu (YLINH 2026)'}</span>
             </button>
           </div>
         </div>
@@ -1922,8 +2063,28 @@ export default function LauBongDtmView() {
               Chưa có dòng công việc nào trong {formatMonthLabel(selectedMonthKey)}.
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Bạn có thể nhập trực tiếp ở form phía trên hoặc bấm &ldquo;Nạp file Excel&rdquo; để đổ dữ liệu từ sổ cũ.
+              Bạn có thể nhập trực tiếp ở form phía trên hoặc tải file Excel lên để đổ dữ liệu vào phần mềm.
             </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isImporting || isLoadingSample}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 text-xs font-semibold text-white transition hover:bg-sky-800 disabled:opacity-50"
+              >
+                <Upload className="size-3.5 shrink-0" />
+                <span>{isImporting ? 'Đang tải file...' : 'Tải File Excel Lên'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLoadSampleExcel()}
+                disabled={isImporting || isLoadingSample}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-100 px-3.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-900/10 transition hover:bg-slate-200 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="size-3.5 shrink-0 text-emerald-700" />
+                <span>{isLoadingSample ? 'Đang nạp file mẫu...' : 'Nạp File Mẫu YLINH 2026'}</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto bg-white ring-1 ring-slate-900/10">

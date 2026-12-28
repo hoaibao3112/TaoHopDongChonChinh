@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Tấm 1",
+    "sortOrder": 1,
+    "isDefault": true
+  },
+  {
+    "name": "Tấm 2",
+    "sortOrder": 2,
+    "isDefault": true
+  },
+  {
+    "name": "Gạo",
+    "sortOrder": 3,
+    "isDefault": true
+  },
+  {
+    "name": "Gạo dơ",
+    "sortOrder": 4,
+    "isDefault": true
+  },
+  {
+    "name": "Phế xấu",
+    "sortOrder": 5,
+    "isDefault": true
+  },
+  {
+    "name": "Phế đục",
+    "sortOrder": 6,
+    "isDefault": true
+  },
+  {
+    "name": "Nếp",
+    "sortOrder": 7,
+    "isDefault": true
+  },
+  {
+    "name": "Cám",
+    "sortOrder": 8,
+    "isDefault": true
+  }
+]

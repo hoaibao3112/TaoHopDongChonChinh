@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthRoles } from '@/lib/auth';
 import { insertPayrollExportHistoryToDb } from '@/lib/db';
@@ -13,18 +15,44 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const SAMPLE_FILE_NAME = 'YLINH. NHẬP LAU-NSX ĐTM-ĐỘI BÌNH+TÈO 2026.xlsx';
+
 export async function POST(req: NextRequest) {
   const auth = requireAuthRoles(req, ['admin', 'payroll'], { checkCsrf: true });
   if (!auth.ok) return auth.response;
 
   try {
-    const formData = await req.formData();
-    const file = formData.get('file') as File | null;
-    if (!file) {
-      return NextResponse.json({ error: 'Vui lòng chọn file Excel cần nạp' }, { status: 400 });
+    const contentType = req.headers.get('content-type') || '';
+    let fileName = '';
+    let buf: Buffer;
+    let preferredMonth = '';
+
+    if (contentType.includes('application/json')) {
+      const body = (await req.json()) as { useSample?: boolean; activeMonthKey?: string };
+      if (!body?.useSample) {
+        return NextResponse.json({ error: 'Yêu cầu nạp dữ liệu không hợp lệ' }, { status: 400 });
+      }
+      const samplePath = path.join(process.cwd(), SAMPLE_FILE_NAME);
+      if (!fs.existsSync(samplePath)) {
+        return NextResponse.json(
+          { error: `Không tìm thấy file mẫu ${SAMPLE_FILE_NAME} trên máy chủ` },
+          { status: 404 }
+        );
+      }
+      fileName = SAMPLE_FILE_NAME;
+      buf = fs.readFileSync(samplePath);
+      preferredMonth = (body.activeMonthKey || '').trim();
+    } else {
+      const formData = await req.formData();
+      const file = formData.get('file') as File | null;
+      if (!file) {
+        return NextResponse.json({ error: 'Vui lòng chọn file Excel cần nạp' }, { status: 400 });
+      }
+      fileName = file.name;
+      buf = Buffer.from(await file.arrayBuffer());
+      preferredMonth = ((formData.get('activeMonthKey') as string | null) || '').trim();
     }
 
-    const buf = Buffer.from(await file.arrayBuffer());
     const parsedEntries = parseLauDtmWorkbook(buf);
 
     if (parsedEntries.length === 0) {
@@ -49,10 +77,10 @@ export async function POST(req: NextRequest) {
           monthKey: mKey,
           facilityKey: 'NSX_DTM',
           fileName: `Dự phòng trước nạp Excel (${mKey})`,
-          sourceFileName: file.name,
+          sourceFileName: fileName,
           summary: {
             entryType: 'pre_upload_backup',
-            note: `Tự động sao lưu trước khi nạp ${file.name}`,
+            note: `Tự động sao lưu trước khi nạp ${fileName}`,
             rowCount: existing.length,
             totalAmount: existing.reduce((s, r) => s + (r.totalAmount || 0), 0),
           },
@@ -68,32 +96,32 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await mergeImportedLauDtmEntries(parsedEntries);
-    const preferredMonth =
-      (formData.get('activeMonthKey') as string | null)?.trim() ||
-      result.importedMonths[0] ||
-      '';
     const [allMonths, commodities] = await Promise.all([
       listLauDtmMonths(),
       listLauDtmCommodities(),
     ]);
+
+    // Nếu tháng đang xem không nằm trong file vừa nạp, tự chuyển ngay sang tháng mới nhất trong file Excel
+    const validPreferred = /^\d{4}-\d{2}$/.test(preferredMonth) ? preferredMonth : '';
     const activeMonthKey =
-      preferredMonth && /^\d{4}-\d{2}$/.test(preferredMonth)
-        ? preferredMonth
-        : allMonths[0] || '';
+      validPreferred && result.importedMonths.includes(validPreferred)
+        ? validPreferred
+        : result.importedMonths[0] || validPreferred || allMonths[0] || '';
+
     const [entries, settings] = activeMonthKey
       ? await Promise.all([
-          listLauDtmEntriesByMonth(activeMonthKey),
-          getLauDtmMonthSettings(activeMonthKey),
-        ])
+        listLauDtmEntriesByMonth(activeMonthKey),
+        getLauDtmMonthSettings(activeMonthKey),
+      ])
       : [[], null];
 
     return NextResponse.json({
       ...result,
-      fileName: file.name,
+      fileName,
       activeMonthKey,
       entries,
       settings,
-      months: allMonths,
+      months: Array.from(new Set([...result.importedMonths, ...allMonths])).sort().reverse(),
       commodities,
     });
   } catch (err) {
