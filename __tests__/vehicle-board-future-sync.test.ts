@@ -61,7 +61,7 @@ describe('VehicleBoard Future Date Diff-Merge Sync', () => {
         if (v.id === 'nn-09') {
           return {
             ...v,
-            columnId: 'pt_cho' as const,
+            columnId: 'pt_nhan_lua_kho' as const,
             jobInfo: { khachHangs: ['HẢI GIỒNG RIỀNG'] },
           };
         }
@@ -104,7 +104,7 @@ describe('VehicleBoard Future Date Diff-Merge Sync', () => {
     const merged = applyVehicleBoardDiff(futureState, diff, '2098-01-02');
     expect(merged.vehicles.find((v) => v.id === 'ext-tau-moi-99')?.name).toBe('TÀU MỚI 99');
     expect(merged.vehicles.find((v) => v.id === 'ext-ghe-nam')).toBeUndefined();
-    expect(merged.vehicles.find((v) => v.id === 'nn-09')?.columnId).toBe('pt_cho');
+    expect(merged.vehicles.find((v) => v.id === 'nn-09')?.columnId).toBe('pt_nhan_lua_kho');
     // Chỉnh sửa riêng ở ngày mai vẫn được giữ nguyên!
     expect(merged.vehicles.find((v) => v.id === 'nn-05')?.columnId).toBe('pt_nhan_lua_tuoi');
     expect(merged.vehicles.find((v) => v.id === 'nn-05')?.jobInfo?.khachHangs).toEqual([
@@ -139,7 +139,7 @@ describe('VehicleBoard Future Date Diff-Merge Sync', () => {
       { todayOverride: d1 }
     );
 
-    // 3. Quay lại 01/01 (hôm nay vẫn là 01/01): thêm PT ngoài mới và đổi nn-09 -> pt_cho
+    // 3. Quay lại 01/01 (hôm nay vẫn là 01/01): thêm PT ngoài mới và đổi nn-09 -> pt_nhan_lua_kho
     const currentD1 = await getVehicleBoardState(d1);
     const updatedD1 = {
       ...currentD1,
@@ -148,7 +148,7 @@ describe('VehicleBoard Future Date Diff-Merge Sync', () => {
           v.id === 'nn-09'
             ? {
                 ...v,
-                columnId: 'pt_cho' as const,
+                columnId: 'pt_nhan_lua_kho' as const,
                 jobInfo: { khachHangs: ['HẢI GIỒNG RIỀNG'] },
               }
             : v
@@ -171,7 +171,7 @@ describe('VehicleBoard Future Date Diff-Merge Sync', () => {
 
     const afterD2 = await getVehicleBoardState(d2);
     expect(afterD2.vehicles.find((v) => v.id === 'ext-phat-sinh-0101')?.name).toBe('GHE PHÁT SINH');
-    expect(afterD2.vehicles.find((v) => v.id === 'nn-09')?.columnId).toBe('pt_cho');
+    expect(afterD2.vehicles.find((v) => v.id === 'nn-09')?.columnId).toBe('pt_nhan_lua_kho');
     expect(afterD2.vehicles.find((v) => v.id === 'nn-09')?.jobInfo?.khachHangs).toEqual([
       'HẢI GIỒNG RIỀNG',
     ]);

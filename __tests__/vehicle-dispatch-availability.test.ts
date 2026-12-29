@@ -63,29 +63,6 @@ describe('evaluateVehicleDispatchAvailability (Điều Phối PT -> Lịch Nhậ
     expect(rDone.statusKind).toBe('kho_done');
   });
 
-  it('khóa PT Chờ đối với nhóm khác nhưng cho phép chọn nếu đúng NCC đang chờ (không phân biệt dấu / xưng hô)', () => {
-    const waiting = makeVehicle({
-      columnId: 'pt_cho',
-      jobInfo: {
-        khachHangs: ['a hai giồng riêng'],
-      },
-    });
-
-    const otherContract = evaluateVehicleDispatchAvailability(waiting, 'CÔNG LONG ĐỊNH');
-    expect(otherContract.selectable).toBe(false);
-    expect(otherContract.statusKind).toBe('waiting_other_supplier');
-
-    const sameContract = evaluateVehicleDispatchAvailability(waiting, 'HẢI GIỒNG RIỀNG');
-    expect(sameContract.selectable).toBe(true);
-    expect(sameContract.statusKind).toBe('waiting_same_supplier');
-
-    // PT ở cột Chờ nhưng chưa ghi rõ tên khách cũng bị khóa khi xếp lịch nhận mới
-    const waitingUnnamed = makeVehicle({ columnId: 'pt_cho' });
-    expect(evaluateVehicleDispatchAvailability(waitingUnnamed, 'CÔNG LONG ĐỊNH').selectable).toBe(
-      false
-    );
-  });
-
   it('khóa các phương tiện đang nhận lúa tươi, tăng bo hoặc nhận gạo', () => {
     expect(
       evaluateVehicleDispatchAvailability(
@@ -128,7 +105,7 @@ describe('evaluateVehicleDispatchAvailability (Điều Phối PT -> Lịch Nhậ
     const clearedOnMove = sanitizeBoardState({
       vehicles: [
         makeVehicle({
-          columnId: 'pt_cho',
+          columnId: 'pt_nhan_lua_tuoi',
           jobInfo: { khachHangs: ['CÔNG LONG ĐỊNH'], nhapKhoXong: true },
         }),
       ],

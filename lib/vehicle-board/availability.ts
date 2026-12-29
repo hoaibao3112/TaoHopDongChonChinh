@@ -6,8 +6,6 @@ import { VehicleItem } from './types';
 export type DispatchAvailabilityKind =
   | 'available'
   | 'kho_done'
-  | 'waiting_same_supplier'
-  | 'waiting_other_supplier'
   | 'busy_kho'
   | 'busy_tuoi'
   | 'busy_tang_bo'
@@ -47,14 +45,12 @@ export function isSameSupplierName(
 
 /**
  * Đánh giá khả năng điều động phương tiện từ trạng thái thực tế ở /dieu-phoi-pt:
- * - Được chọn: PT Trống (không nghỉ), PT Nhận Lúa Khô đã tick "Đã nhập xong",
- *   hoặc PT Chờ đúng khách hàng của hợp đồng hiện tại.
- * - Khóa: PT Chờ nhóm khác (hoặc chưa ghi rõ khách), PT đang Nhận Lúa Khô chưa xong,
- *   PT Nhận Lúa Tươi, PT Tăng Bo, PT Nhận Gạo, và PT đang Nghỉ/Bảo trì.
+ * - Được chọn: PT Trống (không nghỉ) và PT Nhận Lúa Khô đã tick "Đã nhập xong".
+ * - Khóa: PT đang Nhận Lúa Khô chưa xong, PT Nhận Lúa Tươi, PT Tăng Bo, PT Nhận Gạo, và PT đang Nghỉ/Bảo trì.
  */
 export function evaluateVehicleDispatchAvailability(
   vehicle: VehicleItem,
-  targetSupplier?: string
+  _targetSupplier?: string
 ): VehicleDispatchAvailability {
   const waitingCustomers =
     vehicle.jobInfo?.khachHangs?.map((s) => s.trim()).filter(Boolean) ?? [];
@@ -101,33 +97,6 @@ export function evaluateVehicleDispatchAvailability(
           : 'Đang nhận lúa khô — chưa nhập xong',
         waitingCustomers,
       };
-
-    case 'pt_cho': {
-      const target = (targetSupplier || '').trim();
-      const matchesTarget =
-        Boolean(target) &&
-        waitingCustomers.some((kh) => isSameSupplierName(kh, target));
-
-      if (matchesTarget) {
-        return {
-          selectable: true,
-          statusKind: 'waiting_same_supplier',
-          shortBadge: `🟡 Chờ đúng ${target.toUpperCase()}`,
-          reason: `Đang chờ đúng nhóm ${customerSummary || target} — khớp hợp đồng này`,
-          waitingCustomers,
-        };
-      }
-
-      return {
-        selectable: false,
-        statusKind: 'waiting_other_supplier',
-        shortBadge: customerSummary ? `⏳ Chờ: ${customerSummary}` : '⏳ Đang PT Chờ',
-        reason: customerSummary
-          ? `Đang chờ ${customerSummary} — không được xếp nhận nhóm khác`
-          : 'Đang ở cột PT Chờ — không được xếp nhận nhóm khác',
-        waitingCustomers,
-      };
-    }
 
     case 'pt_nhan_lua_tuoi':
       return {

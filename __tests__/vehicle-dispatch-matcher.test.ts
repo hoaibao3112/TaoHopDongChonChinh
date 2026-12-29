@@ -216,13 +216,13 @@ describe('vehicle dispatch OCR text parser & intake matcher', () => {
     expect(missingAlerts[0].daysAgo).toBe(1);
   });
 
-  it('auto-assigns PT CHO vehicles to plan rows and flags missing groups both ways', () => {
+  it('auto-assigns active board vehicles to plan rows and flags missing groups both ways', () => {
     const vehicles: VehicleItem[] = [
       {
         id: 'v-nn05',
         name: 'NGUYÊN NGUYÊN 05',
         group: 'nguyen_nguyen',
-        columnId: 'pt_cho',
+        columnId: 'pt_nhan_lua_kho',
         order: 1,
         capacityTons: 150,
         jobInfo: { khachHangs: ['HẢI GIỒNG RIỀNG'] },
@@ -231,7 +231,7 @@ describe('vehicle dispatch OCR text parser & intake matcher', () => {
         id: 'v-nn07',
         name: 'NGUYÊN NGUYÊN 07',
         group: 'nguyen_nguyen',
-        columnId: 'pt_cho',
+        columnId: 'pt_nhan_lua_tuoi',
         order: 2,
         capacityTons: 150,
         jobInfo: { khachHangs: ['NHÓM CHƯA CÓ LỊCH'] },

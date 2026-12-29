@@ -11,7 +11,6 @@ const COLUMN_HEADER_STYLE: Record<
   { label: string; fillHex: string }
 > = {
   pt_trong: { label: 'PT TRỐNG', fillHex: 'FFFFFF00' }, // Vàng tươi
-  pt_cho: { label: 'PT CHỜ', fillHex: 'FFB497D6' }, // Tím nhạt
   pt_nhan_lua_kho: { label: 'PT NHẬN LÚA KHÔ', fillHex: 'FFFF9900' }, // Cam tươi
   pt_nhan_lua_tuoi: { label: 'PT NHẬN LÚA TƯƠI', fillHex: 'FF00FF00' }, // Xanh lá sáng
   pt_tang_bo: { label: 'PT TĂNG BO', fillHex: 'FF2E6B80' }, // Xanh cổ vịt đậm
@@ -54,7 +53,7 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 38;
 
-  // Dòng 2: Header 6 cột với 6 màu chuẩn theo ảnh mẫu & cỡ chữ to hơn nội dung (13pt vs 10pt)
+  // Dòng 2: Header 5 cột với 5 màu chuẩn & cỡ chữ to hơn nội dung (13pt vs 10pt)
   const headerRow = ws.getRow(2);
   headerRow.height = 36;
   VEHICLE_COLUMNS.forEach((col, idx) => {
@@ -227,8 +226,8 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
     }
   });
 
-  // Độ rộng 6 cột
-  const colWidths = [28, 25, 29, 29, 25, 28];
+  // Độ rộng 5 cột
+  const colWidths = [28, 29, 29, 25, 28];
   colWidths.forEach((w, idx) => {
     ws.getColumn(idx + 1).width = w;
   });

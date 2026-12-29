@@ -50,7 +50,6 @@ const DISPATCH_IMAGES_KEY = 'vehicle_board_dispatch_images_v1';
 
 const COLUMN_HEADER_CLASSES: Record<VehicleColumnId, string> = {
   pt_trong: 'bg-yellow-300 text-slate-950 border-yellow-500',
-  pt_cho: 'bg-purple-300 text-slate-950 border-purple-400',
   pt_nhan_lua_kho: 'bg-orange-400 text-slate-950 border-orange-500',
   pt_nhan_lua_tuoi: 'bg-green-400 text-slate-950 border-green-500',
   pt_tang_bo: 'bg-teal-700 text-white border-teal-800',
@@ -78,7 +77,7 @@ export default function VehicleBoardView() {
   const [syncedFutureMsg, setSyncedFutureMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Sub-tab: Bảng 6 cột | Kế hoạch nhận hàng ngày | Quét Zalo & Theo dõi phiếu
+  // Sub-tab: Bảng 5 cột | Kế hoạch nhận hàng ngày | Quét Zalo & Theo dõi phiếu
   const [subTab, setSubTab] = useState<BoardSubTab>('board');
 
   // Theo dõi lệnh điều & đối chiếu phiếu cân
@@ -116,7 +115,7 @@ export default function VehicleBoardView() {
     'all' | 'unconfirmed' | 'received_order' | 'loading_rice' | 'transshipping' | 'completed'
   >('all');
   const [newExtCapacity, setNewExtCapacity] = useState('100');
-  const [newExtCol, setNewExtCol] = useState<VehicleColumnId>('pt_cho');
+  const [newExtCol, setNewExtCol] = useState<VehicleColumnId>('pt_trong');
   const [newExtNote, setNewExtNote] = useState('');
 
   // Modal sửa ghi chú / tên / tải trọng phương tiện
@@ -752,7 +751,6 @@ export default function VehicleBoardView() {
     const q = searchTerm.trim().toLowerCase();
     const map: Record<VehicleColumnId, VehicleItem[]> = {
       pt_trong: [],
-      pt_cho: [],
       pt_nhan_lua_kho: [],
       pt_nhan_lua_tuoi: [],
       pt_tang_bo: [],
@@ -865,9 +863,7 @@ export default function VehicleBoardView() {
             const ji = item.jobInfo;
             const khs = ji.khachHangs?.filter(Boolean) ?? [];
             let summary = '';
-            if (colId === 'pt_cho') {
-              summary = khs.length > 0 ? `⏳ Chờ: ${khs.join(', ')}` : '';
-            } else if (colId === 'pt_nhan_lua_tuoi' || colId === 'pt_nhan_lua_kho') {
+            if (colId === 'pt_nhan_lua_tuoi' || colId === 'pt_nhan_lua_kho') {
               const loai = ji.loaiLua === 'kho' ? 'Khô' : 'Tươi';
               const kl = ji.khoiLuongTan ? ` — ${ji.khoiLuongTan}T` : '';
               summary = khs.length > 0
@@ -1030,7 +1026,7 @@ export default function VehicleBoardView() {
             }`}
           >
             <span>🚢</span>
-            <span>Bảng Xếp Phương Tiện (6 Cột)</span>
+            <span>Bảng Xếp Phương Tiện (5 Cột)</span>
           </button>
 
           <button
@@ -1203,7 +1199,7 @@ export default function VehicleBoardView() {
               Bảng Sắp Xếp Phương Tiện Ngày {formatDateVNLabel(selectedDate)}
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm text-slate-500">
-              Kéo thả trực tiếp tên ghe/tàu giữa 6 cột trạng thái (hoặc chọn cột nhanh trên thẻ). Hệ thống tự động đảm bảo không bị trùng ở 2 nơi.
+              Kéo thả trực tiếp tên ghe/tàu giữa 5 cột trạng thái (hoặc chọn cột nhanh trên thẻ). Hệ thống tự động đảm bảo không bị trùng ở 2 nơi.
             </p>
           </div>
 
@@ -1342,12 +1338,12 @@ export default function VehicleBoardView() {
           onClick={() => setMobileShowAllCols((prev) => !prev)}
           className="w-full rounded-xl border border-slate-300 bg-white py-2 text-xs font-bold text-slate-700 shadow-2xs cursor-pointer"
         >
-          {mobileShowAllCols ? '📱 Thu gọn về 1 cột' : '📋 Xem tất cả 6 cột cùng lúc'}
+          {mobileShowAllCols ? '📱 Thu gọn về 1 cột' : '📋 Xem tất cả 5 cột cùng lúc'}
         </button>
       </div>
 
-      {/* BẢNG 6 CỘT KÉO-THẢ (ĐÚNG MÀU CHUẨN NHƯ EXCEL) */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 items-start">
+      {/* BẢNG 5 CỘT KÉO-THẢ (ĐÚNG MÀU CHUẨN NHƯ EXCEL) */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-start">
         {VEHICLE_COLUMNS.map((col) => {
           const list = vehiclesByColumn[col.id];
           const isOver = dragOverCol === col.id;
@@ -1569,7 +1565,6 @@ export default function VehicleBoardView() {
               {editingItem.columnId !== 'pt_trong' && (
                 <div className="rounded-2xl border border-teal-200 bg-teal-50 p-3 space-y-3">
                   <p className="text-[11px] font-black uppercase text-teal-800 tracking-wide">
-                    {editingItem.columnId === 'pt_cho' && '⏳ Thông tin chờ nhận lúa'}
                     {editingItem.columnId === 'pt_nhan_lua_tuoi' && '🌾 Thông tin nhận lúa tươi'}
                     {editingItem.columnId === 'pt_nhan_lua_kho' && '🌾 Thông tin nhận lúa khô'}
                     {editingItem.columnId === 'pt_tang_bo' && '⇄ Thông tin tăng bo'}
@@ -1579,8 +1574,7 @@ export default function VehicleBoardView() {
                   {/* Khách hàng (hỗ trợ nhiều dòng cho tăng bo / nhận gạo) */}
                   <div>
                     <label className="block text-[11px] font-bold text-teal-900 mb-1">
-                      {editingItem.columnId === 'pt_cho' ? 'Chờ nhận lúa của khách hàng' :
-                       editingItem.columnId === 'pt_tang_bo' ? 'Tăng bo của khách hàng (thêm nhiều nếu cần)' :
+                      {editingItem.columnId === 'pt_tang_bo' ? 'Tăng bo của khách hàng (thêm nhiều nếu cần)' :
                        editingItem.columnId === 'pt_nhan_gao' ? 'Nhận gạo của khách hàng' :
                        'Khách hàng'}
                     </label>
@@ -1663,20 +1657,18 @@ export default function VehicleBoardView() {
                   )}
 
                   {/* Khối lượng */}
-                  {editingItem.columnId !== 'pt_cho' && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-teal-900 mb-1">Khối lượng (tấn)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.1}
-                        value={editJobKhoiLuong}
-                        onChange={(e) => setEditJobKhoiLuong(e.target.value)}
-                        placeholder="vd: 150"
-                        className="w-full rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
+                  <div>
+                    <label className="block text-[11px] font-bold text-teal-900 mb-1">Khối lượng (tấn)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      value={editJobKhoiLuong}
+                      onChange={(e) => setEditJobKhoiLuong(e.target.value)}
+                      placeholder="vd: 150"
+                      className="w-full rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
 
                   {/* Ghi chú job */}
                   <div>

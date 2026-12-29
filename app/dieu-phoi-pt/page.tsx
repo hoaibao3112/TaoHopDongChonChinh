@@ -6,7 +6,7 @@ import VehicleBoardView from '@/components/VehicleBoardView';
 
 export const metadata = {
   title: 'Xếp Phương Tiện (Kéo Thả) | XNK Chơn Chính',
-  description: 'Bảng điều phối 25 chiếc Nguyên Nguyên & phương tiện ngoài qua 6 trạng thái',
+  description: 'Bảng điều phối 25 chiếc Nguyên Nguyên & phương tiện ngoài qua 5 trạng thái',
 };
 
 export default async function DieuPhoiPhuongTienPage() {

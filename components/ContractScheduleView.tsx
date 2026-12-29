@@ -14,7 +14,6 @@ import {
 import {
   createDefaultVehicleBoardState,
   getEffectiveCapacityRange,
-  sanitizeBoardState,
 } from '@/lib/vehicle-board/defaults';
 import {
   VehicleDispatchAvailability,
@@ -83,7 +82,6 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
   const [showOnlyAvailableInPicker, setShowOnlyAvailableInPicker] = useState(false);
   const [boardRefreshing, setBoardRefreshing] = useState(false);
   const [boardUpdatedAt, setBoardUpdatedAt] = useState<string | null>(null);
-  const [isSyncingToWaitCol, setIsSyncingToWaitCol] = useState(false);
   const [pickerFeedback, setPickerFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -602,99 +600,6 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
     updateItem(pickingItem.id, { vehicleIds: nextIds }, true);
   };
 
-  const eligibleForWaitCount = useMemo(() => {
-    if (!pickingItem) return 0;
-    return pickingItem.vehicleIds.filter((id) => {
-      const v = vehicleMap.get(id);
-      if (!v) return false;
-      return (
-        v.columnId === 'pt_trong' ||
-        (v.columnId === 'pt_nhan_lua_kho' && Boolean(v.jobInfo?.nhapKhoXong))
-      );
-    }).length;
-  }, [pickingItem, vehicleMap]);
-
-  const handleSyncAssignedToWaitColumn = async () => {
-    if (!pickingItem || pickingItem.vehicleIds.length === 0) return;
-    setIsSyncingToWaitCol(true);
-    setPickerFeedback(null);
-    try {
-      const latestRes = await fetch(`/api/vehicle-board?date=${selectedDate}`, {
-        cache: 'no-store',
-      });
-      const latestData = (await latestRes.json()) as {
-        success?: boolean;
-        error?: string;
-        data?: VehicleBoardState;
-      };
-      if (!latestRes.ok || !latestData.success || !latestData.data?.vehicles) {
-        throw new Error(latestData.error || 'Không thể tải trạng thái Điều Phối PT mới nhất');
-      }
-
-      const selectedSet = new Set(pickingItem.vehicleIds);
-      const movedNames: string[] = [];
-      const nextVehicles = latestData.data.vehicles.map((v) => {
-        if (!selectedSet.has(v.id)) return v;
-        const canMoveToWait =
-          v.columnId === 'pt_trong' ||
-          (v.columnId === 'pt_nhan_lua_kho' && Boolean(v.jobInfo?.nhapKhoXong));
-        if (!canMoveToWait) return v;
-        movedNames.push(v.name);
-        return {
-          ...v,
-          columnId: 'pt_cho' as const,
-          jobInfo: {
-            khachHangs: [pickingItem.supplier],
-            ...(pickingItem.contractNo ? { ghiChu: `HĐ ${pickingItem.contractNo}` } : {}),
-          },
-        };
-      });
-
-      if (movedNames.length === 0) {
-        setPickerFeedback({
-          type: 'error',
-          text: 'Các PT đã chọn không ở trạng thái Trống / Lúa khô đã xong (hoặc đã ở cột PT Chờ rồi).',
-        });
-        return;
-      }
-
-      const cleanState = sanitizeBoardState({
-        ...latestData.data,
-        vehicles: nextVehicles,
-        updatedAt: new Date().toISOString(),
-      });
-
-      const saveRes = await fetch('/api/vehicle-board', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: selectedDate, state: cleanState }),
-      });
-      const saveData = (await saveRes.json()) as {
-        success?: boolean;
-        error?: string;
-        data?: VehicleBoardState;
-      };
-      if (!saveRes.ok || !saveData.success) {
-        throw new Error(saveData.error || 'Lỗi cập nhật cột PT Chờ');
-      }
-
-      const savedVehicles = saveData.data?.vehicles || cleanState.vehicles;
-      setVehicles(sortVehiclesWithNNPriority(savedVehicles));
-      setBoardUpdatedAt(saveData.data?.updatedAt || cleanState.updatedAt);
-      setPickerFeedback({
-        type: 'success',
-        text: `✅ Đã chuyển ${movedNames.join(', ')} vào cột PT Chờ (${pickingItem.supplier}) ngày ${formatDateVN(selectedDate)}.`,
-      });
-    } catch (err) {
-      setPickerFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Lỗi đồng bộ sang PT Chờ',
-      });
-    } finally {
-      setIsSyncingToWaitCol(false);
-    }
-  };
-
   const countForPushDate = useMemo(
     () => items.filter((i) => i.expectedDate === pushDate && !isCompletedContract(i)).length,
     [items, pushDate]
@@ -717,8 +622,6 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
         ? 'bg-emerald-100 text-emerald-800'
         : avail.statusKind === 'kho_done'
         ? 'bg-teal-100 text-teal-900'
-        : avail.statusKind === 'waiting_same_supplier'
-        ? 'bg-amber-100 text-amber-900'
         : 'bg-rose-100 text-rose-800';
 
     const cardBorderStyle = selected
@@ -1515,7 +1418,7 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 </label>
               </div>
               <p className="text-[11px] text-slate-600">
-                Chỉ chọn được <strong>PT Trống</strong>, <strong>Lúa khô đã nhập xong</strong> hoặc <strong>PT Chờ đúng nhóm {pickingItem.supplier}</strong>. Các tàu đang bận hoặc đang chờ nhóm khác được tự động khóa.
+                Chỉ chọn được <strong>PT Trống</strong> hoặc <strong>Lúa khô đã nhập xong</strong>. Các tàu đang bận hoặc đang nghỉ được tự động khóa.
               </p>
               {pickerFeedback && (
                 <div
@@ -1574,17 +1477,6 @@ export default function ContractScheduleView({ selectedDate }: ContractScheduleV
                 <div className="text-xs font-bold text-slate-700">
                   Đã chọn <strong>{pickingItem.vehicleIds.length}</strong> PT cho {pickingItem.supplier}
                 </div>
-                <button
-                  type="button"
-                  disabled={isSyncingToWaitCol || eligibleForWaitCount === 0}
-                  onClick={() => void handleSyncAssignedToWaitColumn()}
-                  title="Chuyển các phương tiện Trống / Lúa khô đã xong vừa chọn sang cột PT Chờ bên Điều Phối PT"
-                  className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-black text-white shadow-2xs hover:bg-amber-600 disabled:opacity-45 cursor-pointer"
-                >
-                  {isSyncingToWaitCol
-                    ? 'Đang cập nhật PT Chờ...'
-                    : `📌 Đưa vào cột PT Chờ (${eligibleForWaitCount} PT)`}
-                </button>
               </div>
             )}
           </div>

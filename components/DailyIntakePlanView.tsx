@@ -388,15 +388,14 @@ export default function DailyIntakePlanView({
     [plan.rows, pickingRowId]
   );
 
-  // Sắp xếp danh sách phương tiện khi chọn: ưu tiên PT TRỐNG -> PT CHỜ -> khác
+  // Sắp xếp danh sách phương tiện khi chọn: ưu tiên PT TRỐNG -> khác
   const sortedVehiclesForPicker = useMemo(() => {
     const colPriority: Record<VehicleColumnId, number> = {
       pt_trong: 0,
-      pt_cho: 1,
-      pt_tang_bo: 2,
-      pt_nhan_lua_tuoi: 3,
-      pt_nhan_lua_kho: 4,
-      pt_nhan_gao: 5,
+      pt_tang_bo: 1,
+      pt_nhan_lua_tuoi: 2,
+      pt_nhan_lua_kho: 3,
+      pt_nhan_gao: 4,
     };
     const q = pickerSearch.trim().toLowerCase();
     return vehicles
@@ -442,7 +441,7 @@ export default function DailyIntakePlanView({
               Điều Phối Phương Tiện Nhận Hàng Ngày {formatDateVNLabel(planDate)}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Gán tàu/ghe nhận hàng cho từng nhà cung cấp, tự động kiểm tra sức chở thực tế (80–85%), chống trùng tàu trong ngày và đồng bộ sang Bảng 6 Cột.
+              Gán tàu/ghe nhận hàng cho từng nhà cung cấp, tự động kiểm tra sức chở thực tế (80–85%), chống trùng tàu trong ngày và đồng bộ sang Bảng 5 Cột.
             </p>
           </div>
 
@@ -491,20 +490,20 @@ export default function DailyIntakePlanView({
               type="button"
               onClick={handlePullVehiclesFromBoard}
               className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition cursor-pointer"
-              title="Tự động kéo các tàu đang ở PT CHỜ / đang nhận bên Bảng 6 Cột gán vào đúng dòng khách hàng"
+              title="Tự động kéo các tàu đang gắn khách hàng bên Bảng 5 Cột gán vào đúng dòng khách hàng"
             >
               <span>🧲</span>
-              <span>Lấy PT từ Bảng 6 Cột</span>
+              <span>Lấy PT từ Bảng 5 Cột</span>
             </button>
 
             <button
               type="button"
               onClick={handleSyncToBoard}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700 transition cursor-pointer"
-              title="Tự động chuyển các phương tiện đã gán sang cột Nhận Lúa Khô / Tươi trên Bảng 6 Cột"
+              title="Tự động chuyển các phương tiện đã gán sang cột Nhận Lúa Khô / Tươi trên Bảng 5 Cột"
             >
               <span>🔄</span>
-              <span>Đồng bộ sang Bảng 6 Cột</span>
+              <span>Đồng bộ sang Bảng 5 Cột</span>
             </button>
 
             <button
@@ -533,11 +532,11 @@ export default function DailyIntakePlanView({
           boardMatchSummary.planRowsMissingVehicle.length > 0) && (
           <div className="mt-3 rounded-2xl border border-amber-300 bg-amber-50/70 p-3.5 text-xs space-y-1.5">
             <div className="font-black text-amber-950">
-              ⚠️ Đối chiếu giữa PT Chờ (Bảng 6 Cột) và Lịch Nhận Hàng:
+              ⚠️ Đối chiếu giữa Bảng Điều Phối PT (Bảng 5 Cột) và Lịch Nhận Hàng:
             </div>
             {boardMatchSummary.boardGroupsMissingInPlan.map((g, idx) => (
               <div key={`bm-${idx}`} className="text-amber-900">
-                • Nhóm <b>{g.customerName}</b> đang có PT chờ (<b>{g.vehicleNames.join(', ')}</b>) nhưng <b>chưa thấy trong lịch nhận hàng ngày này</b>.
+                • Nhóm <b>{g.customerName}</b> đang gắn PT trên bảng (<b>{g.vehicleNames.join(', ')}</b>) nhưng <b>chưa thấy trong lịch nhận hàng ngày này</b>.
               </div>
             ))}
             {boardMatchSummary.planRowsMissingVehicle.map((r) => (
@@ -1120,8 +1119,6 @@ export default function DailyIntakePlanView({
                           ? 'bg-emerald-100 text-emerald-800'
                           : v.columnId === 'pt_nhan_lua_kho' && v.jobInfo?.nhapKhoXong
                           ? 'bg-teal-100 text-teal-800'
-                          : v.columnId === 'pt_cho'
-                          ? 'bg-amber-100 text-amber-800'
                           : 'bg-slate-100 text-slate-600'
                       }`}
                     >

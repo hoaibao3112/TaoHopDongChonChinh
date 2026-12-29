@@ -16,12 +16,6 @@ export const VEHICLE_COLUMNS: VehicleColumnMeta[] = [
     description: 'Phương tiện đang trống, sẵn sàng điều động',
   },
   {
-    id: 'pt_cho',
-    label: 'PT CHỜ',
-    shortLabel: 'Chờ',
-    description: 'Phương tiện đang chờ lệnh hoặc nghỉ phép/bảo trì',
-  },
-  {
     id: 'pt_nhan_lua_kho',
     label: 'PT NHẬN LÚA KHÔ',
     shortLabel: 'Nhận Lúa Khô',
@@ -60,11 +54,6 @@ export const VEHICLE_LEGEND_ROWS: VehicleLegendRow[] = [
     colId: 'pt_trong',
     label: 'PT TRỐNG',
     redDesc: 'KHÔNG CÓ LỊCH NHẬN HÀNG, NGHỈ PHÉP, BẢO TRÌ,...',
-  },
-  {
-    colId: 'pt_cho',
-    label: 'PT CHỜ',
-    redDesc: 'CÓ LỊCH GỌI NHẬN HÀNG, ĐANG ĐI NHẬN HÀNG HOẶC CHỜ NHẬN',
   },
   {
     colId: 'pt_nhan_lua_kho',
@@ -185,12 +174,12 @@ const EXTERNAL_CATALOG: {
   capacityTons: number;
   defaultCol: VehicleColumnId;
 }[] = [
-  { id: 'ext-phuong-gam', codeNumber: '52', name: 'PHƯƠNG GẤM', regNumber: 'ĐT-21714', capacityTons: 50, defaultCol: 'pt_cho' },
-  { id: 'ext-salan-dong', codeNumber: '54', name: 'SALAN ĐỒNG', regNumber: 'LA-08625', capacityTons: 120, defaultCol: 'pt_cho' },
+  { id: 'ext-phuong-gam', codeNumber: '52', name: 'PHƯƠNG GẤM', regNumber: 'ĐT-21714', capacityTons: 50, defaultCol: 'pt_trong' },
+  { id: 'ext-salan-dong', codeNumber: '54', name: 'SALAN ĐỒNG', regNumber: 'LA-08625', capacityTons: 120, defaultCol: 'pt_trong' },
   { id: 'ext-doi-tia', codeNumber: '57', name: 'ĐỜI TỈA', regNumber: 'BTr-6973', capacityTons: 65, defaultCol: 'pt_tang_bo' },
-  { id: 'ext-ghe-trinh', codeNumber: '59', name: 'GHE TRÌNH', regNumber: 'ĐT-25275', capacityTons: 95, defaultCol: 'pt_cho' },
-  { id: 'ext-ghe-6-than', codeNumber: '60', name: 'GHE 6 THÂN', regNumber: 'ĐT-23591', capacityTons: 130, defaultCol: 'pt_cho' },
-  { id: 'ext-salan-trieu', codeNumber: '26', name: 'SALAN TRIỆU', regNumber: 'ĐT-26610', capacityTons: 110, defaultCol: 'pt_cho' },
+  { id: 'ext-ghe-trinh', codeNumber: '59', name: 'GHE TRÌNH', regNumber: 'ĐT-25275', capacityTons: 95, defaultCol: 'pt_trong' },
+  { id: 'ext-ghe-6-than', codeNumber: '60', name: 'GHE 6 THÂN', regNumber: 'ĐT-23591', capacityTons: 130, defaultCol: 'pt_trong' },
+  { id: 'ext-salan-trieu', codeNumber: '26', name: 'SALAN TRIỆU', regNumber: 'ĐT-26610', capacityTons: 110, defaultCol: 'pt_trong' },
   { id: 'ext-tau-loi', codeNumber: '27', name: 'TÀU LỢI', regNumber: 'ĐT-23215', capacityTons: 70, defaultCol: 'pt_nhan_lua_kho' },
   { id: 'ext-tau-toi', codeNumber: '28', name: 'TÀU TỚI', regNumber: 'AG-07450', capacityTons: 70, defaultCol: 'pt_nhan_lua_kho' },
   { id: 'ext-ghe-loc', codeNumber: '30', name: 'GHE LỘC', regNumber: 'ĐT-25517', capacityTons: 150, defaultCol: 'pt_trong' },
@@ -200,9 +189,9 @@ const EXTERNAL_CATALOG: {
   { id: 'ext-ghe-hoa', codeNumber: '36', name: 'GHE HÓA', regNumber: 'ĐT-26189', capacityTons: 130, defaultCol: 'pt_nhan_lua_tuoi' },
   { id: 'ext-tau-danh', codeNumber: '37', name: 'TÀU DANH', regNumber: 'TG-13470', capacityTons: 90, defaultCol: 'pt_trong' },
   { id: 'ext-ghe-nam', codeNumber: '45', name: 'GHE NAM', regNumber: 'AG-25870', capacityTons: 150, defaultCol: 'pt_trong' },
-  { id: 'ext-salan-do', codeNumber: '46', name: 'SALAN ĐÔ', regNumber: 'LA-08249', capacityTons: 100, defaultCol: 'pt_cho' },
+  { id: 'ext-salan-do', codeNumber: '46', name: 'SALAN ĐÔ', regNumber: 'LA-08249', capacityTons: 100, defaultCol: 'pt_trong' },
   { id: 'ext-ghe-do-48', codeNumber: '48', name: 'GHE ĐÔ 48', regNumber: 'LA-08249', capacityTons: 70, defaultCol: 'pt_trong' },
-  { id: 'ext-tau-do-49', codeNumber: '49', name: 'TÀU ĐÔ 49', regNumber: 'TG-15177', capacityTons: 100, defaultCol: 'pt_cho' },
+  { id: 'ext-tau-do-49', codeNumber: '49', name: 'TÀU ĐÔ 49', regNumber: 'TG-15177', capacityTons: 100, defaultCol: 'pt_trong' },
   { id: 'ext-ghe-hao', codeNumber: '50', name: 'GHE HẢO', regNumber: 'TG-14461', capacityTons: 130, defaultCol: 'pt_nhan_lua_tuoi' },
 ];
 
@@ -212,11 +201,11 @@ export function createDefaultVehicleBoardState(): VehicleBoardState {
   const nnDefaultColumn: Record<number, { col: VehicleColumnId; note?: string }> = {
     1: { col: 'pt_trong' },
     2: { col: 'pt_trong' },
-    3: { col: 'pt_cho' },
+    3: { col: 'pt_trong' },
     4: { col: 'pt_trong' },
-    5: { col: 'pt_cho' },
-    6: { col: 'pt_cho' },
-    7: { col: 'pt_cho', note: 'Xin nghỉ phép đến hết 30/11/2026' },
+    5: { col: 'pt_trong' },
+    6: { col: 'pt_trong' },
+    7: { col: 'pt_trong', note: 'Xin nghỉ phép đến hết 30/11/2026' },
     8: { col: 'pt_tang_bo' },
     9: { col: 'pt_nhan_lua_kho' },
     10: { col: 'pt_nhan_lua_tuoi' },
@@ -230,9 +219,9 @@ export function createDefaultVehicleBoardState(): VehicleBoardState {
     18: { col: 'pt_trong' },
     19: { col: 'pt_nhan_gao' },
     20: { col: 'pt_nhan_lua_tuoi' },
-    21: { col: 'pt_cho' },
-    22: { col: 'pt_cho' },
-    23: { col: 'pt_cho' },
+    21: { col: 'pt_trong' },
+    22: { col: 'pt_trong' },
+    23: { col: 'pt_trong' },
     24: { col: 'pt_tang_bo' },
     25: { col: 'pt_nhan_lua_kho' },
   };

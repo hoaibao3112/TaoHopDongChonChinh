@@ -1,6 +1,5 @@
 export type VehicleColumnId =
   | 'pt_trong'
-  | 'pt_cho'
   | 'pt_nhan_lua_kho'
   | 'pt_nhan_lua_tuoi'
   | 'pt_tang_bo'
@@ -34,7 +33,7 @@ export interface VehicleItem {
   regNumber?: string;   // Số đăng ký (vd: ĐT-21714)
   codeNumber?: string;  // Số hiệu (vd: 52)
   note?: string;
-  jobInfo?: VehicleJobInfo; // Thông tin công việc hiện tại (chờ ai, nhận của ai, tăng bo ai...)
+  jobInfo?: VehicleJobInfo; // Thông tin công việc hiện tại (nhận của ai, tăng bo ai...)
 }
 
 export interface VehicleBoardState {

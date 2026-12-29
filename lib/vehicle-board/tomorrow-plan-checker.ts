@@ -90,7 +90,7 @@ export function checkDispatchesAgainstTomorrowPlan(
       ? 'pt_nhan_lua_tuoi'
       : hasKho
         ? 'pt_nhan_lua_kho'
-        : 'pt_cho';
+        : 'pt_trong';
 
     groups.push({
       groupKey,

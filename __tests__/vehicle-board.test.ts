@@ -25,7 +25,7 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
 
   it('seeds 25 Nguyen Nguyen + 19 external vehicles with exact capacities and zero duplicates', () => {
     const state = createDefaultVehicleBoardState();
-    expect(VEHICLE_COLUMNS).toHaveLength(6);
+    expect(VEHICLE_COLUMNS).toHaveLength(5);
 
     const nn = state.vehicles.filter((v) => v.group === 'nguyen_nguyen');
     const ext = state.vehicles.filter((v) => v.group === 'external');
@@ -57,12 +57,20 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
     const sanitized = sanitizeBoardState({
       vehicles: [
         { id: 'nn-01', name: 'NGUYÊN NGUYÊN 01', group: 'nguyen_nguyen', columnId: 'pt_trong', order: 0 },
-        { id: 'nn-01-dup', name: 'NGUYÊN NGUYÊN 01', group: 'nguyen_nguyen', columnId: 'pt_cho', order: 0 },
+        { id: 'nn-01-dup', name: 'NGUYÊN NGUYÊN 01', group: 'nguyen_nguyen', columnId: 'pt_nhan_lua_tuoi', order: 0 },
         { id: 'ext-1', name: 'TÀU LỢI', group: 'external', columnId: 'pt_nhan_lua_kho', order: 0 },
       ],
     });
     expect(sanitized.vehicles).toHaveLength(2);
     expect(sanitized.vehicles.find((v) => v.name === 'NGUYÊN NGUYÊN 01')?.columnId).toBe('pt_trong');
+
+    // Dữ liệu cũ còn columnId = pt_cho sẽ tự chuyển an toàn về pt_trong
+    const legacyMigrated = sanitizeBoardState({
+      vehicles: [
+        { id: 'nn-03', name: 'NGUYÊN NGUYÊN 03', group: 'nguyen_nguyen', columnId: 'pt_cho' as never, order: 0, capacityTons: 150 },
+      ],
+    });
+    expect(legacyMigrated.vehicles[0]?.columnId).toBe('pt_trong');
   });
 
   it('exports valid Excel buffers for both 6-column board and daily plan', async () => {
@@ -220,7 +228,7 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
     const summaryCell = String(ws!.getRow(3).getCell(1).value || '');
     expect(summaryCell).toContain('chạy (+1 nghỉ)');
 
-    // Kiểm tra bảng CHÚ THÍCH trong Excel có đủ 6 dòng & bổ sung ĐANG CHỜ NHẬP cho lúa khô / lúa tươi
+    // Kiểm tra bảng CHÚ THÍCH trong Excel có đủ 5 dòng (đã bỏ PT CHỜ) & bổ sung ĐANG CHỜ NHẬP cho lúa khô / lúa tươi
     const legendValues: string[] = [];
     let inLegendSection = false;
     ws!.eachRow((row) => {
@@ -239,7 +247,8 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
         legendValues.push(`${col1}: ${col2}`);
       }
     });
-    expect(legendValues).toHaveLength(6);
+    expect(legendValues).toHaveLength(5);
+    expect(legendValues.some((v) => v.startsWith('PT CHỜ'))).toBe(false);
     expect(legendValues).toContain(
       'PT NHẬN LÚA KHÔ: PHƯƠNG TIỆN ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP'
     );

@@ -97,7 +97,7 @@ export default function VehicleBoardDispatchTab({
   const [draftCustomer, setDraftCustomer] = useState('');
   const [draftRiceForm, setDraftRiceForm] = useState<'tuoi' | 'kho' | 'unknown'>('unknown');
   const [draftDispatchDate, setDraftDispatchDate] = useState(selectedDate || getTodayVNDateString());
-  const [draftTargetCol, setDraftTargetCol] = useState<VehicleColumnId>('pt_cho');
+  const [draftTargetCol, setDraftTargetCol] = useState<VehicleColumnId>('pt_nhan_lua_tuoi');
   const [draftNote, setDraftNote] = useState('');
   const [draftGroups, setDraftGroups] = useState<
     Array<{
@@ -146,8 +146,9 @@ export default function VehicleBoardDispatchTab({
     setDraftCustomer(data.customerGroup || '');
     setDraftRiceForm(data.riceForm);
     setDraftNote(data.note || '');
-    // Mặc định luôn chuyển tàu sang cột PT Chờ khi dán điều lệnh trong ngày
-    setDraftTargetCol('pt_cho');
+    setDraftTargetCol(
+      data.riceForm === 'kho' ? 'pt_nhan_lua_kho' : 'pt_nhan_lua_tuoi'
+    );
     if (data.rawText) setZaloText(data.rawText);
   }, []);
 
@@ -302,7 +303,7 @@ export default function VehicleBoardDispatchTab({
 
     setStatusMsg(
       `Đã lưu ${newOrders.length} lệnh điều (${codes.join(', ')}) ngày ${isoToDmy(draftDispatchDate)}${
-        updateBoardChecked ? ' và cập nhật lên Bảng 6 cột' : ''
+        updateBoardChecked ? ' và cập nhật lên Bảng 5 cột' : ''
       }.`
     );
     setDraftVehiclesText('');
@@ -644,16 +645,16 @@ export default function VehicleBoardDispatchTab({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Xếp vào cột Bảng 6 Cột:</label>
+              <label className="block font-bold text-slate-700 mb-1">Xếp vào cột Bảng 5 Cột:</label>
               <select
                 value={draftTargetCol}
                 onChange={(e) => setDraftTargetCol(e.target.value as VehicleColumnId)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold text-slate-800"
               >
-                <option value="pt_cho">PT Chờ</option>
                 <option value="pt_nhan_lua_tuoi">PT Nhận Lúa Tươi</option>
                 <option value="pt_nhan_lua_kho">PT Nhận Lúa Khô</option>
                 <option value="pt_tang_bo">PT Tăng Bo</option>
+                <option value="pt_trong">PT Trống</option>
               </select>
             </div>
             <div>
@@ -675,7 +676,7 @@ export default function VehicleBoardDispatchTab({
                   onChange={(e) => setUpdateBoardChecked(e.target.checked)}
                 />
                 <span>
-                  Tự động chuyển tàu lên <b>Bảng 6 Cột</b> ngày đang xem
+                  Tự động chuyển tàu lên <b>Bảng 5 Cột</b> ngày đang xem
                 </span>
               </label>
               <button
@@ -884,7 +885,7 @@ export default function VehicleBoardDispatchTab({
                               ? 'Nhận Lúa Tươi'
                               : grp.suggestedColumn === 'pt_nhan_lua_kho'
                                 ? 'Nhận Lúa Khô'
-                                : 'PT Chờ'
+                                : 'PT Trống'
                           } ngày ${isoToDmy(tomorrowCheck.targetDateIso)}.`
                         );
                       }}

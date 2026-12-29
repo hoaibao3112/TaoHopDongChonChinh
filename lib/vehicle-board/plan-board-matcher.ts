@@ -31,9 +31,9 @@ export interface PlanBoardMatchResult {
 }
 
 /**
- * Tự động đối chiếu các phương tiện đang gắn khách hàng trên Bảng 6 Cột (đặc biệt cột PT CHỜ)
+ * Tự động đối chiếu các phương tiện đang gắn khách hàng trên Bảng 5 Cột
  * vào cột `PHƯƠNG TIỆN NHẬN HÀNG` của tab Kế Hoạch Nhận Hàng Ngày, đồng thời phát hiện:
- * 1) Nhóm có PT đang chờ/điều trên Bảng 6 Cột nhưng chưa có trong lịch kế hoạch.
+ * 1) Nhóm có PT đang điều trên Bảng 5 Cột nhưng chưa có trong lịch kế hoạch.
  * 2) Nhóm có trong lịch kế hoạch (>0 kg, không phải Lúa xe) nhưng chưa có PT nào.
  */
 export function matchPlanRowsWithBoardVehicles(
@@ -79,7 +79,7 @@ export function matchPlanRowsWithBoardVehicles(
     };
   });
 
-  // 1) Các nhóm trên Bảng 6 Cột (PT CHỜ / đang điều) nhưng không thấy trong bảng Kế hoạch ngày
+  // 1) Các nhóm trên Bảng 5 Cột (đang nhận / tăng bo) nhưng không thấy trong bảng Kế hoạch ngày
   const missingBoardMap = new Map<string, { display: string; names: Set<string> }>();
   for (const v of activeVehicles) {
     for (const kh of v.jobInfo?.khachHangs || []) {
