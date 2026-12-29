@@ -175,8 +175,8 @@ GHI CHÚ:
 + 02-09/01: lúa tươi st24 vt (200 tấn)
 + 10/01: lúa tươi st24 vt (300 tấn)`;
 
-describe('contractVisualReport - Báo cáo hợp đồng rút gọn dạng bảng màu', () => {
-  it('chuẩn hóa & tính chính xác tổng toàn kỳ, cơ cấu giống lúa và gộp 29 ngày thành 19 dòng', () => {
+describe('contractVisualReport - Báo cáo hợp đồng 2 tầng (7 ngày + tuần) & tách Chốt/Dự kiến', () => {
+  it('phân tầng 29 ngày thành 7 ngày tới chi tiết + các tuần T2-CN, tách rạch ròi confirmedItems và projectedItems', () => {
     const visual = buildVisualContractReportFromText(USER_29_DAY_REPORT);
 
     expect(visual.reportDateDisplay).toBe('28/12/2026');
@@ -188,67 +188,76 @@ describe('contractVisualReport - Báo cáo hợp đồng rút gọn dạng bản
     );
 
     expect(visual.totalDays).toBe(29);
-    expect(visual.compressedRowCount).toBe(19);
-    expect(visual.rows).toHaveLength(19);
+    // 7 ngày đầu (29/12..04/01) + 4 tuần sau (05-10/01, 11-17/01, 18-24/01, 25-26/01) = 11 dòng
+    expect(visual.nearDays).toHaveLength(7);
+    expect(visual.futureWeeks).toHaveLength(4);
+    expect(visual.displayRowCount).toBe(11);
+    expect(visual.allDays).toHaveLength(29);
 
     expect(visual.totalKg).toBe(16171000);
     expect(visual.confirmedKg).toBe(12521000);
     expect(visual.projectedKg).toBe(3650000);
+    expect(visual.categoryTotals).toEqual({
+      freshKg: 16171000,
+      dryKg: 0,
+      glutinousKg: 0,
+    });
 
-    // Kiểm tra tổng hợp theo từng giống lúa
+    // Kiểm tra tổng hợp cơ cấu giống lúa kèm tỷ trọng
     const byName = Object.fromEntries(
       visual.varietySummaries.map((v) => [v.shortLabel, v])
     );
     expect(byName['ĐT8']?.totalKg).toBe(4900000);
+    expect(byName['ĐT8']?.confirmedKg).toBe(4900000);
     expect(byName['ĐT8']?.projectedKg).toBe(0);
-    expect(byName['OM18']?.totalKg).toBe(3980000);
+    expect(byName['ĐT8']?.sharePct).toBe(30);
+    expect(byName['OM18']?.confirmedKg).toBe(2730000);
     expect(byName['OM18']?.projectedKg).toBe(1250000);
-    expect(byName['ST25']?.totalKg).toBe(3300000);
-    expect(byName['ST24 VT']?.totalKg).toBe(2751000);
+    expect(byName['ST24 VT']?.confirmedKg).toBe(351000);
     expect(byName['ST24 VT']?.projectedKg).toBe(2400000);
-    expect(byName['ST24']?.totalKg).toBe(740000);
-    expect(byName['Nàng Hoa']?.totalKg).toBe(500000);
 
-    // Ngày 29/12 tự gộp 2 dòng ST24 VT (100T chốt + 100T dự kiến) thành 1 thẻ 200T (100T dk)
-    const dec29 = visual.rows[0];
-    expect(dec29.dateRangeLabel).toBe('29/12');
-    expect(dec29.subDateLabel).toBe('Thứ 3');
-    expect(dec29.isChangedByNewContract).toBe(false);
-    expect(dec29.items).toHaveLength(5);
-    const st24VtDec29 = dec29.items.find((i) => i.shortLabel === 'ST24 VT');
-    expect(st24VtDec29?.totalKg).toBe(200000);
-    expect(st24VtDec29?.confirmedKg).toBe(100000);
-    expect(st24VtDec29?.projectedKg).toBe(100000);
+    // Ngày 30/12 (index 1): tổng 1.461T tách thành 771T đã chốt và 690T dự kiến
+    const dec30 = visual.nearDays[1];
+    expect(dec30.shortDateLabel).toBe('30/12');
+    expect(dec30.weekdayLabel).toBe('Thứ 4');
+    expect(dec30.totalKg).toBe(1461000);
+    expect(dec30.confirmedKg).toBe(771000);
+    expect(dec30.projectedKg).toBe(690000);
+    expect(dec30.status).toBe('mixed');
+    expect(dec30.confirmedItems.find((i) => i.shortLabel === 'OM18')?.kg).toBe(260000);
+    expect(dec30.projectedItems.find((i) => i.shortLabel === 'OM18')?.kg).toBe(490000);
+    expect(dec30.confirmedItems.find((i) => i.shortLabel === 'ST24 VT')?.kg).toBe(151000);
+    expect(dec30.projectedItems.find((i) => i.shortLabel === 'ST24 VT')?.kg).toBe(200000);
 
-    // Ngày 13-14/01 gộp 2 ngày
-    const jan1314 = visual.rows.find((r) => r.startDateIso === '2027-01-13');
-    expect(jan1314?.dateRangeLabel).toBe('13–14/01');
-    expect(jan1314?.subDateLabel).toBe('2 ngày');
-    expect(jan1314?.perDayKg).toBe(350000);
-    expect(jan1314?.totalKg).toBe(700000);
-    expect(jan1314?.isChangedByNewContract).toBe(false);
+    // Kiểm tra các tuần phía sau (gom T2–CN)
+    const week1 = visual.futureWeeks[0]; // 05/01 (T3) -> 10/01 (CN) = 6 ngày
+    expect(week1.dateRangeLabel).toBe('05–10/01');
+    expect(week1.dayCount).toBe(6);
+    expect(week1.hasNewContractChange).toBe(true);
+    expect(week1.totalKg).toBe(5330000);
+    expect(week1.projectedKg).toBe(1300000);
+    expect(week1.confirmedKg).toBe(4030000);
+    expect(week1.days).toHaveLength(6);
 
-    // Ngày 15-17/01 gộp 3 ngày và có cờ HĐ mới
-    const jan1517 = visual.rows.find((r) => r.startDateIso === '2027-01-15');
-    expect(jan1517?.dateRangeLabel).toBe('15–17/01');
-    expect(jan1517?.subDateLabel).toBe('3 ngày');
-    expect(jan1517?.perDayKg).toBe(500000);
-    expect(jan1517?.totalKg).toBe(1500000);
-    expect(jan1517?.isChangedByNewContract).toBe(true);
+    const week2 = visual.futureWeeks[1]; // 11/01 (T2) -> 17/01 (CN) = 7 ngày
+    expect(week2.dateRangeLabel).toBe('11–17/01');
+    expect(week2.dayCount).toBe(7);
+    expect(week2.projectedKg).toBe(0);
+    expect(week2.status).toBe('confirmed');
+    expect(week2.hasNewContractChange).toBe(true);
 
-    // Ngày 19-26/01 gộp 8 ngày
-    const jan1926 = visual.rows.find((r) => r.startDateIso === '2027-01-19');
-    expect(jan1926?.dateRangeLabel).toBe('19–26/01');
-    expect(jan1926?.subDateLabel).toBe('8 ngày');
-    expect(jan1926?.perDayKg).toBe(200000);
-    expect(jan1926?.totalKg).toBe(1600000);
-    expect(jan1926?.isChangedByNewContract).toBe(true);
+    const week4 = visual.futureWeeks[3]; // 25/01 (T2) -> 26/01 (T3) = 2 ngày
+    expect(week4.dateRangeLabel).toBe('25–26/01');
+    expect(week4.dayCount).toBe(2);
+    expect(week4.totalKg).toBe(400000);
 
-    // Khi tắt gộp ngày giống nhau -> đủ 29 dòng
-    const ungrouped = buildVisualContractReportFromText(USER_29_DAY_REPORT, {
-      groupIdenticalDays: false,
+    // Chế độ Đầy đủ (viewMode: 'all') hiện đủ 29 ngày và không có futureWeeks
+    const fullView = buildVisualContractReportFromText(USER_29_DAY_REPORT, {
+      viewMode: 'all',
     });
-    expect(ungrouped.rows).toHaveLength(29);
+    expect(fullView.nearDays).toHaveLength(29);
+    expect(fullView.futureWeeks).toHaveLength(0);
+    expect(fullView.displayRowCount).toBe(29);
   });
 
   it('hỗ trợ dòng ghi chú "(trong đó 170 tấn lượng đã chốt)" khi header có "(dự kiến)"', () => {
@@ -262,13 +271,22 @@ describe('contractVisualReport - Báo cáo hợp đồng rút gọn dạng bản
     expect(visual.totalKg).toBe(740000);
     expect(visual.confirmedKg).toBe(170000);
     expect(visual.projectedKg).toBe(570000);
+    expect(visual.categoryTotals).toEqual({
+      freshKg: 270000,
+      dryKg: 470000,
+      glutinousKg: 0,
+    });
 
-    const khoOm18 = visual.rows[0].items.find((i) => i.shortLabel === 'Khô OM18');
-    expect(khoOm18?.confirmedKg).toBe(170000);
-    expect(khoOm18?.projectedKg).toBe(300000);
+    const dec09 = visual.nearDays[0];
+    expect(dec09.confirmedItems).toHaveLength(1);
+    expect(dec09.confirmedItems[0].shortLabel).toBe('Khô OM18');
+    expect(dec09.confirmedItems[0].kg).toBe(170000);
+    expect(dec09.projectedItems).toHaveLength(2);
+    expect(dec09.projectedItems.find((i) => i.shortLabel === 'Khô OM18')?.kg).toBe(300000);
+    expect(dec09.projectedItems.find((i) => i.shortLabel === 'OM18')?.kg).toBe(270000);
   });
 
-  it('chuyển đổi trực tiếp từ Excel workbook gồm LÚA NHÀ, Nếp và tách đúng ngày có HĐ mới', () => {
+  it('chuyển đổi trực tiếp từ Excel gồm Tươi/Khô/Nếp, LÚA NHÀ, và tóm tắt sản lượng HĐ ký mới', () => {
     const aoa: unknown[][] = [
       [''],
       [
@@ -286,14 +304,11 @@ describe('contractVisualReport - Báo cáo hợp đồng rút gọn dạng bản
         'TRẠNG THÁI HĐ',
         'GHI CHÚ',
       ],
-      // Ngày 29/12: ST24 VT (chốt + dự kiến) + LÚA NHÀ
       ['ĐẠT', '20/12/2026', '01/HT', 'CỐ ĐỊNH', 'ANH A', 'LÚA TƯƠI', 'ST24 VT', '29/12/2026', 100000, 0, 100000, 'MỚI', ''],
       ['ĐẠT', '20/12/2026', '02/HT', 'CỐ ĐỊNH', 'CHỊ B', 'LÚA TƯƠI', 'ST24 VT', '29/12/2026', 100000, 0, 100000, 'MỚI', 'LƯỢNG DỰ KIẾN'],
       ['ĐẠT', '20/12/2026', '03/HT', 'CỐ ĐỊNH', 'ĐẤT NHÀ TAM NÔNG', 'LÚA TƯƠI', 'ĐT8', '29/12/2026', 60000, 0, 60000, 'ĐANG NHẬN', ''],
-      // Ngày 30/12 & 31/12 giống nhau về SL nhưng 31/12 do HĐ ký mới 27/12 -> KHÔNG gộp làm mất cờ HĐ mới
       ['ĐẠT', '20/12/2026', '04/HT', 'CỐ ĐỊNH', 'CHÚ C', 'NẾP TƯƠI', '4625', '30/12/2026', 200000, 0, 200000, 'MỚI', ''],
       ['ĐẠT', '27/12/2026', '05/HT', 'CỐ ĐỊNH', 'CHÚ D', 'NẾP TƯƠI', '4625', '31/12/2026', 200000, 0, 200000, 'MỚI', ''],
-      // Ngày 01/01 & 02/01 giống hệt nhau đều ký mới 27/12 -> ĐƯỢC gộp thành 01–02/01
       ['ĐẠT', '27/12/2026', '06/HT', 'CỐ ĐỊNH', 'CHÚ E', 'LÚA KHÔ', 'OM18', '01/01/2027', 150000, 0, 150000, 'MỚI', ''],
       ['ĐẠT', '27/12/2026', '07/HT', 'CỐ ĐỊNH', 'CHÚ F', 'LÚA KHÔ', 'OM18', '02/01/2027', 150000, 0, 150000, 'MỚI', ''],
     ];
@@ -318,24 +333,35 @@ describe('contractVisualReport - Báo cáo hợp đồng rút gọn dạng bản
 
     expect(visual.kcsLabel).toBe('ĐẠT');
     expect(visual.totalDays).toBe(5);
-    expect(visual.rows).toHaveLength(4); // 29/12, 30/12, 31/12, 01–02/01
+    expect(visual.nearDays).toHaveLength(5);
+    expect(visual.futureWeeks).toHaveLength(0);
     expect(visual.totalKg).toBe(960000);
     expect(visual.confirmedKg).toBe(860000);
     expect(visual.projectedKg).toBe(100000);
+    expect(visual.categoryTotals).toEqual({
+      freshKg: 260000,
+      dryKg: 300000,
+      glutinousKg: 400000,
+    });
+    expect(visual.changeSummaryText).toBe(
+      'HĐ ký mới 27/12/2026 (+500 tấn: Khô OM18, Nếp tươi) · Tác động 31/12/2026-02/01/2027'
+    );
 
-    // 29/12 có thẻ ĐT8 (LÚA NHÀ) & ST24 VT gộp
-    expect(visual.rows[0].items.some((i) => i.shortLabel === 'ĐT8' && i.isHomePaddy)).toBe(true);
-    expect(visual.rows[1].isChangedByNewContract).toBe(false);
-    expect(visual.rows[2].isChangedByNewContract).toBe(true);
-    expect(visual.rows[3].dateRangeLabel).toBe('01–02/01');
-    expect(visual.rows[3].dayCount).toBe(2);
-    expect(visual.rows[3].isChangedByNewContract).toBe(true);
-    expect(visual.rows[3].items[0].shortLabel).toBe('Khô OM18');
+    expect(
+      visual.nearDays[0].confirmedItems.some(
+        (i) => i.shortLabel === 'ĐT8' && i.isHomePaddy
+      )
+    ).toBe(true);
+    expect(visual.nearDays[1].isChangedByNewContract).toBe(false);
+    expect(visual.nearDays[2].isChangedByNewContract).toBe(true);
+    expect(visual.nearDays[3].confirmedItems[0].shortLabel).toBe('Khô OM18');
   });
 
   it('xử lý an toàn văn bản rỗng hoặc không hợp lệ và định dạng số tấn chuẩn VN', () => {
-    expect(buildVisualContractReportFromText('').rows).toHaveLength(0);
-    expect(buildVisualContractReportFromText('Nội dung linh tinh không có ngày').rows).toHaveLength(0);
+    expect(buildVisualContractReportFromText('').allDays).toHaveLength(0);
+    expect(
+      buildVisualContractReportFromText('Nội dung linh tinh không có ngày').allDays
+    ).toHaveLength(0);
 
     expect(formatTonsNumber(16171000)).toBe('16.171');
     expect(formatTonsCompact(200000)).toBe('200T');

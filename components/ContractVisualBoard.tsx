@@ -1,12 +1,23 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Bell, Check, Copy, Download, Layers } from 'lucide-react';
+import Image from 'next/image';
 import {
+  Bell,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  Layers,
+} from 'lucide-react';
+import {
+  VisualContractDay,
   VisualContractReport,
+  VisualVarietySlice,
   formatTonsCompact,
   formatTonsNumber,
-  getVarietyColorStyle,
 } from '@/lib/clipboard/contractVisualReport';
 import {
   copyPngBlobToClipboard,
@@ -16,49 +27,196 @@ import {
 
 interface ContractVisualBoardProps {
   report: VisualContractReport;
-  groupIdenticalDays: boolean;
-  onToggleGroupIdenticalDays: (next: boolean) => void;
+  viewMode: 'tiered' | 'all';
+  onChangeViewMode: (mode: 'tiered' | 'all') => void;
   onNotify: (msg: string) => void;
   onError: (msg: string) => void;
 }
 
-function getStatusPillClasses(status: 'confirmed' | 'projected' | 'mixed'): {
-  label: string;
-  cls: string;
-} {
-  if (status === 'confirmed') {
-    return {
-      label: 'Đã chốt',
-      cls: 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-600/20',
-    };
+function SliceInlineList({
+  slices,
+  subtotalKg,
+  showSubtotal,
+  variant,
+}: {
+  slices: VisualVarietySlice[];
+  subtotalKg: number;
+  showSubtotal: boolean;
+  variant: 'confirmed' | 'projected';
+}) {
+  if (slices.length === 0) {
+    if (variant === 'projected') {
+      return (
+        <div className="inline-flex items-center gap-1 rounded-full bg-emerald-50 py-1 pr-2.5 pl-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
+          <Check className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>Đã chốt đủ</span>
+        </div>
+      );
+    }
+    return <div className="text-sm sm:text-xs font-medium text-zinc-400">—</div>;
   }
-  if (status === 'projected') {
-    return {
-      label: 'Dự kiến',
-      cls: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20',
-    };
-  }
-  return {
-    label: 'Có phần DK',
-    cls: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/25',
-  };
+
+  return (
+    <div className="space-y-0.5">
+      {showSubtotal && (
+        <div
+          className={`text-sm sm:text-xs font-semibold tabular-nums ${
+            variant === 'confirmed' ? 'text-emerald-800' : 'text-rose-700'
+          }`}
+        >
+          {formatTonsNumber(subtotalKg)} T
+        </div>
+      )}
+      <div
+        className={`text-base sm:text-xs leading-5 tabular-nums ${
+          variant === 'confirmed' ? 'text-zinc-700' : 'text-rose-900'
+        }`}
+      >
+        {slices.map((s, idx) => (
+          <React.Fragment key={s.key}>
+            {idx > 0 && (
+              <span
+                className={
+                  variant === 'confirmed' ? 'text-zinc-400' : 'text-rose-300'
+                }
+              >
+                {' · '}
+              </span>
+            )}
+            <span className="whitespace-nowrap">
+              <span className="font-medium">{s.shortLabel}: </span>
+              <strong
+                className={`font-semibold ${
+                  variant === 'confirmed' ? 'text-emerald-800' : 'text-rose-700'
+                }`}
+              >
+                {formatTonsCompact(s.kg)}
+              </strong>
+              {s.isHomePaddy && (
+                <span className="ml-1 rounded bg-amber-100 px-1 py-0.5 font-semibold text-amber-800">
+                  [NHÀ]
+                </span>
+              )}
+            </span>
+          </React.Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DayRow({
+  day,
+  striped,
+  indented = false,
+}: {
+  day: VisualContractDay;
+  striped: boolean;
+  indented?: boolean;
+}) {
+  const showSubtotals = day.status === 'mixed';
+  return (
+    <div
+      className={`relative px-3.5 py-2.5 ${
+        indented
+          ? 'bg-zinc-50/80 pl-7 sm:pl-8'
+          : striped
+            ? 'bg-zinc-50/50'
+            : 'bg-white'
+      }`}
+    >
+      {day.isChangedByNewContract && (
+        <span
+          aria-hidden="true"
+          className="absolute left-1 top-2 bottom-2 w-0.5 rounded-full bg-amber-500"
+        />
+      )}
+
+      {/* Desktop 4-col grid / Mobile compact stacked */}
+      <div className="flex flex-col gap-2 sm:grid sm:grid-cols-[144px_96px_1fr_1fr] sm:items-center sm:gap-3">
+        <div className="flex items-center justify-between sm:contents">
+          <div className="min-w-0">
+            <div className="text-base sm:text-sm font-semibold text-zinc-950 tabular-nums">
+              {day.shortDateLabel}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="font-medium text-zinc-500">
+                {day.weekdayLabel}
+              </span>
+              {day.isChangedByNewContract && (
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20">
+                  HĐ mới
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="text-right tabular-nums sm:pr-2">
+            <div className="text-base sm:text-sm font-semibold text-zinc-950">
+              {formatTonsNumber(day.totalKg)} T
+            </div>
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          <div className="sm:hidden text-[11px] font-semibold text-emerald-700 mb-0.5">
+            Đã chốt
+          </div>
+          <SliceInlineList
+            slices={day.confirmedItems}
+            subtotalKg={day.confirmedKg}
+            showSubtotal={showSubtotals}
+            variant="confirmed"
+          />
+        </div>
+
+        <div className="min-w-0">
+          <div className="sm:hidden text-[11px] font-semibold text-rose-700 mb-0.5">
+            Dự kiến
+          </div>
+          <SliceInlineList
+            slices={day.projectedItems}
+            subtotalKg={day.projectedKg}
+            showSubtotal={showSubtotals}
+            variant="projected"
+          />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function ContractVisualBoard({
   report,
-  groupIdenticalDays,
-  onToggleGroupIdenticalDays,
+  viewMode,
+  onChangeViewMode,
   onNotify,
   onError,
 }: ContractVisualBoardProps) {
   const [busyAction, setBusyAction] = useState<'copy' | 'download' | null>(null);
   const [copiedDone, setCopiedDone] = useState(false);
+  const [expandedWeekIds, setExpandedWeekIds] = useState<Record<string, boolean>>({});
 
   const confirmedPct =
     report.totalKg > 0 ? Math.round((report.confirmedKg / report.totalKg) * 100) : 0;
   const projectedPct = report.totalKg > 0 ? 100 - confirmedPct : 0;
 
+  const categoryParts: string[] = [];
+  if (report.categoryTotals.freshKg > 0) {
+    categoryParts.push(`Tươi ${formatTonsNumber(report.categoryTotals.freshKg)} T`);
+  }
+  if (report.categoryTotals.dryKg > 0) {
+    categoryParts.push(`Khô ${formatTonsNumber(report.categoryTotals.dryKg)} T`);
+  }
+  if (report.categoryTotals.glutinousKg > 0) {
+    categoryParts.push(`Nếp ${formatTonsNumber(report.categoryTotals.glutinousKg)} T`);
+  }
+
   const fileSlug = (report.reportDateDisplay || 'bao-cao').replace(/\//g, '-');
+
+  const toggleWeekExpand = (weekId: string) => {
+    setExpandedWeekIds((prev) => ({ ...prev, [weekId]: !prev[weekId] }));
+  };
 
   const handleCopyImage = async () => {
     setBusyAction('copy');
@@ -68,16 +226,18 @@ export default function ContractVisualBoard({
       if (ok) {
         setCopiedDone(true);
         window.setTimeout(() => setCopiedDone(false), 2500);
-        onNotify('Đã sao chép ẢNH BÁO CÁO vào bộ nhớ tạm! Mở Zalo và nhấn Ctrl + V để gửi.');
+        onNotify('Đã sao chép ảnh báo cáo vào bộ nhớ tạm, mở Zalo và nhấn Ctrl + V để gửi');
       } else {
         downloadPngBlob(blob, `Bao_Cao_Hop_Dong_${fileSlug}.png`);
         onNotify(
-          'Trình duyệt không hỗ trợ copy ảnh trực tiếp — đã tự động tải file PNG về máy để bạn gửi Zalo.'
+          'Trình duyệt chưa hỗ trợ chép ảnh trực tiếp, đã tải file PNG về máy để gửi Zalo'
         );
       }
     } catch (err) {
       onError(
-        err instanceof Error ? `Không tạo được ảnh: ${err.message}` : 'Không tạo được ảnh báo cáo.'
+        err instanceof Error
+          ? `Không tạo được ảnh báo cáo. ${err.message}`
+          : 'Không tạo được ảnh báo cáo. Hãy thử lại.'
       );
     } finally {
       setBusyAction(null);
@@ -89,47 +249,100 @@ export default function ContractVisualBoard({
     try {
       const blob = await renderContractVisualReportPng(report);
       downloadPngBlob(blob, `Bao_Cao_Hop_Dong_${fileSlug}.png`);
-      onNotify(`Đã tải ảnh PNG Bao_Cao_Hop_Dong_${fileSlug}.png về máy.`);
+      onNotify(`Đã tải ảnh Bao_Cao_Hop_Dong_${fileSlug}.png về máy`);
     } catch (err) {
       onError(
-        err instanceof Error ? `Không tải được ảnh: ${err.message}` : 'Không tải được ảnh báo cáo.'
+        err instanceof Error
+          ? `Không tải được ảnh báo cáo. ${err.message}`
+          : 'Không tải được ảnh báo cáo. Hãy thử lại.'
       );
     } finally {
       setBusyAction(null);
     }
   };
 
+  const firstNear = report.nearDays[0];
+  const lastNear = report.nearDays[report.nearDays.length - 1];
+  const nearTitle =
+    report.viewMode === 'all' || report.futureWeeks.length === 0
+      ? `Chi tiết theo ngày (${firstNear?.shortDateLabel ?? ''} → ${lastNear?.shortDateLabel ?? ''})`
+      : `Phần 1 · ${report.nearDays.length} ngày tới — Chi tiết từng ngày (${firstNear?.shortDateLabel ?? ''} → ${lastNear?.shortDateLabel ?? ''})`;
+
   return (
-    <section className="rounded-3xl bg-white p-4 sm:p-6 shadow-sm ring-1 ring-zinc-950/8 space-y-5">
-      {/* Thanh thao tác trên đầu bảng */}
-      <div className="flex flex-col gap-3 border-b border-zinc-950/8 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-base sm:text-sm font-bold text-zinc-950">
-            Ảnh Báo Cáo Kế Hoạch Nhận Lúa (Rút Gọn)
-          </h2>
-          <p className="mt-0.5 text-sm sm:text-xs text-zinc-500">
-            Đơn vị hiển thị theo <strong className="text-zinc-700">Tấn</strong> · Tự gộp các giống trùng trong ngày
-            {groupIdenticalDays ? ' và gộp các ngày liên tiếp giống nhau' : ''}.
-          </p>
+    <section className="mx-auto max-w-5xl rounded-2xl bg-white p-4 sm:p-6 shadow-xs ring-1 ring-zinc-950/8 space-y-5">
+      {/* Header + Action bar */}
+      <div className="flex flex-col gap-3 border-b border-zinc-950/8 pb-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex items-start gap-3 min-w-0">
+          <Image
+            src="/logo.png"
+            alt="Logo Chơn Chính"
+            width={565}
+            height={567}
+            className="size-11 shrink-0 object-contain"
+          />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold tracking-wide text-emerald-700">
+              CÔNG TY TNHH XNK CHƠN CHÍNH
+            </div>
+            <h2 className="text-lg sm:text-xl font-semibold text-zinc-950 text-balance">
+              KẾ HOẠCH NHẬN LÚA THEO HỢP ĐỒNG
+            </h2>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-base sm:text-sm font-medium text-zinc-600">
+              <p>
+                {report.reportDateDisplay ? `Báo cáo ${report.reportDateDisplay}` : ''}
+                {report.reportDateDisplay && report.fromDateDisplay ? ' · ' : ''}
+                {report.fromDateDisplay && report.toDateDisplay
+                  ? `Nhận ${report.fromDateDisplay} → ${report.toDateDisplay}`
+                  : ''}
+              </p>
+              <div className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20 tabular-nums">
+                {report.kcsLabel ? `KCS: ${report.kcsLabel} · ` : ''}
+                {report.totalDays} ngày · {report.displayRowCount} dòng
+              </div>
+            </div>
+          </div>
         </div>
 
+        {/* Controls */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <label className="inline-flex items-center gap-2 rounded-xl bg-zinc-100 px-3 py-2 sm:py-1.5 text-sm sm:text-xs font-semibold text-zinc-700 cursor-pointer hover:bg-zinc-200/70 transition-colors">
-            <input
-              type="checkbox"
-              checked={groupIdenticalDays}
-              onChange={(e) => onToggleGroupIdenticalDays(e.target.checked)}
-              className="h-4 w-4 sm:h-3.5 sm:w-3.5 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            <Layers className="size-4 sm:size-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
-            <span>Gộp ngày giống nhau</span>
-          </label>
+          {report.totalDays > 7 && (
+            <div
+              role="group"
+              aria-label="Chế độ hiển thị lịch nhận lúa"
+              className="inline-flex rounded-lg bg-zinc-100 p-0.5 ring-1 ring-inset ring-zinc-950/8"
+            >
+              <button
+                type="button"
+                onClick={() => onChangeViewMode('tiered')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 sm:py-1 text-sm sm:text-xs font-semibold cursor-pointer ${
+                  viewMode === 'tiered'
+                    ? 'bg-white text-zinc-950 shadow-2xs ring-1 ring-zinc-950/8'
+                    : 'text-zinc-600 hover:text-zinc-950'
+                }`}
+              >
+                <Layers className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Rút gọn (7 ngày + Tuần)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeViewMode('all')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 sm:py-1 text-sm sm:text-xs font-semibold cursor-pointer ${
+                  viewMode === 'all'
+                    ? 'bg-white text-zinc-950 shadow-2xs ring-1 ring-zinc-950/8'
+                    : 'text-zinc-600 hover:text-zinc-950'
+                }`}
+              >
+                <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Đầy đủ ({report.totalDays} ngày)</span>
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
             onClick={() => void handleDownloadImage()}
             disabled={busyAction !== null}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 py-2 pr-3 pl-2.5 sm:py-1.5 text-sm sm:text-xs font-semibold text-zinc-800 transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200/80 py-2 pr-3 pl-2 sm:py-1.5 sm:pr-2.5 sm:pl-1.5 text-sm sm:text-xs font-semibold text-zinc-800 ring-1 ring-inset ring-zinc-950/8 cursor-pointer disabled:opacity-50"
           >
             <Download className="size-4 sm:size-3.5 shrink-0" aria-hidden="true" />
             <span className="whitespace-nowrap">
@@ -141,11 +354,7 @@ export default function ContractVisualBoard({
             type="button"
             onClick={() => void handleCopyImage()}
             disabled={busyAction !== null}
-            className={`inline-flex items-center gap-1.5 rounded-xl py-2 pr-3.5 pl-2.5 sm:py-1.5 text-sm sm:text-xs font-bold text-white shadow-xs transition-all cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
-              copiedDone
-                ? 'bg-emerald-600 ring-1 ring-emerald-600'
-                : 'bg-emerald-700 hover:bg-emerald-800 ring-1 ring-emerald-700'
-            }`}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 py-2 pr-3 pl-2 sm:py-1.5 sm:pr-2.5 sm:pl-1.5 text-sm sm:text-xs font-semibold text-white ring-1 ring-emerald-700 shadow-xs cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
           >
             {copiedDone ? (
               <Check className="size-4 sm:size-3.5 shrink-0" aria-hidden="true" />
@@ -156,280 +365,350 @@ export default function ContractVisualBoard({
               {busyAction === 'copy'
                 ? 'Đang tạo ảnh...'
                 : copiedDone
-                  ? 'Đã Copy Ảnh!'
+                  ? 'Đã Copy Ảnh'
                   : 'Copy Ảnh Gửi Zalo'}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Khung mô phỏng chính xác nội dung Ảnh PNG xuất ra */}
-      <div className="rounded-2xl bg-zinc-100/90 p-3 sm:p-5 ring-1 ring-zinc-950/6">
-        <div className="mx-auto max-w-[920px] rounded-2xl bg-white p-4 sm:p-6 shadow-xs ring-1 ring-zinc-950/8 space-y-4">
-          {/* Header công ty & kỳ báo cáo */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex items-start gap-3 min-w-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/logo.png"
-                alt="Logo Chơn Chính"
-                className="h-11 w-auto shrink-0 object-contain"
-              />
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold uppercase tracking-wide text-emerald-700">
-                  CÔNG TY TNHH XNK CHƠN CHÍNH
-                </div>
-                <h3 className="text-lg sm:text-xl font-black tracking-tight text-zinc-950">
-                  KẾ HOẠCH NHẬN LÚA THEO HỢP ĐỒNG
-                </h3>
-                <p className="mt-0.5 text-sm sm:text-xs font-medium text-zinc-600">
-                  {report.reportDateDisplay ? `Báo cáo ngày ${report.reportDateDisplay}` : ''}
-                  {report.reportDateDisplay && report.fromDateDisplay ? ' · ' : ''}
-                  {report.fromDateDisplay && report.toDateDisplay
-                    ? `Từ ${report.fromDateDisplay} → ${report.toDateDisplay}`
-                    : ''}
-                </p>
+      {/* Tổng quan + Thanh tỷ lệ + Tươi/Khô/Nếp (không icon trong thẻ KPI) */}
+      <div className="rounded-xl bg-zinc-50/80 p-4 ring-1 ring-inset ring-zinc-950/8 space-y-3">
+        <div className="@container">
+          <div className="grid grid-cols-1 divide-y divide-zinc-950/8 @sm:grid-cols-3 @sm:divide-x @sm:divide-y-0">
+            <div className="pb-3 @sm:pb-0 @sm:pr-4">
+              <div className="truncate text-xs font-medium text-zinc-500">
+                Tổng kế hoạch
+              </div>
+              <div className="mt-1 text-2xl sm:text-xl font-semibold text-zinc-950 tabular-nums">
+                {formatTonsNumber(report.totalKg)} tấn
+              </div>
+              <div className="mt-0.5 text-xs font-medium text-zinc-600 tabular-nums">
+                {categoryParts.length > 0
+                  ? categoryParts.join(' · ')
+                  : `${report.totalDays} ngày`}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {report.kcsLabel ? (
-                <span className="inline-flex items-center rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-rose-700 ring-1 ring-inset ring-rose-600/20">
-                  KCS: {report.kcsLabel}
-                </span>
-              ) : (
-                <span className="inline-flex items-center rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-800 ring-1 ring-inset ring-emerald-600/20 tabular-nums">
-                  {report.totalDays} ngày → {report.compressedRowCount} dòng
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Thanh thông báo phát sinh HĐ mới */}
-          {report.changeSummaryText && (
-            <div className="flex items-center gap-2 rounded-xl bg-rose-50 px-3.5 py-2 text-sm sm:text-xs font-bold text-rose-700 ring-1 ring-inset ring-rose-600/15">
-              <Bell className="size-4 sm:size-3.5 shrink-0 text-rose-600" aria-hidden="true" />
-              <span className="min-w-0">{report.changeSummaryText}</span>
-            </div>
-          )}
-
-          {/* 3 Thẻ KPI Toàn Kỳ */}
-          <div className="@container">
-            <div className="grid grid-cols-1 gap-3 @sm:grid-cols-3">
-              <div className="rounded-xl bg-zinc-50 px-4 py-3 ring-1 ring-inset ring-zinc-950/8">
-                <div className="truncate text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                  Tổng kế hoạch
-                </div>
-                <div className="mt-1 text-2xl sm:text-xl font-black text-zinc-950 tabular-nums">
-                  {formatTonsNumber(report.totalKg)} tấn
-                </div>
-                <div className="mt-0.5 text-xs text-zinc-500 font-medium tabular-nums">
-                  {report.totalDays} ngày ({report.compressedRowCount} dòng hiển thị)
-                </div>
+            <div className="py-3 @sm:py-0 @sm:px-4">
+              <div className="truncate text-xs font-medium text-emerald-700">
+                Đã chốt (chắc chắn)
               </div>
-
-              <div className="rounded-xl bg-emerald-50/70 px-4 py-3 ring-1 ring-inset ring-emerald-600/15">
-                <div className="truncate text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                  Đã chốt
-                </div>
-                <div className="mt-1 text-2xl sm:text-xl font-black text-emerald-900 tabular-nums">
-                  {formatTonsNumber(report.confirmedKg)} tấn
-                </div>
-                <div className="mt-0.5 text-xs text-emerald-700 font-semibold tabular-nums">
-                  {confirmedPct}% tổng kế hoạch
-                </div>
+              <div className="mt-1 text-2xl sm:text-xl font-semibold text-emerald-900 tabular-nums">
+                {formatTonsNumber(report.confirmedKg)} tấn
               </div>
+              <div className="mt-0.5 text-xs font-semibold text-emerald-700 tabular-nums">
+                {confirmedPct}% tổng kế hoạch
+              </div>
+            </div>
 
-              <div className="rounded-xl bg-rose-50/70 px-4 py-3 ring-1 ring-inset ring-rose-600/15">
-                <div className="truncate text-[11px] font-bold uppercase tracking-wider text-rose-700">
-                  Lượng dự kiến
-                </div>
-                <div className="mt-1 text-2xl sm:text-xl font-black text-rose-900 tabular-nums">
-                  {formatTonsNumber(report.projectedKg)} tấn
-                </div>
-                <div className="mt-0.5 text-xs text-rose-600 font-semibold tabular-nums">
-                  {projectedPct}% tổng kế hoạch
-                </div>
+            <div className="pt-3 @sm:pt-0 @sm:pl-4">
+              <div
+                className={`truncate text-xs font-medium ${
+                  report.projectedKg > 0 ? 'text-rose-700' : 'text-emerald-700'
+                }`}
+              >
+                Lượng dự kiến
+              </div>
+              <div
+                className={`mt-1 text-2xl sm:text-xl font-semibold tabular-nums ${
+                  report.projectedKg > 0 ? 'text-rose-900' : 'text-emerald-900'
+                }`}
+              >
+                {formatTonsNumber(report.projectedKg)} tấn
+              </div>
+              <div
+                className={`mt-0.5 text-xs font-semibold tabular-nums ${
+                  report.projectedKg > 0 ? 'text-rose-600' : 'text-emerald-700'
+                }`}
+              >
+                {report.projectedKg > 0
+                  ? `${projectedPct}% tổng kế hoạch`
+                  : 'Đã chốt toàn bộ'}
               </div>
             </div>
           </div>
+        </div>
 
-          {/* Cơ Cấu Theo Giống Lúa */}
-          {report.varietySummaries.length > 0 && (
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                Cơ cấu theo giống lúa (Tấn)
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {report.varietySummaries.map((v) => {
-                  const palette = getVarietyColorStyle(v.shortLabel, v.isDry);
-                  return (
-                    <span
-                      key={v.key}
-                      style={{
-                        backgroundColor: palette.bg,
-                        borderColor: palette.border,
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border py-1 pr-2.5 pl-2 text-sm sm:text-xs font-bold text-zinc-900 tabular-nums"
-                    >
-                      <span
-                        style={{ backgroundColor: palette.accent }}
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {v.shortLabel}: {formatTonsCompact(v.totalKg)}
-                      </span>
-                      {v.projectedKg > 0 && (
-                        <span className="text-rose-700 font-bold">
-                          ({v.projectedKg >= v.totalKg ? 'dự kiến' : `${formatTonsCompact(v.projectedKg)} dk`})
-                        </span>
-                      )}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
+        {/* Thanh tỷ lệ 2 màu */}
+        <div
+          className="flex h-1.5 w-full overflow-hidden rounded-full bg-rose-100"
+          role="img"
+          aria-label={`Tỷ lệ đã chốt ${confirmedPct}%, dự kiến ${projectedPct}%`}
+        >
+          {confirmedPct > 0 && (
+            <div
+              className="bg-emerald-600 w-(--confirmed-w)"
+              style={{ '--confirmed-w': `${confirmedPct}%` } as React.CSSProperties}
+            />
           )}
+          {projectedPct > 0 && (
+            <div
+              className="bg-rose-600 w-(--projected-w)"
+              style={{ '--projected-w': `${projectedPct}%` } as React.CSSProperties}
+            />
+          )}
+        </div>
+      </div>
 
-          {/* Bảng Thẻ Ngang Rút Gọn (Desktop bảng 4 cột / Mobile thẻ gọn không tràn ngang) */}
-          <div className="overflow-hidden rounded-xl ring-1 ring-zinc-950/10">
-            {/* Header Desktop */}
-            <div className="hidden sm:grid sm:grid-cols-[140px_120px_1fr_108px] items-center bg-zinc-100/80 px-3.5 py-2.5 text-xs font-bold text-zinc-700 border-b border-zinc-950/8">
-              <div>Ngày nhận</div>
-              <div className="text-right pr-3">Tổng (Tấn)</div>
-              <div>Chi tiết giống lúa</div>
-              <div className="text-center">Trạng thái</div>
+      {/* Thanh cảnh báo HĐ mới */}
+      {report.changeSummaryText && (
+        <div className="flex items-start gap-2.5 rounded-xl bg-amber-50/90 px-3.5 py-2.5 text-base sm:text-sm font-medium text-amber-950 ring-1 ring-inset ring-amber-600/20">
+          <Bell className="mt-1 sm:mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
+          <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex rounded bg-amber-200/70 px-1.5 py-0.5 text-xs font-semibold text-amber-900">
+              HĐ mới
             </div>
+            <p>{report.changeSummaryText}</p>
+          </div>
+        </div>
+      )}
 
-            <div className="divide-y divide-zinc-950/6">
-              {report.rows.map((row, idx) => {
-                const st = getStatusPillClasses(row.status);
-                return (
-                  <div
-                    key={row.id}
-                    className={`relative px-3.5 py-3 transition-colors ${
-                      idx % 2 === 1 ? 'bg-zinc-50/60' : 'bg-white'
-                    }`}
-                  >
-                    {row.isChangedByNewContract && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0.5 top-1.5 bottom-1.5 w-1 rounded-full bg-amber-500"
-                      />
-                    )}
+      {/* Bảng mini Cơ cấu theo giống lúa */}
+      {report.varietySummaries.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm sm:text-xs font-semibold text-zinc-700">
+            Cơ cấu theo giống lúa (Tấn)
+          </h3>
+          <div className="-mx-4 -my-2 overflow-x-auto whitespace-nowrap sm:-mx-6">
+            <div className="inline-block min-w-full px-4 py-2 align-middle sm:px-6">
+              <table className="w-full border-collapse text-left text-sm sm:text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-950/10 text-zinc-500">
+                    <th className="whitespace-nowrap py-2 pr-3 font-medium">Giống lúa</th>
+                    <th className="whitespace-nowrap px-3 py-2 text-right font-medium">
+                      Đã chốt
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-2 text-right font-medium">
+                      Dự kiến
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-2 text-right font-medium">
+                      Tổng
+                    </th>
+                    <th className="whitespace-nowrap py-2 pl-3 text-right font-medium">
+                      Tỷ trọng
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-950/6 tabular-nums">
+                  {report.varietySummaries.map((v) => {
+                    const confShare =
+                      v.totalKg > 0
+                        ? Math.round((v.confirmedKg / v.totalKg) * v.sharePct)
+                        : 0;
+                    const projShare = Math.max(0, v.sharePct - confShare);
 
-                    {/* Mobile layout + Desktop 4-col grid */}
-                    <div className="flex flex-col gap-2 sm:grid sm:grid-cols-[140px_120px_1fr_108px] sm:items-center sm:gap-0">
-                      {/* Cột 1 + 2 trên mobile nằm 1 hàng */}
-                      <div className="flex items-center justify-between sm:contents">
-                        <div className="min-w-0">
-                          <div className="text-base sm:text-sm font-extrabold text-zinc-950 tabular-nums">
-                            {row.dateRangeLabel}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                            <span
-                              className={`text-xs font-bold ${
-                                row.dayCount > 1 ? 'text-sky-700' : 'text-zinc-500'
-                              }`}
-                            >
-                              {row.subDateLabel}
-                            </span>
-                            {row.isChangedByNewContract && (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 ring-1 ring-inset ring-amber-600/20">
-                                HĐ mới
+                    return (
+                      <tr key={v.key}>
+                        <td
+                          className={`py-2 pr-3 font-semibold ${
+                            v.isDry ? 'text-amber-900' : 'text-zinc-950'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span>{v.shortLabel}</span>
+                            {v.hasHomePaddy && (
+                              <span className="rounded bg-amber-100 px-1 py-0.5 font-semibold text-amber-800">
+                                [NHÀ]
                               </span>
                             )}
                           </div>
-                        </div>
-
-                        <div className="text-right sm:pr-3 tabular-nums">
-                          {row.dayCount > 1 ? (
-                            <>
-                              <div className="text-base sm:text-sm font-black text-zinc-950">
-                                {formatTonsNumber(row.perDayKg)} T/ng
-                              </div>
-                              <div className="text-xs font-bold text-emerald-700">
-                                Tổng {formatTonsNumber(row.totalKg)} T
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-base sm:text-[15px] font-black text-zinc-950">
-                              {formatTonsNumber(row.totalKg)} T
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Cột 3: Chi tiết giống lúa */}
-                      <div className="flex flex-wrap gap-1.5 min-w-0 sm:pr-2">
-                        {row.items.map((item) => {
-                          const palette = getVarietyColorStyle(item.shortLabel, item.isDry);
-                          const fullyProjected =
-                            item.projectedKg > 0 && item.confirmedKg === 0;
-                          const partiallyProjected =
-                            item.projectedKg > 0 && item.confirmedKg > 0;
-
-                          return (
-                            <span
-                              key={item.key}
-                              style={{
-                                backgroundColor: fullyProjected ? '#fff1f2' : palette.bg,
-                                borderColor: fullyProjected
-                                  ? '#fda4af'
-                                  : partiallyProjected
-                                    ? '#fb7185'
-                                    : palette.border,
-                                color: fullyProjected ? '#be123c' : palette.text,
-                              }}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-sm sm:text-xs font-bold tabular-nums ${
-                                fullyProjected || partiallyProjected ? 'border-dashed' : ''
-                              }`}
-                            >
-                              <span>
-                                {item.shortLabel}: {formatTonsCompact(item.totalKg)}
-                              </span>
-                              {item.isHomePaddy && (
-                                <span className="text-[11px] font-extrabold text-amber-700">
-                                  · LÚA NHÀ
-                                </span>
-                              )}
-                              {partiallyProjected && (
-                                <span className="text-[11px] font-bold text-rose-700">
-                                  ({formatTonsCompact(item.projectedKg)} dk)
-                                </span>
-                              )}
-                              {fullyProjected && (
-                                <span className="text-[11px] font-bold text-rose-700">
-                                  (dk)
-                                </span>
-                              )}
-                            </span>
-                          );
-                        })}
-                      </div>
-
-                      {/* Cột 4: Trạng thái */}
-                      <div className="flex sm:justify-center">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${st.cls}`}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-right font-semibold ${
+                            v.confirmedKg > 0 ? 'text-emerald-700' : 'text-zinc-400'
+                          }`}
                         >
-                          {st.label}
-                        </span>
+                          {v.confirmedKg > 0 ? `${formatTonsNumber(v.confirmedKg)} T` : '—'}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-right font-semibold ${
+                            v.projectedKg > 0 ? 'text-rose-700' : 'text-zinc-400'
+                          }`}
+                        >
+                          {v.projectedKg > 0 ? `${formatTonsNumber(v.projectedKg)} T` : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold text-zinc-950">
+                          {formatTonsNumber(v.totalKg)} T
+                        </td>
+                        <td className="py-2 pl-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <div className="hidden sm:flex h-1.5 w-24 overflow-hidden rounded-full bg-zinc-100">
+                              {confShare > 0 && (
+                                <div
+                                  className="bg-emerald-500 w-(--bar-c)"
+                                  style={{ '--bar-c': `${confShare}%` } as React.CSSProperties}
+                                />
+                              )}
+                              {projShare > 0 && (
+                                <div
+                                  className="bg-rose-400 w-(--bar-p)"
+                                  style={{ '--bar-p': `${projShare}%` } as React.CSSProperties}
+                                />
+                              )}
+                            </div>
+                            <span className="w-8 text-right font-medium text-zinc-600">
+                              {v.sharePct}%
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Phần 1: Chi tiết từng ngày (7 ngày đầu hoặc toàn bộ) */}
+      {report.nearDays.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm sm:text-xs font-semibold text-zinc-700">{nearTitle}</h3>
+          <div className="overflow-hidden rounded-xl ring-1 ring-zinc-950/10">
+            <div className="hidden sm:grid sm:grid-cols-[144px_96px_1fr_1fr] items-center gap-3 bg-zinc-100/80 px-3.5 py-2 text-xs font-semibold text-zinc-600 border-b border-zinc-950/8">
+              <div className="whitespace-nowrap">Ngày nhận</div>
+              <div className="whitespace-nowrap text-right pr-2">Tổng</div>
+              <div className="whitespace-nowrap">Đã chốt (Tấn)</div>
+              <div className="whitespace-nowrap">Dự kiến (Tấn)</div>
+            </div>
+            <div className="divide-y divide-zinc-950/6">
+              {report.nearDays.map((day, idx) => (
+                <DayRow key={day.id} day={day} striped={idx % 2 === 1} />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Phần 2: Các tuần tiếp theo (gom theo tuần T2–CN, bấm mở xem từng ngày) */}
+      {report.futureWeeks.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm sm:text-xs font-semibold text-zinc-700">
+              Phần 2 · Các tuần tiếp theo — Gom theo tuần
+            </h3>
+            <p className="text-xs text-zinc-500">
+              Bấm vào từng tuần để xem chi tiết từng ngày.
+            </p>
+          </div>
+          <div className="overflow-hidden rounded-xl ring-1 ring-zinc-950/10">
+            <div className="hidden sm:grid sm:grid-cols-[144px_96px_1fr_1fr] items-center gap-3 bg-zinc-100/80 px-3.5 py-2 text-xs font-semibold text-zinc-600 border-b border-zinc-950/8">
+              <div className="whitespace-nowrap">Tuần (Số ngày)</div>
+              <div className="whitespace-nowrap text-right pr-2">Tổng</div>
+              <div className="whitespace-nowrap">Đã chốt (Tấn)</div>
+              <div className="whitespace-nowrap">Dự kiến (Tấn)</div>
+            </div>
+
+            <div className="divide-y divide-zinc-950/8">
+              {report.futureWeeks.map((week, idx) => {
+                const isExpanded = Boolean(expandedWeekIds[week.id]);
+                const showSubtotals = week.status === 'mixed';
+                return (
+                  <div key={week.id}>
+                    <button
+                      type="button"
+                      onClick={() => toggleWeekExpand(week.id)}
+                      aria-expanded={isExpanded}
+                      className={`relative w-full text-left px-3.5 py-3 cursor-pointer hover:bg-zinc-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600 ${
+                        idx % 2 === 1 ? 'bg-zinc-50/50' : 'bg-white'
+                      }`}
+                    >
+                      {week.hasNewContractChange && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-1 top-2 bottom-2 w-0.5 rounded-full bg-amber-500"
+                        />
+                      )}
+
+                      <div className="flex flex-col gap-2 sm:grid sm:grid-cols-[144px_96px_1fr_1fr] sm:items-center sm:gap-3">
+                        <div className="flex items-center justify-between sm:contents">
+                          <div className="min-w-0 flex items-start gap-1.5">
+                            {isExpanded ? (
+                              <ChevronDown
+                                className="mt-0.5 size-4 shrink-0 text-zinc-500"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ChevronRight
+                                className="mt-0.5 size-4 shrink-0 text-zinc-500"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-base sm:text-sm font-semibold text-zinc-950 tabular-nums">
+                                Tuần {week.dateRangeLabel}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                                <span className="font-medium text-sky-700">
+                                  {week.dayCount} ngày
+                                </span>
+                                {week.hasNewContractChange && (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20">
+                                    HĐ mới
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right tabular-nums sm:pr-2">
+                            <div className="text-base sm:text-sm font-semibold text-zinc-950">
+                              {formatTonsNumber(week.totalKg)} T
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="min-w-0 pl-5 sm:pl-0">
+                          <div className="sm:hidden text-[11px] font-semibold text-emerald-700 mb-0.5">
+                            Đã chốt
+                          </div>
+                          <SliceInlineList
+                            slices={week.confirmedItems}
+                            subtotalKg={week.confirmedKg}
+                            showSubtotal={showSubtotals}
+                            variant="confirmed"
+                          />
+                        </div>
+
+                        <div className="min-w-0 pl-5 sm:pl-0">
+                          <div className="sm:hidden text-[11px] font-semibold text-rose-700 mb-0.5">
+                            Dự kiến
+                          </div>
+                          <SliceInlineList
+                            slices={week.projectedItems}
+                            subtotalKg={week.projectedKg}
+                            showSubtotal={showSubtotals}
+                            variant="projected"
+                          />
+                        </div>
                       </div>
-                    </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="divide-y divide-zinc-950/6 border-t border-zinc-950/8">
+                        {week.days.map((d, dIdx) => (
+                          <DayRow
+                            key={d.id}
+                            day={d}
+                            striped={dIdx % 2 === 1}
+                            indented
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
-
-          {/* Chân ảnh chú thích ngắn */}
-          <div className="rounded-xl bg-zinc-50 px-3.5 py-2 text-center text-xs font-medium text-zinc-500 ring-1 ring-inset ring-zinc-950/6">
-            Ghi chú: <strong className="text-rose-700">dk</strong> = Lượng dự kiến · Các giống còn lại đã chốt ·{' '}
-            <strong className="text-amber-700">HĐ mới</strong> = Thay đổi do phát sinh hợp đồng ký mới · Đơn vị: Tấn
-          </div>
         </div>
+      )}
+
+      {/* Footer chú thích */}
+      <div className="rounded-lg bg-zinc-50 px-3 py-2 text-center text-xs font-medium text-zinc-500 ring-1 ring-inset ring-zinc-950/6">
+        Đơn vị: Tấn · Số liệu đã tách riêng Đã chốt và Dự kiến · Khô/Nếp ghi rõ nhãn · [NHÀ] = Lúa nhà · HĐ mới = Phát sinh từ HĐ ký mới
       </div>
     </section>
   );

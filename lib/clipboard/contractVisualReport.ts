@@ -5,6 +5,8 @@ import {
   getVietnameseWeekdayUpper,
 } from './contractExcelToReport';
 
+export type PaddyGroup = 'fresh' | 'dry' | 'glutinous';
+
 export interface VisualVarietyColorStyle {
   bg: string;
   border: string;
@@ -18,33 +20,54 @@ export interface VisualVarietyItem {
   shortLabel: string;
   isDry: boolean;
   isHomePaddy: boolean;
+  paddyGroup: PaddyGroup;
   totalKg: number;
   confirmedKg: number;
   projectedKg: number;
 }
 
-export interface VisualDayInput {
+export interface VisualVarietySlice {
+  key: string;
+  label: string;
+  shortLabel: string;
+  kg: number;
+  isDry: boolean;
+  isHomePaddy: boolean;
+  paddyGroup: PaddyGroup;
+}
+
+export interface VisualContractDay {
+  id: string;
   dateIso: string;
   dateDisplay: string;
+  shortDateLabel: string;
   weekdayLabel: string;
   totalKg: number;
+  confirmedKg: number;
+  projectedKg: number;
   status: 'confirmed' | 'projected' | 'mixed';
   isChangedByNewContract: boolean;
   items: VisualVarietyItem[];
+  confirmedItems: VisualVarietySlice[];
+  projectedItems: VisualVarietySlice[];
 }
 
-export interface VisualContractRow {
+export interface VisualContractWeek {
   id: string;
+  weekMondayIso: string;
   startDateIso: string;
   endDateIso: string;
   dateRangeLabel: string;
-  subDateLabel: string;
   dayCount: number;
-  perDayKg: number;
   totalKg: number;
+  confirmedKg: number;
+  projectedKg: number;
   status: 'confirmed' | 'projected' | 'mixed';
-  isChangedByNewContract: boolean;
-  items: VisualVarietyItem[];
+  hasNewContractChange: boolean;
+  changedDateRangesLabel: string;
+  confirmedItems: VisualVarietySlice[];
+  projectedItems: VisualVarietySlice[];
+  days: VisualContractDay[];
 }
 
 export interface VisualVarietySummary {
@@ -52,10 +75,18 @@ export interface VisualVarietySummary {
   label: string;
   shortLabel: string;
   isDry: boolean;
+  paddyGroup: PaddyGroup;
   hasHomePaddy: boolean;
   totalKg: number;
   confirmedKg: number;
   projectedKg: number;
+  sharePct: number;
+}
+
+export interface VisualCategoryTotals {
+  freshKg: number;
+  dryKg: number;
+  glutinousKg: number;
 }
 
 export interface VisualContractReport {
@@ -65,19 +96,35 @@ export interface VisualContractReport {
   changeSummaryText: string;
   newlySignedDateDisplay: string;
   kcsLabel: string;
+  viewMode: 'tiered' | 'all';
+  detailDayLimit: number;
   totalDays: number;
-  compressedRowCount: number;
+  displayRowCount: number;
   totalKg: number;
   confirmedKg: number;
   projectedKg: number;
+  categoryTotals: VisualCategoryTotals;
   varietySummaries: VisualVarietySummary[];
-  rows: VisualContractRow[];
+  nearDays: VisualContractDay[];
+  futureWeeks: VisualContractWeek[];
+  allDays: VisualContractDay[];
 }
 
 export interface BuildVisualReportOptions {
-  groupIdenticalDays?: boolean;
+  viewMode?: 'tiered' | 'all';
+  detailDayLimit?: number;
   newlySignedDateIso?: string;
   kcsLabel?: string;
+}
+
+interface RawDayInput {
+  dateIso: string;
+  dateDisplay: string;
+  weekdayLabel: string;
+  totalKg: number;
+  status: 'confirmed' | 'projected' | 'mixed';
+  isChangedByNewContract: boolean;
+  items: VisualVarietyItem[];
 }
 
 function dmyToIso(dmy: string): string {
@@ -89,17 +136,19 @@ function dmyToIso(dmy: string): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function diffDaysIso(aIso: string, bIso: string): number {
-  const a = new Date(`${aIso}T00:00:00Z`).getTime();
-  const b = new Date(`${bIso}T00:00:00Z`).getTime();
-  if (Number.isNaN(a) || Number.isNaN(b)) return 999;
-  return Math.round((b - a) / 86400000);
-}
-
 function addDaysIsoLocal(iso: string, days: number): string {
   const dt = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(dt.getTime())) return iso;
   dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+function getIsoWeekMondayIso(dateIso: string): string {
+  const dt = new Date(`${dateIso}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return dateIso;
+  const day = dt.getUTCDay();
+  const offset = (day + 6) % 7;
+  dt.setUTCDate(dt.getUTCDate() - offset);
   return dt.toISOString().slice(0, 10);
 }
 
@@ -140,11 +189,9 @@ function formatVarietyTokenName(rawVariety: string): string {
   const clean = rawVariety.trim().replace(/\s+/g, ' ');
   if (!clean) return '';
   const up = clean.toUpperCase();
-  // Mã giống có số hoặc mã ngắn (ĐT8, OM18, ST24 VT, ST25, IR504, TL6T, ĐS1, 5451...) giữ nguyên in hoa
   if (/\d/.test(up) || up.length <= 4) {
     return up;
   }
-  // Tên giống thuần chữ nhiều âm tiết (NÀNG HOA, ĐÀI THƠM...) viết Title Case gọn mắt
   return up
     .toLowerCase()
     .split(' ')
@@ -152,18 +199,26 @@ function formatVarietyTokenName(rawVariety: string): string {
     .join(' ');
 }
 
+function detectPaddyGroup(fullLabel: string, isDry: boolean): PaddyGroup {
+  const up = fullLabel.toUpperCase();
+  if (up.includes('NẾP') || up.includes('NEP')) return 'glutinous';
+  if (isDry) return 'dry';
+  return 'fresh';
+}
+
 export function buildShortVarietyLabel(fullLabel: string): {
   shortLabel: string;
   isDry: boolean;
+  paddyGroup: PaddyGroup;
 } {
   const clean = fullLabel.trim().replace(/\s+/g, ' ');
   const up = clean.toUpperCase();
 
   if (up.startsWith('NẾP KHÔ') || up.startsWith('NEP KHO')) {
-    return { shortLabel: 'Nếp khô', isDry: true };
+    return { shortLabel: 'Nếp khô', isDry: true, paddyGroup: 'glutinous' };
   }
   if (up.startsWith('NẾP TƯƠI') || up.startsWith('NEP TUOI') || up === 'NẾP') {
-    return { shortLabel: 'Nếp tươi', isDry: false };
+    return { shortLabel: 'Nếp tươi', isDry: false, paddyGroup: 'glutinous' };
   }
   if (up.startsWith('LÚA KHÔ') || up.startsWith('LUA KHO')) {
     const rest = clean.replace(/^l[úu]a\s+kh[ôo]\s*/i, '');
@@ -171,6 +226,7 @@ export function buildShortVarietyLabel(fullLabel: string): {
     return {
       shortLabel: formatted ? `Khô ${formatted}` : 'Lúa khô',
       isDry: true,
+      paddyGroup: 'dry',
     };
   }
   if (up.startsWith('LÚA TƯƠI') || up.startsWith('LUA TUOI')) {
@@ -179,10 +235,15 @@ export function buildShortVarietyLabel(fullLabel: string): {
     return {
       shortLabel: formatted || 'Lúa tươi',
       isDry: false,
+      paddyGroup: 'fresh',
     };
   }
   const isDry = up.includes('KHÔ') || up.includes('KHO');
-  return { shortLabel: formatVarietyTokenName(clean), isDry };
+  return {
+    shortLabel: formatVarietyTokenName(clean),
+    isDry,
+    paddyGroup: detectPaddyGroup(clean, isDry),
+  };
 }
 
 export function getVarietyColorStyle(shortLabel: string, isDry = false): VisualVarietyColorStyle {
@@ -190,28 +251,10 @@ export function getVarietyColorStyle(shortLabel: string, isDry = false): VisualV
   if (up.includes('NẾP')) {
     return { bg: '#fefce8', border: '#fde047', text: '#a16207', accent: '#ca8a04' };
   }
-  if (up.includes('ST24 VT') || up.includes('ST24VT')) {
-    return { bg: '#e0f2fe', border: '#7dd3fc', text: '#0369a1', accent: '#0284c7' };
-  }
-  if (up.includes('ST24')) {
-    return { bg: '#f5f3ff', border: '#ddd6fe', text: '#6d28d9', accent: '#7c3aed' };
-  }
-  if (up.includes('ST25')) {
-    return { bg: '#ecfdf5', border: '#a7f3d0', text: '#047857', accent: '#059669' };
-  }
-  if (up.includes('OM18')) {
-    return { bg: '#f0fdfa', border: '#99f6e4', text: '#0f766e', accent: '#0d9488' };
-  }
-  if (up.includes('ĐT8') || up.includes('ĐÀI THƠM')) {
-    return { bg: '#eff6ff', border: '#bfdbfe', text: '#1d4ed8', accent: '#2563eb' };
-  }
-  if (up.includes('NÀNG HOA') || up.includes('NANG HOA')) {
-    return { bg: '#fff7ed', border: '#fed7aa', text: '#c2410c', accent: '#ea580c' };
-  }
   if (isDry) {
-    return { bg: '#fef3c7', border: '#fcd34d', text: '#92400e', accent: '#d97706' };
+    return { bg: '#fffbeb', border: '#fde68a', text: '#92400e', accent: '#d97706' };
   }
-  return { bg: '#f8fafc', border: '#cbd5e1', text: '#334155', accent: '#475569' };
+  return { bg: '#f4f4f5', border: '#d4d4d8', text: '#27272a', accent: '#047857' };
 }
 
 function mergeDayVarieties(
@@ -230,7 +273,7 @@ function mergeDayVarieties(
     if (!raw.kg || raw.kg <= 0) continue;
     const cleanLabel = raw.label.trim().replace(/\s+/g, ' ');
     const isHomePaddy = Boolean(raw.isHomePaddy);
-    const { shortLabel, isDry } = buildShortVarietyLabel(cleanLabel);
+    const { shortLabel, isDry, paddyGroup } = buildShortVarietyLabel(cleanLabel);
     const key = `${cleanLabel.toUpperCase()}__${isHomePaddy ? 'home' : 'ext'}`;
 
     const conf =
@@ -258,6 +301,7 @@ function mergeDayVarieties(
         shortLabel,
         isDry,
         isHomePaddy,
+        paddyGroup,
         totalKg: raw.kg,
         confirmedKg: conf,
         projectedKg: proj,
@@ -265,37 +309,55 @@ function mergeDayVarieties(
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => {
-    const rank = (it: VisualVarietyItem) => {
-      const up = it.label.toUpperCase();
-      if (up.startsWith('NẾP')) return 0;
-      if (!it.isDry) return 1;
-      return 2;
-    };
-    const rDiff = rank(a) - rank(b);
-    if (rDiff !== 0) return rDiff;
-    const lDiff = a.shortLabel.localeCompare(b.shortLabel, 'vi');
-    if (lDiff !== 0) return lDiff;
-    return Number(a.isHomePaddy) - Number(b.isHomePaddy);
-  });
+  return Array.from(map.values()).sort(
+    (a, b) =>
+      b.totalKg - a.totalKg ||
+      a.shortLabel.localeCompare(b.shortLabel, 'vi') ||
+      Number(a.isHomePaddy) - Number(b.isHomePaddy)
+  );
 }
 
-function areDayItemsIdentical(a: VisualVarietyItem[], b: VisualVarietyItem[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const ia = a[i];
-    const ib = b[i];
-    if (
-      ia.key !== ib.key ||
-      ia.totalKg !== ib.totalKg ||
-      ia.confirmedKg !== ib.confirmedKg ||
-      ia.projectedKg !== ib.projectedKg ||
-      ia.isHomePaddy !== ib.isHomePaddy
-    ) {
-      return false;
+function splitSlicesFromItems(items: VisualVarietyItem[]): {
+  confirmedItems: VisualVarietySlice[];
+  projectedItems: VisualVarietySlice[];
+} {
+  const confirmedItems: VisualVarietySlice[] = [];
+  const projectedItems: VisualVarietySlice[] = [];
+
+  for (const item of items) {
+    if (item.confirmedKg > 0) {
+      confirmedItems.push({
+        key: `${item.key}__c`,
+        label: item.label,
+        shortLabel: item.shortLabel,
+        kg: item.confirmedKg,
+        isDry: item.isDry,
+        isHomePaddy: item.isHomePaddy,
+        paddyGroup: item.paddyGroup,
+      });
+    }
+    if (item.projectedKg > 0) {
+      projectedItems.push({
+        key: `${item.key}__p`,
+        label: item.label,
+        shortLabel: item.shortLabel,
+        kg: item.projectedKg,
+        isDry: item.isDry,
+        isHomePaddy: item.isHomePaddy,
+        paddyGroup: item.paddyGroup,
+      });
     }
   }
-  return true;
+
+  const sortSlices = (a: VisualVarietySlice, b: VisualVarietySlice) =>
+    b.kg - a.kg ||
+    a.shortLabel.localeCompare(b.shortLabel, 'vi') ||
+    Number(a.isHomePaddy) - Number(b.isHomePaddy);
+
+  confirmedItems.sort(sortSlices);
+  projectedItems.sort(sortSlices);
+
+  return { confirmedItems, projectedItems };
 }
 
 function formatDateRangeShort(startIso: string, endIso: string): string {
@@ -304,32 +366,157 @@ function formatDateRangeShort(startIso: string, endIso: string): string {
   if (!y1 || !y2) return startIso;
   if (startIso === endIso) return `${d1}/${m1}`;
   if (y1 === y2 && m1 === m2) return `${d1}–${d2}/${m2}`;
-  if (y1 === y2) return `${d1}/${m1}–${d2}/${m2}`;
-  return `${d1}/${m1}/${y1.slice(2)}–${d2}/${m2}/${y2.slice(2)}`;
+  return `${d1}/${m1}–${d2}/${m2}`;
+}
+
+function toVisualContractDay(day: RawDayInput): VisualContractDay {
+  let confirmedKg = day.items.reduce((s, it) => s + it.confirmedKg, 0);
+  let projectedKg = day.items.reduce((s, it) => s + it.projectedKg, 0);
+  const itemSumKg = confirmedKg + projectedKg;
+
+  if (day.totalKg > itemSumKg) {
+    const diff = day.totalKg - itemSumKg;
+    if (day.status === 'projected') projectedKg += diff;
+    else confirmedKg += diff;
+  }
+
+  const status: VisualContractDay['status'] =
+    projectedKg === 0
+      ? 'confirmed'
+      : confirmedKg === 0
+        ? 'projected'
+        : 'mixed';
+
+  const [, mm, dd] = day.dateIso.split('-');
+  const { confirmedItems, projectedItems } = splitSlicesFromItems(day.items);
+
+  return {
+    id: day.dateIso,
+    dateIso: day.dateIso,
+    dateDisplay: day.dateDisplay,
+    shortDateLabel: dd && mm ? `${dd}/${mm}` : day.dateDisplay,
+    weekdayLabel: formatWeekdayDisplay(day.weekdayLabel),
+    totalKg: day.totalKg,
+    confirmedKg,
+    projectedKg,
+    status,
+    isChangedByNewContract: day.isChangedByNewContract,
+    items: day.items,
+    confirmedItems,
+    projectedItems,
+  };
+}
+
+function groupDaysByCalendarWeek(days: VisualContractDay[]): VisualContractWeek[] {
+  if (days.length === 0) return [];
+
+  const weekBuckets = new Map<string, VisualContractDay[]>();
+  for (const day of days) {
+    const mondayIso = getIsoWeekMondayIso(day.dateIso);
+    const list = weekBuckets.get(mondayIso) || [];
+    list.push(day);
+    weekBuckets.set(mondayIso, list);
+  }
+
+  const sortedMondays = Array.from(weekBuckets.keys()).sort();
+  return sortedMondays.map((mondayIso) => {
+    const weekDays = weekBuckets.get(mondayIso) || [];
+    const first = weekDays[0];
+    const last = weekDays[weekDays.length - 1];
+
+    let totalKg = 0;
+    let confirmedKg = 0;
+    let projectedKg = 0;
+    const rawItems: Array<{
+      label: string;
+      kg: number;
+      confirmedKg: number;
+      projectedKg: number;
+      isHomePaddy: boolean;
+    }> = [];
+    const changedIsos: string[] = [];
+
+    for (const d of weekDays) {
+      totalKg += d.totalKg;
+      confirmedKg += d.confirmedKg;
+      projectedKg += d.projectedKg;
+      if (d.isChangedByNewContract) changedIsos.push(d.dateIso);
+      for (const it of d.items) {
+        rawItems.push({
+          label: it.label,
+          kg: it.totalKg,
+          confirmedKg: it.confirmedKg,
+          projectedKg: it.projectedKg,
+          isHomePaddy: it.isHomePaddy,
+        });
+      }
+    }
+
+    const mergedWeekItems = mergeDayVarieties(rawItems);
+    const { confirmedItems, projectedItems } = splitSlicesFromItems(mergedWeekItems);
+    const status: VisualContractWeek['status'] =
+      projectedKg === 0
+        ? 'confirmed'
+        : confirmedKg === 0
+          ? 'projected'
+          : 'mixed';
+
+    return {
+      id: `week_${first.dateIso}_${last.dateIso}`,
+      weekMondayIso: mondayIso,
+      startDateIso: first.dateIso,
+      endDateIso: last.dateIso,
+      dateRangeLabel: formatDateRangeShort(first.dateIso, last.dateIso),
+      dayCount: weekDays.length,
+      totalKg,
+      confirmedKg,
+      projectedKg,
+      status,
+      hasNewContractChange: changedIsos.length > 0,
+      changedDateRangesLabel:
+        changedIsos.length > 0 ? formatCompactDateRanges(changedIsos, false) : '',
+      confirmedItems,
+      projectedItems,
+      days: weekDays,
+    };
+  });
 }
 
 function finalizeVisualReport(params: {
-  days: VisualDayInput[];
+  days: RawDayInput[];
   reportDateDisplay: string;
   fromDateDisplay: string;
   toDateDisplay: string;
   changeSummaryText: string;
   newlySignedDateDisplay: string;
   kcsLabel: string;
-  groupIdenticalDays: boolean;
+  viewMode: 'tiered' | 'all';
+  detailDayLimit: number;
 }): VisualContractReport {
-  const sortedDays = [...params.days].sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+  const sortedRaw = [...params.days].sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+  const allDays = sortedRaw.map(toVisualContractDay);
 
   let totalKg = 0;
   let confirmedKg = 0;
   let projectedKg = 0;
-  const varietyMap = new Map<string, VisualVarietySummary>();
+  const categoryTotals: VisualCategoryTotals = {
+    freshKg: 0,
+    dryKg: 0,
+    glutinousKg: 0,
+  };
+  const varietyMap = new Map<string, Omit<VisualVarietySummary, 'sharePct'>>();
 
-  for (const day of sortedDays) {
+  for (const day of allDays) {
     totalKg += day.totalKg;
+    confirmedKg += day.confirmedKg;
+    projectedKg += day.projectedKg;
+
+    let itemsTotalForDay = 0;
     for (const item of day.items) {
-      confirmedKg += item.confirmedKg;
-      projectedKg += item.projectedKg;
+      itemsTotalForDay += item.totalKg;
+      if (item.paddyGroup === 'glutinous') categoryTotals.glutinousKg += item.totalKg;
+      else if (item.paddyGroup === 'dry') categoryTotals.dryKg += item.totalKg;
+      else categoryTotals.freshKg += item.totalKg;
 
       const sumKey = item.label.toUpperCase();
       const existing = varietyMap.get(sumKey);
@@ -344,6 +531,7 @@ function finalizeVisualReport(params: {
           label: item.label,
           shortLabel: item.shortLabel,
           isDry: item.isDry,
+          paddyGroup: item.paddyGroup,
           hasHomePaddy: item.isHomePaddy,
           totalKg: item.totalKg,
           confirmedKg: item.confirmedKg,
@@ -351,94 +539,54 @@ function finalizeVisualReport(params: {
         });
       }
     }
-  }
 
-  // Nếu có ngày chỉ có header tổng mà không có item chi tiết
-  const itemSumKg = confirmedKg + projectedKg;
-  if (totalKg > itemSumKg) {
-    const diff = totalKg - itemSumKg;
-    confirmedKg += diff;
-  }
-
-  const rows: VisualContractRow[] = [];
-  let currentGroup: VisualDayInput[] = [];
-
-  const flushGroup = () => {
-    if (currentGroup.length === 0) return;
-    const first = currentGroup[0];
-    const last = currentGroup[currentGroup.length - 1];
-    const dayCount = currentGroup.length;
-    const perDayKg = first.totalKg;
-    const groupTotalKg = currentGroup.reduce((s, d) => s + d.totalKg, 0);
-
-    rows.push({
-      id: `${first.dateIso}_${last.dateIso}`,
-      startDateIso: first.dateIso,
-      endDateIso: last.dateIso,
-      dateRangeLabel: formatDateRangeShort(first.dateIso, last.dateIso),
-      subDateLabel:
-        dayCount === 1
-          ? formatWeekdayDisplay(first.weekdayLabel)
-          : `${dayCount} ngày`,
-      dayCount,
-      perDayKg,
-      totalKg: groupTotalKg,
-      status: first.status,
-      isChangedByNewContract: first.isChangedByNewContract,
-      items: first.items,
-    });
-    currentGroup = [];
-  };
-
-  for (const day of sortedDays) {
-    if (currentGroup.length === 0) {
-      currentGroup.push(day);
-      continue;
-    }
-
-    const prev = currentGroup[currentGroup.length - 1];
-    const canMerge =
-      params.groupIdenticalDays &&
-      diffDaysIso(prev.dateIso, day.dateIso) === 1 &&
-      prev.status === day.status &&
-      prev.isChangedByNewContract === day.isChangedByNewContract &&
-      prev.totalKg === day.totalKg &&
-      areDayItemsIdentical(prev.items, day.items);
-
-    if (canMerge) {
-      currentGroup.push(day);
-    } else {
-      flushGroup();
-      currentGroup.push(day);
+    if (day.totalKg > itemsTotalForDay) {
+      categoryTotals.freshKg += day.totalKg - itemsTotalForDay;
     }
   }
-  flushGroup();
 
-  const varietySummaries = Array.from(varietyMap.values()).sort(
-    (a, b) => b.totalKg - a.totalKg || a.shortLabel.localeCompare(b.shortLabel, 'vi')
-  );
+  const varietySummaries: VisualVarietySummary[] = Array.from(varietyMap.values())
+    .map((v) => ({
+      ...v,
+      sharePct: totalKg > 0 ? Math.round((v.totalKg / totalKg) * 100) : 0,
+    }))
+    .sort((a, b) => b.totalKg - a.totalKg || a.shortLabel.localeCompare(b.shortLabel, 'vi'));
+
+  const limit =
+    params.viewMode === 'all'
+      ? allDays.length
+      : Math.max(1, params.detailDayLimit);
+  const nearDays = allDays.slice(0, limit);
+  const remainingDays = params.viewMode === 'all' ? [] : allDays.slice(limit);
+  const futureWeeks = groupDaysByCalendarWeek(remainingDays);
+  const displayRowCount = nearDays.length + futureWeeks.length;
 
   return {
     reportDateDisplay: params.reportDateDisplay,
     fromDateDisplay:
-      params.fromDateDisplay || (sortedDays[0]?.dateDisplay ?? ''),
+      params.fromDateDisplay || (allDays[0]?.dateDisplay ?? ''),
     toDateDisplay:
-      params.toDateDisplay || (sortedDays[sortedDays.length - 1]?.dateDisplay ?? ''),
+      params.toDateDisplay || (allDays[allDays.length - 1]?.dateDisplay ?? ''),
     changeSummaryText: params.changeSummaryText,
     newlySignedDateDisplay: params.newlySignedDateDisplay,
     kcsLabel: params.kcsLabel,
-    totalDays: sortedDays.length,
-    compressedRowCount: rows.length,
+    viewMode: params.viewMode,
+    detailDayLimit: limit,
+    totalDays: allDays.length,
+    displayRowCount,
     totalKg,
     confirmedKg,
     projectedKg,
+    categoryTotals,
     varietySummaries,
-    rows,
+    nearDays,
+    futureWeeks,
+    allDays,
   };
 }
 
 /**
- * Chuyển kết quả từ `generateContractReportFromExcelBuffer` sang cấu trúc Báo Cáo Hình Ảnh Rút Gọn.
+ * Chuyển kết quả từ `generateContractReportFromExcelBuffer` sang cấu trúc Báo Cáo Hình Ảnh phân tầng 7 ngày + tuần.
  */
 export function buildVisualContractReportFromExcel(
   excelReport: GeneratedContractExcelReport,
@@ -447,11 +595,12 @@ export function buildVisualContractReportFromExcel(
     fromDateIso: string;
     newlySignedDateIso?: string;
     kcsFilter?: string;
-    groupIdenticalDays?: boolean;
+    viewMode?: 'tiered' | 'all';
+    detailDayLimit?: number;
   }
 ): VisualContractReport {
   const changedSet = new Set(excelReport.affectedChangeDates);
-  const days: VisualDayInput[] = excelReport.days.map((d) => {
+  const days: RawDayInput[] = excelReport.days.map((d) => {
     const items = mergeDayVarieties(
       d.items.map((it) => ({
         label: it.label,
@@ -474,10 +623,37 @@ export function buildVisualContractReportFromExcel(
   const newlySignedDisplay = meta.newlySignedDateIso
     ? formatIsoToDmy(meta.newlySignedDateIso)
     : '';
-  const changeSummaryText =
-    excelReport.affectedChangeDates.length > 0 && newlySignedDisplay
-      ? `Thay đổi ${formatCompactDateRanges(excelReport.affectedChangeDates, false)} (HĐ ký mới ${newlySignedDisplay})`
-      : '';
+
+  let changeSummaryText = '';
+  if (excelReport.affectedChangeDates.length > 0 && newlySignedDisplay) {
+    const rangeText = formatCompactDateRanges(excelReport.affectedChangeDates, false);
+    const newRows = excelReport.filteredRows.filter(
+      (r) => r.signDate === meta.newlySignedDateIso && r.planKg > 0
+    );
+    const newAddedKg = newRows.reduce((s, r) => s + r.planKg, 0);
+
+    if (newAddedKg > 0) {
+      const varTotals = new Map<string, number>();
+      for (const r of newRows) {
+        const cat = r.paddyCategory.trim();
+        const type = r.riceType.trim();
+        const rawLabel =
+          cat.toUpperCase().includes('NẾP') ? cat : `${cat} ${type}`.trim();
+        const { shortLabel } = buildShortVarietyLabel(rawLabel);
+        varTotals.set(shortLabel, (varTotals.get(shortLabel) ?? 0) + r.planKg);
+      }
+      const sortedNames = Array.from(varTotals.entries())
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'vi'))
+        .map(([name]) => name);
+      const topNames =
+        sortedNames.length > 3
+          ? `${sortedNames.slice(0, 3).join(', ')}, ...`
+          : sortedNames.join(', ');
+      changeSummaryText = `HĐ ký mới ${newlySignedDisplay} (+${formatTonsNumber(newAddedKg)} tấn${topNames ? `: ${topNames}` : ''}) · Tác động ${rangeText}`;
+    } else {
+      changeSummaryText = `Thay đổi ${rangeText} (HĐ ký mới ${newlySignedDisplay})`;
+    }
+  }
 
   return finalizeVisualReport({
     days,
@@ -487,7 +663,8 @@ export function buildVisualContractReportFromExcel(
     changeSummaryText,
     newlySignedDateDisplay: newlySignedDisplay,
     kcsLabel: meta.kcsFilter && meta.kcsFilter !== 'ALL' ? meta.kcsFilter.toUpperCase() : '',
-    groupIdenticalDays: meta.groupIdenticalDays ?? true,
+    viewMode: meta.viewMode ?? 'tiered',
+    detailDayLimit: meta.detailDayLimit ?? 7,
   });
 }
 
@@ -535,7 +712,7 @@ function extractChangedDatesFromIntro(introLine: string): {
 }
 
 /**
- * Chuyển đổi văn bản báo cáo kế hoạch hợp đồng (kể cả bản dài 29 ngày) thành cấu trúc Báo Cáo Hình Ảnh Rút Gọn.
+ * Chuyển đổi văn bản báo cáo kế hoạch hợp đồng thành cấu trúc Báo Cáo Hình Ảnh phân tầng 7 ngày + tuần.
  */
 export function buildVisualContractReportFromText(
   rawText: string,
@@ -630,7 +807,6 @@ export function buildVisualContractReportFromText(
         let confirmedKg = 0;
         let projectedKg = 0;
 
-        // Hỗ trợ dạng "(trong đó 170 tấn lượng đã chốt)" khi header là "(dự kiến)"
         const partialConfirmedMatch = trailing.match(
           /trong\s+đó\s+([\d.,]+)\s*(tấn|kg)\s+(?:lượng\s+)?đã\s+chốt/i
         );
@@ -694,14 +870,14 @@ export function buildVisualContractReportFromText(
         ? `Thay đổi ${changedDisplayRanges}`
         : '';
 
-  const visualDays: VisualDayInput[] = parsedDays
+  const visualDays: RawDayInput[] = parsedDays
     .filter((d) => d.dateIso)
     .map((d) => {
       const items = mergeDayVarieties(d.rawItems);
       const sumItemsKg = items.reduce((s, it) => s + it.totalKg, 0);
       const totalKg = sumItemsKg > 0 ? sumItemsKg : d.headerKg;
       const projKg = items.reduce((s, it) => s + it.projectedKg, 0);
-      const status: VisualDayInput['status'] =
+      const status: RawDayInput['status'] =
         items.length === 0
           ? d.headerProjected
             ? 'projected'
@@ -731,6 +907,7 @@ export function buildVisualContractReportFromText(
     changeSummaryText,
     newlySignedDateDisplay,
     kcsLabel,
-    groupIdenticalDays: options?.groupIdenticalDays ?? true,
+    viewMode: options?.viewMode ?? 'tiered',
+    detailDayLimit: options?.detailDayLimit ?? 7,
   });
 }
