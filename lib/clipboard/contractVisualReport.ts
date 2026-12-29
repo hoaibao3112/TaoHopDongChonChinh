@@ -107,6 +107,7 @@ export interface VisualContractReport {
   varietySummaries: VisualVarietySummary[];
   nearDays: VisualContractDay[];
   futureWeeks: VisualContractWeek[];
+  allWeeks: VisualContractWeek[];
   allDays: VisualContractDay[];
 }
 
@@ -559,6 +560,7 @@ function finalizeVisualReport(params: {
   const nearDays = allDays.slice(0, limit);
   const remainingDays = params.viewMode === 'all' ? [] : allDays.slice(limit);
   const futureWeeks = groupDaysByCalendarWeek(remainingDays);
+  const allWeeks = groupDaysByCalendarWeek(allDays);
   const displayRowCount = nearDays.length + futureWeeks.length;
 
   return {
@@ -581,6 +583,7 @@ function finalizeVisualReport(params: {
     varietySummaries,
     nearDays,
     futureWeeks,
+    allWeeks,
     allDays,
   };
 }

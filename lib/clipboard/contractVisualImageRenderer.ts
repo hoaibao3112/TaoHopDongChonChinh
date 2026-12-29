@@ -1,7 +1,6 @@
 import {
   VisualContractReport,
-  VisualVarietySlice,
-  formatTonsCompact,
+  VisualVarietySummary,
   formatTonsNumber,
 } from './contractVisualReport';
 
@@ -40,17 +39,6 @@ function drawRoundedRect(
   ctx.restore();
 }
 
-interface TextSegment {
-  text: string;
-  font: string;
-  color: string;
-  width: number;
-}
-
-interface TokenLine {
-  segments: TextSegment[];
-}
-
 function wrapTextPlain(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -75,192 +63,115 @@ function wrapTextPlain(
   return lines;
 }
 
-/**
- * Đo và xuống dòng danh sách các giống lúa theo ranh giới ` · `, giữ nguyên từng giống trên cùng 1 dòng.
- */
-function layoutVarietySliceLines(
+function computeNiceYAxis(maxTons: number): { yMax: number; ticks: number[] } {
+  const safeMax = Math.max(10, maxTons);
+  const candidates = [10, 25, 50, 100, 200, 250, 500, 1000, 1500, 2000, 2500, 5000];
+  let chosenStep = 500;
+  for (const s of candidates) {
+    if (Math.ceil(safeMax / s) <= 4) {
+      chosenStep = s;
+      break;
+    }
+  }
+  const tickCount = Math.max(2, Math.ceil(safeMax / chosenStep));
+  const yMax = tickCount * chosenStep;
+  const ticks: number[] = [];
+  for (let i = 0; i <= tickCount; i++) {
+    ticks.push(i * chosenStep);
+  }
+  return { yMax, ticks };
+}
+
+function selectNonOverlappingBarLabels(
   ctx: CanvasRenderingContext2D,
-  slices: VisualVarietySlice[],
-  maxWidth: number,
-  variant: 'confirmed' | 'projected'
-): TokenLine[] {
-  if (slices.length === 0) return [];
+  bars: Array<{ cx: number; topY: number; tons: number; label: string }>,
+  slotW: number
+): Set<number> {
+  const chosen = new Set<number>();
+  if (bars.length === 0) return chosen;
+  if (bars.length <= 14 && slotW >= 46) {
+    for (let i = 0; i < bars.length; i++) chosen.add(i);
+    return chosen;
+  }
 
-  const fontName = `600 12px ${FONT_FAMILY}`;
-  const fontAmount = `800 12px ${FONT_FAMILY}`;
-  const fontHome = `800 10.5px ${FONT_FAMILY}`;
-  const fontSep = `500 12px ${FONT_FAMILY}`;
-
-  const nameColor = variant === 'confirmed' ? '#27272a' : '#881337';
-  const amountColor = variant === 'confirmed' ? '#047857' : '#be123c';
-  const sepColor = variant === 'confirmed' ? '#a1a1aa' : '#fda4af';
-
-  ctx.font = fontSep;
-  const sepText = ' · ';
-  const sepWidth = ctx.measureText(sepText).width;
-
-  const lines: TokenLine[] = [];
-  let curSegments: TextSegment[] = [];
-  let curWidth = 0;
-
-  for (const slice of slices) {
-    const tokenSegs: TextSegment[] = [];
-    const nameStr = `${slice.shortLabel}: `;
-    ctx.font = fontName;
-    tokenSegs.push({
-      text: nameStr,
-      font: fontName,
-      color: nameColor,
-      width: ctx.measureText(nameStr).width,
-    });
-
-    const amtStr = formatTonsCompact(slice.kg);
-    ctx.font = fontAmount;
-    tokenSegs.push({
-      text: amtStr,
-      font: fontAmount,
-      color: amountColor,
-      width: ctx.measureText(amtStr).width,
-    });
-
-    if (slice.isHomePaddy) {
-      const homeStr = ' [NHÀ]';
-      ctx.font = fontHome;
-      tokenSegs.push({
-        text: homeStr,
-        font: fontHome,
-        color: '#b45309',
-        width: ctx.measureText(homeStr).width,
-      });
-    }
-
-    const tokenWidth = tokenSegs.reduce((s, seg) => s + seg.width, 0);
-
-    if (curSegments.length > 0 && curWidth + sepWidth + tokenWidth > maxWidth) {
-      lines.push({ segments: curSegments });
-      curSegments = [...tokenSegs];
-      curWidth = tokenWidth;
-    } else {
-      if (curSegments.length > 0) {
-        curSegments.push({
-          text: sepText,
-          font: fontSep,
-          color: sepColor,
-          width: sepWidth,
-        });
-        curWidth += sepWidth;
-      }
-      curSegments.push(...tokenSegs);
-      curWidth += tokenWidth;
+  let maxVal = -1;
+  let maxIdx = 0;
+  for (let i = 0; i < bars.length; i++) {
+    if (bars[i].tons > maxVal) {
+      maxVal = bars[i].tons;
+      maxIdx = i;
     }
   }
 
-  if (curSegments.length > 0) {
-    lines.push({ segments: curSegments });
+  const priority: number[] = [maxIdx, 0, bars.length - 1];
+  for (let i = 1; i < bars.length - 1; i++) {
+    const prev = bars[i - 1].tons;
+    const cur = bars[i].tons;
+    const next = bars[i + 1].tons;
+    const isPeak = (cur >= prev && cur > next) || (cur > prev && cur >= next);
+    const isStepChange = Math.abs(cur - prev) >= maxVal * 0.12;
+    if (isPeak || isStepChange) priority.push(i);
   }
+  for (let i = 0; i < bars.length; i++) priority.push(i);
 
-  return lines;
-}
+  const placedBoxes: Array<{ x1: number; x2: number; y: number }> = [];
+  ctx.font = `700 10px ${FONT_FAMILY}`;
 
-interface MeasuredCellContent {
-  subtotalText: string;
-  lines: TokenLine[];
-  height: number;
-}
+  const seen = new Set<number>();
+  for (const idx of priority) {
+    if (seen.has(idx)) continue;
+    seen.add(idx);
 
-function measureCellContent(
-  ctx: CanvasRenderingContext2D,
-  params: {
-    slices: VisualVarietySlice[];
-    subtotalKg: number;
-    showSubtotal: boolean;
-    maxWidth: number;
-    variant: 'confirmed' | 'projected';
-  }
-): MeasuredCellContent {
-  if (params.slices.length === 0) {
-    return { subtotalText: '', lines: [], height: 18 };
-  }
-  const lines = layoutVarietySliceLines(
-    ctx,
-    params.slices,
-    params.maxWidth,
-    params.variant
-  );
-  const subtotalText = params.showSubtotal
-    ? `${formatTonsNumber(params.subtotalKg)} T`
-    : '';
-  const subtotalH = subtotalText ? 18 : 0;
-  const linesH = lines.length * 17;
-  return {
-    subtotalText,
-    lines,
-    height: subtotalH + linesH,
-  };
-}
+    const b = bars[idx];
+    if (b.tons <= 0) continue;
+    const w = ctx.measureText(b.label).width;
+    const x1 = b.cx - w / 2 - 4;
+    const x2 = b.cx + w / 2 + 4;
+    const y = b.topY - 6;
 
-function drawCellContent(
-  ctx: CanvasRenderingContext2D,
-  cell: MeasuredCellContent,
-  x: number,
-  topY: number,
-  variant: 'confirmed' | 'projected',
-  rowMidY: number
-) {
-  if (cell.lines.length === 0) {
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    if (variant === 'projected') {
-      drawRoundedRect(ctx, x, rowMidY - 11, 100, 22, 999, '#ecfdf5', '#a7f3d0', 1);
-      ctx.fillStyle = '#047857';
-      ctx.font = `700 11px ${FONT_FAMILY}`;
-      ctx.textAlign = 'center';
-      ctx.fillText('✓ Đã chốt đủ', x + 50, rowMidY + 0.5);
-    } else {
-      ctx.fillStyle = '#a1a1aa';
-      ctx.font = `600 12px ${FONT_FAMILY}`;
-      ctx.fillText('—', x, rowMidY);
+    const collides = placedBoxes.some(
+      (box) => !(x2 < box.x1 || x1 > box.x2) && Math.abs(y - box.y) < 13
+    );
+    if (!collides) {
+      chosen.add(idx);
+      placedBoxes.push({ x1, x2, y });
     }
-    return;
   }
 
-  let curY = topY + 12;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-
-  if (cell.subtotalText) {
-    ctx.fillStyle = variant === 'confirmed' ? '#047857' : '#be123c';
-    ctx.font = `800 12.5px ${FONT_FAMILY}`;
-    ctx.fillText(cell.subtotalText, x, curY);
-    curY += 18;
-  }
-
-  for (const line of cell.lines) {
-    let lx = x;
-    for (const seg of line.segments) {
-      ctx.font = seg.font;
-      ctx.fillStyle = seg.color;
-      ctx.fillText(seg.text, lx, curY);
-      lx += seg.width;
-    }
-    curY += 17;
-  }
+  return chosen;
 }
 
-interface MeasuredScheduleRow {
-  id: string;
-  primaryLabel: string;
-  subLabel: string;
-  subIsAccent: boolean;
-  hasNewContract: boolean;
-  totalKg: number;
-  confirmedCell: MeasuredCellContent;
-  projectedCell: MeasuredCellContent;
-  rowHeight: number;
+function groupVarietiesForChart(
+  summaries: VisualVarietySummary[],
+  maxRows = 7
+): VisualVarietySummary[] {
+  if (summaries.length <= maxRows) return summaries;
+  const head = summaries.slice(0, maxRows - 1);
+  const rest = summaries.slice(maxRows - 1);
+  const totalKg = rest.reduce((s, r) => s + r.totalKg, 0);
+  const confirmedKg = rest.reduce((s, r) => s + r.confirmedKg, 0);
+  const projectedKg = rest.reduce((s, r) => s + r.projectedKg, 0);
+  const sharePct = rest.reduce((s, r) => s + r.sharePct, 0);
+  return [
+    ...head,
+    {
+      key: '__OTHER__',
+      label: `${rest.length} giống khác`,
+      shortLabel: `${rest.length} giống khác`,
+      isDry: false,
+      paddyGroup: 'fresh',
+      hasHomePaddy: rest.some((r) => r.hasHomePaddy),
+      totalKg,
+      confirmedKg,
+      projectedKg,
+      sharePct,
+    },
+  ];
 }
 
 /**
- * Vẽ Báo Cáo Hợp Đồng cấu trúc 2 tầng (7 ngày chi tiết + Các tuần sau gom gọn, tách riêng Đã chốt / Dự kiến) ra PNG 2x Retina.
+ * Vẽ 1 ảnh Biểu Đồ Tổng Quan (Executive Dashboard) 2x Retina gửi Sếp trên Zalo:
+ * Header + 3 KPI + Donut Chart + Thanh Ngang Giống Lúa + Biểu Đồ Cột Theo Ngày + Thẻ Tuần.
  */
 export async function renderContractVisualReportPng(
   report: VisualContractReport
@@ -279,145 +190,55 @@ export async function renderContractVisualReportPng(
     throw new Error('Trình duyệt không hỗ trợ Canvas 2D.');
   }
 
-  // Bề rộng 4 cột chuẩn cho cả Phần 1 (Ngày) và Phần 2 (Tuần)
-  const colDateW = 144;
-  const colTotalW = 96;
-  const colConfW = 340;
-  const colProjW = 308; // 144 + 96 + 340 + 308 = 888
-
-  const measureRow = (params: {
-    id: string;
-    primaryLabel: string;
-    subLabel: string;
-    subIsAccent: boolean;
-    hasNewContract: boolean;
-    totalKg: number;
-    confirmedKg: number;
-    projectedKg: number;
-    confirmedItems: VisualVarietySlice[];
-    projectedItems: VisualVarietySlice[];
-    status: 'confirmed' | 'projected' | 'mixed';
-  }): MeasuredScheduleRow => {
-    const showSubtotals = params.status === 'mixed';
-    const confirmedCell = measureCellContent(mCtx, {
-      slices: params.confirmedItems,
-      subtotalKg: params.confirmedKg,
-      showSubtotal: showSubtotals,
-      maxWidth: colConfW - 22,
-      variant: 'confirmed',
-    });
-    const projectedCell = measureCellContent(mCtx, {
-      slices: params.projectedItems,
-      subtotalKg: params.projectedKg,
-      showSubtotal: showSubtotals,
-      maxWidth: colProjW - 22,
-      variant: 'projected',
-    });
-    const contentH = Math.max(confirmedCell.height, projectedCell.height);
-    const minH = params.hasNewContract ? 54 : 46;
-    const rowHeight = Math.max(minH, contentH + 18);
-    return {
-      id: params.id,
-      primaryLabel: params.primaryLabel,
-      subLabel: params.subLabel,
-      subIsAccent: params.subIsAccent,
-      hasNewContract: params.hasNewContract,
-      totalKg: params.totalKg,
-      confirmedCell,
-      projectedCell,
-      rowHeight,
-    };
-  };
-
-  const nearMeasuredRows = report.nearDays.map((d) =>
-    measureRow({
-      id: d.id,
-      primaryLabel: d.shortDateLabel,
-      subLabel: d.weekdayLabel,
-      subIsAccent: false,
-      hasNewContract: d.isChangedByNewContract,
-      totalKg: d.totalKg,
-      confirmedKg: d.confirmedKg,
-      projectedKg: d.projectedKg,
-      confirmedItems: d.confirmedItems,
-      projectedItems: d.projectedItems,
-      status: d.status,
-    })
-  );
-
-  const weekMeasuredRows = report.futureWeeks.map((w) =>
-    measureRow({
-      id: w.id,
-      primaryLabel: `Tuần ${w.dateRangeLabel}`,
-      subLabel: `${w.dayCount} ngày`,
-      subIsAccent: true,
-      hasNewContract: w.hasNewContractChange,
-      totalKg: w.totalKg,
-      confirmedKg: w.confirmedKg,
-      projectedKg: w.projectedKg,
-      confirmedItems: w.confirmedItems,
-      projectedItems: w.projectedItems,
-      status: w.status,
-    })
-  );
-
-  // Đo dòng thông báo HĐ mới
   const changeLines = report.changeSummaryText
     ? wrapTextPlain(
         mCtx,
         report.changeSummaryText,
-        `600 12px ${FONT_FAMILY}`,
+        `600 11.5px ${FONT_FAMILY}`,
         contentW - 96
       )
     : [];
 
-  // Tính chiều cao các khối
-  const headerH = 66;
-  const kpiBlockH = 92; // 3 chỉ số + thanh tỷ lệ 2 màu
-  const changeBannerH = changeLines.length > 0 ? 16 + changeLines.length * 17 : 0;
+  const chartVarieties = groupVarietiesForChart(report.varietySummaries, 7);
+  const varietyBarRowH = 26;
+  const rightChartInnerH = 54 + Math.max(4, chartVarieties.length) * varietyBarRowH;
+  const midRowH = Math.max(222, rightChartInnerH);
+
+  const headerH = 62;
+  const kpiH = 82;
+  const changeBannerH = changeLines.length > 0 ? 16 + changeLines.length * 16 : 0;
   const changeBannerGap = changeLines.length > 0 ? 10 : 0;
+  const dailyChartH = 248;
 
-  const varietySectionHeaderH = 22;
-  const varietyTableHeaderH = 30;
-  const varietyRowH = 28;
-  const varietyBlockH =
-    report.varietySummaries.length > 0
-      ? varietySectionHeaderH +
-        varietyTableHeaderH +
-        report.varietySummaries.length * varietyRowH +
-        16
+  const weeks = report.allWeeks;
+  const weekCols = weeks.length <= 5 ? Math.max(1, weeks.length) : 4;
+  const weekRowsCount = weeks.length > 0 ? Math.ceil(weeks.length / weekCols) : 0;
+  const weekCardH = 74;
+  const weekRowGap = 10;
+  const weekSectionH =
+    weekRowsCount > 0
+      ? 24 + weekRowsCount * weekCardH + Math.max(0, weekRowsCount - 1) * weekRowGap
       : 0;
+  const weekSectionGap = weekSectionH > 0 ? 14 : 0;
 
-  const sectionHeadingH = 24;
-  const tableHeaderH = 32;
-
-  const nearBodyH = nearMeasuredRows.reduce((s, r) => s + r.rowHeight, 0);
-  const nearBlockH =
-    nearMeasuredRows.length > 0
-      ? sectionHeadingH + tableHeaderH + nearBodyH + 16
-      : 0;
-
-  const weekBodyH = weekMeasuredRows.reduce((s, r) => s + r.rowHeight, 0);
-  const weekBlockH =
-    weekMeasuredRows.length > 0
-      ? sectionHeadingH + tableHeaderH + weekBodyH + 16
-      : 0;
-
-  const footerH = 34;
-  const topPad = 24;
+  const footerH = 30;
+  const topPad = 22;
   const bottomPad = 18;
 
   const cardH =
     topPad +
     headerH +
-    14 +
-    kpiBlockH +
+    12 +
+    kpiH +
     changeBannerGap +
     changeBannerH +
-    16 +
-    varietyBlockH +
-    nearBlockH +
-    weekBlockH +
+    14 +
+    midRowH +
+    14 +
+    dailyChartH +
+    weekSectionGap +
+    weekSectionH +
+    14 +
     footerH +
     bottomPad;
   const outerH = cardY * 2 + cardH;
@@ -445,7 +266,7 @@ export async function renderContractVisualReportPng(
     const logo = await loadImage('/logo.png');
     const logoH = 44;
     const logoW = Math.round(logoH * (logo.naturalWidth / Math.max(1, logo.naturalHeight)));
-    ctx.drawImage(logo, contentX, y + 3, logoW, logoH);
+    ctx.drawImage(logo, contentX, y + 2, logoW, logoH);
     textStartX = contentX + logoW + 14;
   } catch {
     // Bỏ qua nếu không tải được logo
@@ -454,27 +275,27 @@ export async function renderContractVisualReportPng(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#047857';
-  ctx.font = `700 11.5px ${FONT_FAMILY}`;
-  ctx.fillText('CÔNG TY TNHH XNK CHƠN CHÍNH', textStartX, y + 16);
+  ctx.font = `700 11px ${FONT_FAMILY}`;
+  ctx.fillText('CÔNG TY TNHH XNK CHƠN CHÍNH', textStartX, y + 14);
 
   ctx.fillStyle = '#09090b';
   ctx.font = `800 19px ${FONT_FAMILY}`;
-  ctx.fillText('KẾ HOẠCH NHẬN LÚA THEO HỢP ĐỒNG', textStartX, y + 40);
+  ctx.fillText('KẾ HOẠCH NHẬN LÚA THEO HỢP ĐỒNG', textStartX, y + 38);
 
   const metaParts: string[] = [];
   if (report.reportDateDisplay) metaParts.push(`Báo cáo ${report.reportDateDisplay}`);
   if (report.fromDateDisplay && report.toDateDisplay) {
-    metaParts.push(`Nhận ${report.fromDateDisplay} → ${report.toDateDisplay}`);
+    metaParts.push(`Từ ${report.fromDateDisplay} → ${report.toDateDisplay}`);
   }
   ctx.fillStyle = '#52525b';
   ctx.font = `500 12px ${FONT_FAMILY}`;
-  ctx.fillText(metaParts.join('   ·   '), textStartX, y + 59);
+  ctx.fillText(metaParts.join('   ·   '), textStartX, y + 56);
 
-  const rightPillText = report.kcsLabel
+  const pillText = report.kcsLabel
     ? `KCS: ${report.kcsLabel} · ${report.totalDays} ngày`
-    : `${report.totalDays} ngày · ${report.displayRowCount} dòng`;
+    : `${report.totalDays} ngày`;
   ctx.font = `700 11.5px ${FONT_FAMILY}`;
-  const rpW = Math.ceil(ctx.measureText(rightPillText).width + 22);
+  const rpW = Math.ceil(ctx.measureText(pillText).width + 24);
   drawRoundedRect(
     ctx,
     contentX + contentW - rpW,
@@ -489,36 +310,34 @@ export async function renderContractVisualReportPng(
   ctx.fillStyle = report.kcsLabel ? '#be123c' : '#047857';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(rightPillText, contentX + contentW - rpW / 2, y + 24);
+  ctx.fillText(pillText, contentX + contentW - rpW / 2, y + 24);
 
-  y += headerH + 14;
+  y += headerH + 12;
 
-  // ── 2. Khối Tổng Quan + Thanh Tỷ Lệ + Phân Loại Tươi/Khô/Nếp ──
-  drawRoundedRect(ctx, contentX, y, contentW, kpiBlockH, 12, '#fafafa', '#e4e4e7', 1);
+  // ── 2. 3 KPI Tổng Quan ──
+  drawRoundedRect(ctx, contentX, y, contentW, kpiH, 12, '#fafafa', '#e4e4e7', 1);
 
   const confirmedPct =
     report.totalKg > 0 ? Math.round((report.confirmedKg / report.totalKg) * 100) : 0;
   const projectedPct = report.totalKg > 0 ? 100 - confirmedPct : 0;
 
-  const categoryParts: string[] = [];
+  const catParts: string[] = [];
   if (report.categoryTotals.freshKg > 0) {
-    categoryParts.push(`Tươi ${formatTonsNumber(report.categoryTotals.freshKg)}T`);
+    catParts.push(`Tươi ${formatTonsNumber(report.categoryTotals.freshKg)}T`);
   }
   if (report.categoryTotals.dryKg > 0) {
-    categoryParts.push(`Khô ${formatTonsNumber(report.categoryTotals.dryKg)}T`);
+    catParts.push(`Khô ${formatTonsNumber(report.categoryTotals.dryKg)}T`);
   }
   if (report.categoryTotals.glutinousKg > 0) {
-    categoryParts.push(`Nếp ${formatTonsNumber(report.categoryTotals.glutinousKg)}T`);
+    catParts.push(`Nếp ${formatTonsNumber(report.categoryTotals.glutinousKg)}T`);
   }
-  const totalSubLabel =
-    categoryParts.length > 0 ? categoryParts.join(' · ') : `${report.totalDays} ngày`;
 
   const kpiColW = contentW / 3;
   const kpiItems = [
     {
       label: 'Tổng kế hoạch',
       value: `${formatTonsNumber(report.totalKg)} tấn`,
-      sub: totalSubLabel,
+      sub: catParts.length > 0 ? catParts.join(' · ') : `${report.totalDays} ngày`,
       labelColor: '#52525b',
       valueColor: '#09090b',
       subColor: '#52525b',
@@ -550,367 +369,490 @@ export async function renderContractVisualReportPng(
       ctx.strokeStyle = '#e4e4e7';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(kx, y + 12);
-      ctx.lineTo(kx, y + 66);
+      ctx.moveTo(kx, y + 14);
+      ctx.lineTo(kx, y + kpiH - 14);
       ctx.stroke();
     }
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = item.labelColor;
     ctx.font = `700 11px ${FONT_FAMILY}`;
-    ctx.fillText(item.label, kx + 16, y + 23);
+    ctx.fillText(item.label, kx + 18, y + 23);
 
     ctx.fillStyle = item.valueColor;
-    ctx.font = `800 20px ${FONT_FAMILY}`;
-    ctx.fillText(item.value, kx + 16, y + 48);
+    ctx.font = `800 21px ${FONT_FAMILY}`;
+    ctx.fillText(item.value, kx + 18, y + 49);
 
     ctx.fillStyle = item.subColor;
     ctx.font = `600 11px ${FONT_FAMILY}`;
-    ctx.fillText(item.sub, kx + 16, y + 64);
+    ctx.fillText(item.sub, kx + 18, y + 68);
   });
 
-  // Thanh tỷ lệ 2 màu
-  const barX = contentX + 16;
-  const barY = y + 75;
-  const barW = contentW - 32;
-  const barH = 6;
-  drawRoundedRect(ctx, barX, barY, barW, barH, 3, '#ffe4e6');
-  const confBarW = report.totalKg > 0 ? Math.round((report.confirmedKg / report.totalKg) * barW) : barW;
-  if (confBarW > 0) {
-    drawRoundedRect(
-      ctx,
-      barX,
-      barY,
-      confBarW,
-      barH,
-      confBarW >= barW ? 3 : [3, 0, 0, 3],
-      '#059669'
-    );
-  }
-  if (report.projectedKg > 0 && confBarW < barW) {
-    const projW = barW - confBarW;
-    drawRoundedRect(
-      ctx,
-      barX + confBarW,
-      barY,
-      projW,
-      barH,
-      confBarW <= 0 ? 3 : [0, 3, 3, 0],
-      '#e11d48'
-    );
-  }
+  y += kpiH;
 
-  y += kpiBlockH;
-
-  // Thanh cảnh báo HĐ mới
   if (changeLines.length > 0) {
     y += changeBannerGap;
     drawRoundedRect(ctx, contentX, y, contentW, changeBannerH, 10, '#fffbeb', '#fde68a', 1);
-    drawRoundedRect(ctx, contentX + 10, y + 7, 58, 19, 5, '#fef3c7', '#f59e0b', 1);
+    drawRoundedRect(ctx, contentX + 10, y + 7, 58, 18, 5, '#fef3c7', '#f59e0b', 1);
     ctx.fillStyle = '#92400e';
     ctx.font = `800 10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('HĐ MỚI', contentX + 39, y + 17);
+    ctx.fillText('HĐ MỚI', contentX + 39, y + 16);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#78350f';
-    ctx.font = `600 12px ${FONT_FAMILY}`;
+    ctx.font = `600 11.5px ${FONT_FAMILY}`;
     changeLines.forEach((line, i) => {
-      ctx.fillText(line, contentX + 78, y + 20 + i * 17);
+      ctx.fillText(line, contentX + 78, y + 19 + i * 16);
     });
     y += changeBannerH;
   }
 
-  y += 16;
+  y += 14;
 
-  // ── 3. Bảng Mini Cơ Cấu Theo Giống Lúa ──
-  if (report.varietySummaries.length > 0) {
+  // ── 3. Hàng Biểu Đồ Giữa: Donut Chart (Trái) + Horizontal Stacked Bars (Phải) ──
+  const midGap = 14;
+  const leftW = 316;
+  const rightW = contentW - leftW - midGap; // 558
+  const leftX = contentX;
+  const rightX = contentX + leftW + midGap;
+
+  // 3A. Donut Chart Card
+  drawRoundedRect(ctx, leftX, y, leftW, midRowH, 14, '#ffffff', '#e4e4e7', 1);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#18181b';
+  ctx.font = `700 12.5px ${FONT_FAMILY}`;
+  ctx.fillText('Tỷ lệ chốt kế hoạch', leftX + 18, y + 26);
+
+  const donutCx = leftX + 92;
+  const donutCy = y + midRowH / 2 + 12;
+  const donutR = 54;
+  const donutWidth = 18;
+
+  // Track vòng nền
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(donutCx, donutCy, donutR, 0, Math.PI * 2);
+  ctx.strokeStyle = '#f4f4f5';
+  ctx.lineWidth = donutWidth;
+  ctx.stroke();
+
+  const startAngle = -Math.PI / 2;
+  const confRatio = report.totalKg > 0 ? report.confirmedKg / report.totalKg : 0;
+  const projRatio = report.totalKg > 0 ? report.projectedKg / report.totalKg : 0;
+  const gapAngle = confRatio > 0 && projRatio > 0 ? 0.035 : 0;
+
+  if (confRatio > 0) {
+    const endConf = startAngle + confRatio * Math.PI * 2 - gapAngle / 2;
+    ctx.beginPath();
+    ctx.arc(donutCx, donutCy, donutR, startAngle, Math.max(startAngle, endConf));
+    ctx.strokeStyle = '#059669';
+    ctx.lineWidth = donutWidth;
+    ctx.lineCap = 'butt';
+    ctx.stroke();
+  }
+  if (projRatio > 0) {
+    const startProj = startAngle + confRatio * Math.PI * 2 + gapAngle / 2;
+    const endProj = startAngle + Math.PI * 2 - gapAngle / 2;
+    if (endProj > startProj) {
+      ctx.beginPath();
+      ctx.arc(donutCx, donutCy, donutR, startProj, endProj);
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = donutWidth;
+      ctx.lineCap = 'butt';
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Text giữa vòng tròn Donut
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#09090b';
+  ctx.font = `800 21px ${FONT_FAMILY}`;
+  ctx.fillText(`${confirmedPct}%`, donutCx, donutCy - 6);
+  ctx.fillStyle = '#52525b';
+  ctx.font = `600 10.5px ${FONT_FAMILY}`;
+  ctx.fillText('Đã chốt', donutCx, donutCy + 13);
+
+  // Chú thích bên phải Donut
+  const legX = leftX + 172;
+  const legTopY = donutCy - 38;
+  drawRoundedRect(ctx, legX, legTopY + 2, 10, 10, 3, '#059669');
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#52525b';
+  ctx.font = `600 11px ${FONT_FAMILY}`;
+  ctx.fillText('Đã chốt', legX + 16, legTopY + 11);
+  ctx.fillStyle = '#065f46';
+  ctx.font = `800 14px ${FONT_FAMILY}`;
+  ctx.fillText(`${formatTonsNumber(report.confirmedKg)} T`, legX + 16, legTopY + 28);
+
+  const leg2Y = legTopY + 46;
+  drawRoundedRect(ctx, legX, leg2Y + 2, 10, 10, 3, '#e11d48');
+  ctx.fillStyle = '#52525b';
+  ctx.font = `600 11px ${FONT_FAMILY}`;
+  ctx.fillText('Dự kiến', legX + 16, leg2Y + 11);
+  ctx.fillStyle = report.projectedKg > 0 ? '#be123c' : '#71717a';
+  ctx.font = `800 14px ${FONT_FAMILY}`;
+  ctx.fillText(`${formatTonsNumber(report.projectedKg)} T`, legX + 16, leg2Y + 28);
+
+  // 3B. Horizontal Stacked Bar Chart Card (Giống lúa)
+  drawRoundedRect(ctx, rightX, y, rightW, midRowH, 14, '#ffffff', '#e4e4e7', 1);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#18181b';
+  ctx.font = `700 12.5px ${FONT_FAMILY}`;
+  ctx.fillText('Cơ cấu theo giống lúa', rightX + 18, y + 26);
+
+  // Legend nhỏ góc phải
+  ctx.font = `600 10.5px ${FONT_FAMILY}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#52525b';
+  drawRoundedRect(ctx, rightX + rightW - 140, y + 17, 9, 9, 2, '#059669');
+  ctx.fillText('Chốt', rightX + rightW - 96, y + 25);
+  drawRoundedRect(ctx, rightX + rightW - 82, y + 17, 9, 9, 2, '#e11d48');
+  ctx.fillText('Dự kiến', rightX + rightW - 18, y + 25);
+
+  const maxVarietyKg = Math.max(
+    1,
+    ...chartVarieties.map((v) => v.totalKg)
+  );
+  const labelColW = 104;
+  const valColW = 112;
+  const trackX = rightX + 18 + labelColW;
+  const trackW = rightW - 36 - labelColW - valColW;
+  const barsTopY = y + 46;
+
+  chartVarieties.forEach((v, idx) => {
+    const rowY = barsTopY + idx * varietyBarRowH;
+    const midY = rowY + 10;
+
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#27272a';
-    ctx.font = `700 12px ${FONT_FAMILY}`;
-    ctx.fillText('Cơ cấu theo giống lúa (Tấn)', contentX, y + 13);
-    y += varietySectionHeaderH;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = v.isDry ? '#92400e' : '#18181b';
+    ctx.font = `700 11.5px ${FONT_FAMILY}`;
+    ctx.fillText(v.shortLabel, rightX + 18, midY);
 
-    const vTableH =
-      varietyTableHeaderH + report.varietySummaries.length * varietyRowH;
-    drawRoundedRect(ctx, contentX, y, contentW, vTableH, 10, '#ffffff', '#e4e4e7', 1);
+    // Track nền
+    drawRoundedRect(ctx, trackX, rowY + 3, trackW, 14, 7, '#f4f4f5');
 
-    // Header
-    drawRoundedRect(
-      ctx,
-      contentX,
-      y,
-      contentW,
-      varietyTableHeaderH,
-      [10, 10, 0, 0],
-      '#f4f4f5'
+    const totalW = Math.max(
+      v.totalKg > 0 ? 6 : 0,
+      Math.round((v.totalKg / maxVarietyKg) * trackW)
     );
-    ctx.strokeStyle = '#e4e4e7';
+    const confW =
+      v.totalKg > 0 ? Math.round((v.confirmedKg / v.totalKg) * totalW) : 0;
+    const projW = Math.max(0, totalW - confW);
+
+    if (confW > 0) {
+      drawRoundedRect(
+        ctx,
+        trackX,
+        rowY + 3,
+        confW,
+        14,
+        projW > 0 ? [7, 0, 0, 7] : 7,
+        '#059669'
+      );
+    }
+    if (projW > 0) {
+      drawRoundedRect(
+        ctx,
+        trackX + confW,
+        rowY + 3,
+        projW,
+        14,
+        confW > 0 ? [0, 7, 7, 0] : 7,
+        '#e11d48'
+      );
+    }
+
+    // Tổng tấn + %
+    const rightTextX = rightX + rightW - 18;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#71717a';
+    ctx.font = `600 10.5px ${FONT_FAMILY}`;
+    const pctStr = ` · ${v.sharePct}%`;
+    const pctW = ctx.measureText(pctStr).width;
+    ctx.fillText(pctStr, rightTextX, midY);
+
+    ctx.fillStyle = '#09090b';
+    ctx.font = `700 11.5px ${FONT_FAMILY}`;
+    ctx.fillText(`${formatTonsNumber(v.totalKg)} T`, rightTextX - pctW, midY);
+  });
+
+  y += midRowH + 14;
+
+  // ── 4. Biểu Đồ Cột Theo Ngày (Daily Stacked Bar Chart) ──
+  drawRoundedRect(ctx, contentX, y, contentW, dailyChartH, 14, '#ffffff', '#e4e4e7', 1);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#18181b';
+  ctx.font = `700 12.5px ${FONT_FAMILY}`;
+  ctx.fillText('Nhịp độ nhận lúa theo ngày (Tấn)', contentX + 18, y + 26);
+
+  // Legend góc phải biểu đồ cột
+  ctx.font = `600 10.5px ${FONT_FAMILY}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#52525b';
+  const hasAnyChanged = report.allDays.some((d) => d.isChangedByNewContract);
+  let lxCursor = contentX + contentW - 18;
+  if (hasAnyChanged) {
+    ctx.fillText('HĐ mới', lxCursor, y + 25);
+    const w = ctx.measureText('HĐ mới').width;
+    ctx.save();
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(lxCursor - w - 8, y + 21, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    lxCursor -= w + 26;
+  }
+  ctx.fillStyle = '#52525b';
+  ctx.fillText('Dự kiến', lxCursor, y + 25);
+  const projLegW = ctx.measureText('Dự kiến').width;
+  drawRoundedRect(ctx, lxCursor - projLegW - 14, y + 17, 9, 9, 2, '#e11d48');
+  lxCursor -= projLegW + 28;
+  ctx.fillText('Đã chốt', lxCursor, y + 25);
+  const confLegW = ctx.measureText('Đã chốt').width;
+  drawRoundedRect(ctx, lxCursor - confLegW - 14, y + 17, 9, 9, 2, '#059669');
+
+  const plotX = contentX + 56;
+  const plotY = y + 54;
+  const plotW = contentW - 76; // 812
+  const plotH = 152;
+  const plotBottomY = plotY + plotH;
+
+  const maxDayTons = Math.max(
+    1,
+    ...report.allDays.map((d) => Math.round(d.totalKg / 1000))
+  );
+  const { yMax, ticks } = computeNiceYAxis(maxDayTons);
+
+  // Lưới ngang Y-axis
+  ctx.save();
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.font = `500 10px ${FONT_FAMILY}`;
+  for (const t of ticks) {
+    const ty = plotBottomY - (t / yMax) * plotH;
+    ctx.strokeStyle = t === 0 ? '#d4d4d8' : '#f4f4f5';
+    ctx.setLineDash(t === 0 ? [] : [3, 3]);
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(contentX, y + varietyTableHeaderH);
-    ctx.lineTo(contentX + contentW, y + varietyTableHeaderH);
+    ctx.moveTo(plotX, ty);
+    ctx.lineTo(plotX + plotW, ty);
     ctx.stroke();
 
-    const vCol1X = contentX; // Giống lúa (260)
-    const vCol2X = vCol1X + 260; // Đã chốt (145)
-    const vCol3X = vCol2X + 145; // Dự kiến (145)
-    const vCol4X = vCol3X + 145; // Tổng (145)
-    const vCol5X = vCol4X + 145; // Tỷ trọng (193)
+    ctx.fillStyle = '#71717a';
+    ctx.fillText(t === 0 ? '0' : formatTonsNumber(t * 1000), plotX - 8, ty);
+  }
+  ctx.restore();
 
-    ctx.fillStyle = '#52525b';
-    ctx.font = `600 11px ${FONT_FAMILY}`;
-    ctx.textBaseline = 'middle';
+  if (report.allDays.length > 0) {
+    const slotW = plotW / report.allDays.length;
+    const barW = Math.max(6, Math.min(34, Math.floor(slotW * 0.64)));
 
-    ctx.textAlign = 'left';
-    ctx.fillText('Giống lúa', vCol1X + 14, y + varietyTableHeaderH / 2);
-    ctx.textAlign = 'right';
-    ctx.fillText('Đã chốt', vCol2X + 145 - 12, y + varietyTableHeaderH / 2);
-    ctx.fillText('Dự kiến', vCol3X + 145 - 12, y + varietyTableHeaderH / 2);
-    ctx.fillText('Tổng', vCol4X + 145 - 12, y + varietyTableHeaderH / 2);
-    ctx.fillText('Tỷ trọng', vCol5X + 193 - 14, y + varietyTableHeaderH / 2);
-
-    let vy = y + varietyTableHeaderH;
-    report.varietySummaries.forEach((v, idx) => {
-      if (idx > 0) {
-        ctx.strokeStyle = '#f4f4f5';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(contentX, vy);
-        ctx.lineTo(contentX + contentW, vy);
-        ctx.stroke();
-      }
-      if (idx % 2 === 1) {
-        drawRoundedRect(
-          ctx,
-          contentX + 1,
-          vy,
-          contentW - 2,
-          varietyRowH - (idx === report.varietySummaries.length - 1 ? 1 : 0),
-          idx === report.varietySummaries.length - 1 ? [0, 0, 9, 9] : 0,
-          '#fafafa'
-        );
-      }
-
-      const midY = vy + varietyRowH / 2 + 0.5;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = v.isDry ? '#92400e' : '#09090b';
-      ctx.font = `700 12px ${FONT_FAMILY}`;
-      ctx.fillText(v.shortLabel, vCol1X + 14, midY);
-
-      if (v.hasHomePaddy) {
-        const nw = ctx.measureText(v.shortLabel).width;
-        drawRoundedRect(ctx, vCol1X + 20 + nw, vy + 6, 40, 16, 4, '#fef3c7', '#fde68a', 1);
-        ctx.fillStyle = '#b45309';
-        ctx.font = `800 9.5px ${FONT_FAMILY}`;
-        ctx.textAlign = 'center';
-        ctx.fillText('NHÀ', vCol1X + 40 + nw, midY);
-      }
-
-      ctx.textAlign = 'right';
-      ctx.font = `700 12px ${FONT_FAMILY}`;
-      ctx.fillStyle = v.confirmedKg > 0 ? '#047857' : '#a1a1aa';
-      ctx.fillText(
-        v.confirmedKg > 0 ? `${formatTonsNumber(v.confirmedKg)} T` : '—',
-        vCol2X + 145 - 12,
-        midY
+    const barMeta = report.allDays.map((d, idx) => {
+      const totalTons = d.totalKg / 1000;
+      const barTotalH = Math.max(
+        d.totalKg > 0 ? 3 : 0,
+        (totalTons / yMax) * plotH
       );
-
-      ctx.fillStyle = v.projectedKg > 0 ? '#be123c' : '#a1a1aa';
-      ctx.fillText(
-        v.projectedKg > 0 ? `${formatTonsNumber(v.projectedKg)} T` : '—',
-        vCol3X + 145 - 12,
-        midY
-      );
-
-      ctx.fillStyle = '#09090b';
-      ctx.font = `800 12px ${FONT_FAMILY}`;
-      ctx.fillText(`${formatTonsNumber(v.totalKg)} T`, vCol4X + 145 - 12, midY);
-
-      // Mini bar tỷ trọng
-      const miniBarX = vCol5X + 24;
-      const miniBarW = 104;
-      const miniBarY = vy + varietyRowH / 2 - 3;
-      drawRoundedRect(ctx, miniBarX, miniBarY, miniBarW, 6, 3, '#f4f4f5');
-      const totalShareW = Math.round((v.sharePct / 100) * miniBarW);
-      const confShareW =
-        v.totalKg > 0 ? Math.round((v.confirmedKg / v.totalKg) * totalShareW) : 0;
-      const projShareW = Math.max(0, totalShareW - confShareW);
-      if (confShareW > 0) {
-        drawRoundedRect(
-          ctx,
-          miniBarX,
-          miniBarY,
-          confShareW,
-          6,
-          projShareW > 0 ? [3, 0, 0, 3] : 3,
-          '#10b981'
-        );
-      }
-      if (projShareW > 0) {
-        drawRoundedRect(
-          ctx,
-          miniBarX + confShareW,
-          miniBarY,
-          projShareW,
-          6,
-          confShareW > 0 ? [0, 3, 3, 0] : 3,
-          '#fb7185'
-        );
-      }
-
-      ctx.fillStyle = '#52525b';
-      ctx.font = `600 11.5px ${FONT_FAMILY}`;
-      ctx.fillText(`${v.sharePct}%`, vCol5X + 193 - 14, midY);
-
-      vy += varietyRowH;
+      const confH =
+        d.totalKg > 0 ? (d.confirmedKg / d.totalKg) * barTotalH : 0;
+      const projH = Math.max(0, barTotalH - confH);
+      const cx = plotX + idx * slotW + slotW / 2;
+      const bx = Math.round(cx - barW / 2);
+      const topY = plotBottomY - barTotalH;
+      return {
+        day: d,
+        idx,
+        cx,
+        bx,
+        barW,
+        confH,
+        projH,
+        topY,
+        tons: Math.round(totalTons),
+        label: formatTonsNumber(d.totalKg),
+      };
     });
 
-    y += vTableH + 16;
+    // Vẽ từng cột xếp chồng
+    for (const bm of barMeta) {
+      if (bm.confH > 0) {
+        drawRoundedRect(
+          ctx,
+          bm.bx,
+          plotBottomY - bm.confH,
+          bm.barW,
+          bm.confH,
+          bm.projH > 0 ? 0 : [3, 3, 0, 0],
+          '#059669'
+        );
+      }
+      if (bm.projH > 0) {
+        drawRoundedRect(
+          ctx,
+          bm.bx,
+          bm.topY,
+          bm.barW,
+          bm.projH,
+          [3, 3, 0, 0],
+          '#e11d48'
+        );
+      }
+    }
+
+    // Nhãn giá trị không đè chữ + chấm vàng HĐ mới
+    const labelSet = selectNonOverlappingBarLabels(
+      ctx,
+      barMeta.map((b) => ({
+        cx: b.cx,
+        topY: b.topY,
+        tons: b.tons,
+        label: b.label,
+      })),
+      slotW
+    );
+
+    for (const bm of barMeta) {
+      const hasLabel = labelSet.has(bm.idx);
+      if (hasLabel) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = bm.day.projectedKg > 0 && bm.day.confirmedKg === 0 ? '#be123c' : '#18181b';
+        ctx.font = `700 10px ${FONT_FAMILY}`;
+        ctx.fillText(bm.label, bm.cx, bm.topY - 5);
+      }
+      if (bm.day.isChangedByNewContract) {
+        const dotY = hasLabel ? bm.topY - 19 : bm.topY - 7;
+        ctx.save();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(bm.cx, Math.max(plotY - 12, dotY), 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Nhãn ngày trục X
+    const dateStep = slotW >= 38 ? 1 : slotW >= 24 ? 2 : 3;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `600 9.5px ${FONT_FAMILY}`;
+    let lastDateRight = -999;
+    for (let i = 0; i < barMeta.length; i++) {
+      const isFirst = i === 0;
+      const isLast = i === barMeta.length - 1;
+      if (!isFirst && !isLast && i % dateStep !== 0) continue;
+      const bm = barMeta[i];
+      const txt = bm.day.shortDateLabel;
+      const tw = ctx.measureText(txt).width;
+      const x1 = bm.cx - tw / 2 - 3;
+      if (x1 < lastDateRight && !isLast) continue;
+      if (isLast && x1 < lastDateRight) continue;
+      ctx.fillStyle = bm.day.isChangedByNewContract ? '#b45309' : '#52525b';
+      ctx.fillText(txt, bm.cx, plotBottomY + 16);
+      lastDateRight = bm.cx + tw / 2 + 3;
+    }
   }
 
-  // Helper vẽ bảng lịch trình cho Phần 1 (Ngày) và Phần 2 (Tuần)
-  const drawScheduleTable = (
-    heading: string,
-    col1Header: string,
-    measuredRows: MeasuredScheduleRow[]
-  ) => {
-    if (measuredRows.length === 0) return;
+  y += dailyChartH;
 
+  // ── 5. Thẻ Tóm Tắt Theo Tuần (Siêu gọn) ──
+  if (weeks.length > 0) {
+    y += weekSectionGap;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#27272a';
     ctx.font = `700 12px ${FONT_FAMILY}`;
-    ctx.fillText(heading, contentX, y + 14);
-    y += sectionHeadingH;
+    ctx.fillText('Tóm tắt theo tuần', contentX, y + 14);
+    y += 24;
 
-    const bodyH = measuredRows.reduce((s, r) => s + r.rowHeight, 0);
-    const tblH = tableHeaderH + bodyH;
-    drawRoundedRect(ctx, contentX, y, contentW, tblH, 10, '#ffffff', '#e4e4e7', 1);
+    const cardGap = 10;
+    const cardItemW = (contentW - cardGap * (weekCols - 1)) / weekCols;
 
-    drawRoundedRect(ctx, contentX, y, contentW, tableHeaderH, [10, 10, 0, 0], '#f4f4f5');
-    ctx.strokeStyle = '#e4e4e7';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(contentX, y + tableHeaderH);
-    ctx.lineTo(contentX + contentW, y + tableHeaderH);
-    ctx.stroke();
+    weeks.forEach((w, idx) => {
+      const r = Math.floor(idx / weekCols);
+      const c = idx % weekCols;
+      const wx = contentX + c * (cardItemW + cardGap);
+      const wy = y + r * (weekCardH + weekRowGap);
 
-    const c1X = contentX;
-    const c2X = c1X + colDateW;
-    const c3X = c2X + colTotalW;
-    const c4X = c3X + colConfW;
+      drawRoundedRect(ctx, wx, wy, cardItemW, weekCardH, 10, '#fafafa', '#e4e4e7', 1);
 
-    ctx.fillStyle = '#52525b';
-    ctx.font = `600 11px ${FONT_FAMILY}`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText(col1Header, c1X + 14, y + tableHeaderH / 2);
-    ctx.textAlign = 'right';
-    ctx.fillText('Tổng', c2X + colTotalW - 12, y + tableHeaderH / 2);
-    ctx.textAlign = 'left';
-    ctx.fillText('Đã chốt (Tấn)', c3X + 12, y + tableHeaderH / 2);
-    ctx.fillText('Dự kiến (Tấn)', c4X + 12, y + tableHeaderH / 2);
-
-    let ry = y + tableHeaderH;
-    measuredRows.forEach((mr, idx) => {
-      if (idx > 0) {
-        ctx.strokeStyle = '#f4f4f5';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(contentX, ry);
-        ctx.lineTo(contentX + contentW, ry);
-        ctx.stroke();
-      }
-      if (idx % 2 === 1) {
-        drawRoundedRect(
-          ctx,
-          contentX + 1,
-          ry,
-          contentW - 2,
-          mr.rowHeight - (idx === measuredRows.length - 1 ? 1 : 0),
-          idx === measuredRows.length - 1 ? [0, 0, 9, 9] : 0,
-          '#fafafa'
-        );
-      }
-
-      if (mr.hasNewContract) {
-        drawRoundedRect(ctx, contentX + 3, ry + 6, 3, mr.rowHeight - 12, 1.5, '#f59e0b');
-      }
-
-      const rowMidY = ry + mr.rowHeight / 2;
-
-      // Cột 1: Ngày / Tuần
+      // Dòng 1: Khoảng ngày + chấm HĐ mới
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = '#09090b';
-      ctx.font = `700 12.5px ${FONT_FAMILY}`;
-      ctx.fillText(mr.primaryLabel, c1X + 14, rowMidY - 2);
-
-      ctx.fillStyle = mr.subIsAccent ? '#0369a1' : '#71717a';
+      ctx.fillStyle = '#52525b';
       ctx.font = `600 11px ${FONT_FAMILY}`;
-      ctx.fillText(mr.subLabel, c1X + 14, rowMidY + 14);
+      ctx.fillText(w.dateRangeLabel, wx + 12, wy + 19);
 
-      if (mr.hasNewContract) {
-        const subW = ctx.measureText(mr.subLabel).width;
-        const bx = c1X + 14 + subW + 6;
-        const by = rowMidY + 3.5;
-        drawRoundedRect(ctx, bx, by, 44, 14, 4, '#fef3c7', '#fcd34d', 1);
-        ctx.fillStyle = '#b45309';
-        ctx.font = `800 9px ${FONT_FAMILY}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('HĐ mới', bx + 22, by + 7.3);
+      if (w.hasNewContractChange) {
+        ctx.save();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(wx + cardItemW - 14, wy + 15, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
-      // Cột 2: Tổng
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
+      // Dòng 2: Tổng tấn lớn
       ctx.fillStyle = '#09090b';
-      ctx.font = `800 13.5px ${FONT_FAMILY}`;
-      ctx.fillText(`${formatTonsNumber(mr.totalKg)} T`, c2X + colTotalW - 12, rowMidY);
+      ctx.font = `800 16px ${FONT_FAMILY}`;
+      ctx.fillText(`${formatTonsNumber(w.totalKg)} T`, wx + 12, wy + 40);
 
-      // Cột 3: Đã chốt
-      const confTopY = ry + (mr.rowHeight - mr.confirmedCell.height) / 2;
-      drawCellContent(ctx, mr.confirmedCell, c3X + 12, confTopY, 'confirmed', rowMidY);
+      // Dòng 3: Thanh tiến độ xanh/đỏ 4px
+      const wbX = wx + 12;
+      const wbY = wy + 48;
+      const wbW = cardItemW - 24;
+      drawRoundedRect(ctx, wbX, wbY, wbW, 4, 2, '#ffe4e6');
+      const wConfRatio = w.totalKg > 0 ? w.confirmedKg / w.totalKg : 1;
+      const wConfW = Math.round(wConfRatio * wbW);
+      if (wConfW > 0) {
+        drawRoundedRect(
+          ctx,
+          wbX,
+          wbY,
+          wConfW,
+          4,
+          wConfW >= wbW ? 2 : [2, 0, 0, 2],
+          '#059669'
+        );
+      }
+      if (wConfW < wbW) {
+        drawRoundedRect(
+          ctx,
+          wbX + wConfW,
+          wbY,
+          wbW - wConfW,
+          4,
+          wConfW <= 0 ? 2 : [0, 2, 2, 0],
+          '#e11d48'
+        );
+      }
 
-      // Cột 4: Dự kiến
-      const projTopY = ry + (mr.rowHeight - mr.projectedCell.height) / 2;
-      drawCellContent(ctx, mr.projectedCell, c4X + 12, projTopY, 'projected', rowMidY);
-
-      ry += mr.rowHeight;
+      // Dòng 4: Số ngày + % chốt
+      const wConfPct = w.totalKg > 0 ? Math.round((w.confirmedKg / w.totalKg) * 100) : 100;
+      ctx.fillStyle = wConfPct === 100 ? '#047857' : '#52525b';
+      ctx.font = `600 10.5px ${FONT_FAMILY}`;
+      ctx.fillText(
+        `${w.dayCount} ngày · ${wConfPct}% chốt`,
+        wx + 12,
+        wy + 66
+      );
     });
 
-    y += tblH + 16;
-  };
-
-  // ── 4. Phần 1: Chi tiết 7 ngày tới (hoặc toàn bộ nếu viewMode === 'all') ──
-  if (nearMeasuredRows.length > 0) {
-    const firstNear = report.nearDays[0];
-    const lastNear = report.nearDays[report.nearDays.length - 1];
-    const nearHeading =
-      report.viewMode === 'all' || report.futureWeeks.length === 0
-        ? `Chi tiết kế hoạch theo ngày (${firstNear.shortDateLabel} → ${lastNear.shortDateLabel})`
-        : `Phần 1 · ${report.nearDays.length} ngày tới — Chi tiết từng ngày (${firstNear.shortDateLabel} → ${lastNear.shortDateLabel})`;
-    drawScheduleTable(nearHeading, 'Ngày nhận', nearMeasuredRows);
+    y += weekRowsCount * weekCardH + Math.max(0, weekRowsCount - 1) * weekRowGap;
   }
 
-  // ── 5. Phần 2: Các tuần tiếp theo (gom theo tuần T2–CN) ──
-  if (weekMeasuredRows.length > 0) {
-    const firstW = report.futureWeeks[0];
-    const lastW = report.futureWeeks[report.futureWeeks.length - 1];
-    const firstD = firstW.days[0]?.shortDateLabel ?? '';
-    const lastD = lastW.days[lastW.days.length - 1]?.shortDateLabel ?? '';
-    drawScheduleTable(
-      `Phần 2 · Các tuần tiếp theo — Gom theo tuần (${firstD} → ${lastD})`,
-      'Tuần (Số ngày)',
-      weekMeasuredRows
-    );
-  }
+  y += 14;
 
   // ── 6. Footer ──
   drawRoundedRect(ctx, contentX, y, contentW, footerH, 9, '#f4f4f5', '#e4e4e7', 1);
@@ -919,7 +861,7 @@ export async function renderContractVisualReportPng(
   ctx.fillStyle = '#52525b';
   ctx.font = `500 11px ${FONT_FAMILY}`;
   ctx.fillText(
-    'Đơn vị: Tấn  ·  Số liệu đã tách riêng Đã chốt và Dự kiến  ·  Khô/Nếp ghi rõ nhãn  ·  [NHÀ] = Lúa nhà  ·  HĐ mới = Phát sinh từ HĐ ký mới',
+    'Đơn vị: Tấn  ·  Xanh = Đã chốt chắc chắn  ·  Đỏ = Lượng dự kiến  ·  Chấm cam = Có phát sinh HĐ ký mới',
     contentX + contentW / 2,
     y + footerH / 2
   );

@@ -58,7 +58,6 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
 
   const [rawText, setRawText] = useState<string>('');
   const [visualSource, setVisualSource] = useState<'excel' | 'text'>('excel');
-  const [viewMode, setViewMode] = useState<'tiered' | 'all'>('tiered');
 
   // Secondary expandable drawers (all collapsed by default so report sits at top)
   const [showAdjustPanel, setShowAdjustPanel] = useState<boolean>(false);
@@ -271,14 +270,10 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
         fromDateIso: fromDate,
         newlySignedDateIso: newlySignedDate.trim() || undefined,
         kcsFilter,
-        viewMode,
-        detailDayLimit: 7,
       });
     }
     if (rawText.trim()) {
       const fromText = buildVisualContractReportFromText(rawText, {
-        viewMode,
-        detailDayLimit: 7,
         newlySignedDateIso: newlySignedDate.trim() || undefined,
         kcsLabel: kcsFilter !== 'ALL' ? kcsFilter : undefined,
       });
@@ -292,7 +287,6 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
     fromDate,
     newlySignedDate,
     kcsFilter,
-    viewMode,
     rawText,
   ]);
 
@@ -1232,8 +1226,6 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
       {visualReport ? (
         <ContractVisualBoard
           report={visualReport}
-          viewMode={viewMode}
-          onChangeViewMode={setViewMode}
           onNotify={showTempMessage}
           onError={(msg) => setErrorMessage(msg)}
         />

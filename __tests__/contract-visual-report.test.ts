@@ -191,6 +191,10 @@ describe('contractVisualReport - Báo cáo hợp đồng 2 tầng (7 ngày + tu�
     // 7 ngày đầu (29/12..04/01) + 4 tuần sau (05-10/01, 11-17/01, 18-24/01, 25-26/01) = 11 dòng
     expect(visual.nearDays).toHaveLength(7);
     expect(visual.futureWeeks).toHaveLength(4);
+    expect(visual.allWeeks).toHaveLength(5);
+    expect(visual.allWeeks[0].dateRangeLabel).toBe('29/12–03/01');
+    expect(visual.allWeeks[0].dayCount).toBe(6);
+    expect(visual.allWeeks[4].dateRangeLabel).toBe('25–26/01');
     expect(visual.displayRowCount).toBe(11);
     expect(visual.allDays).toHaveLength(29);
 
