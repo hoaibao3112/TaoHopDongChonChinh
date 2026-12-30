@@ -103,3 +103,56 @@ export interface OcrBangDangTaiItem {
   isValidPlate: boolean;
 }
 
+export interface OcrPhieuThongTinXeResult {
+  stt?: number;
+  tenTaiXe?: string;
+  sdtTaiXe?: string;
+  bienSoXe?: string;
+  loaiHangHoa?: string;
+  soLuongUocTinhKg?: number;
+  donViGiaoNhan?: string;
+  gioDangTai?: string;
+  ngayDangTai?: string; // DD/MM/YYYY hoặc YYYY-MM-DD đọc từ phiếu
+  ghiChu?: string;
+  uncertainFields?: string[];
+  canhBao?: string;
+  rawText?: string;
+}
+
+export interface DriverSlipSuggestedMatch {
+  id: string;
+  stt: number;
+  bienSoXe: string;
+  nhaCungCap?: string;
+  tenTaiXe?: string;
+  distance: number;
+}
+
+export interface DriverSlipPreviewRow {
+  tempId: string;
+  fileName: string;
+  previewImage?: string;
+  action: 'update' | 'add';
+  targetTruckId?: string;
+  targetTruckStt?: number;
+  existingBienSoXe?: string;
+  existingTenTaiXe?: string;
+  existingSdtTaiXe?: string;
+  stt: number;
+  gioDangTai: string;
+  ngayDangTai: string;
+  dangTaiDemQua: boolean;
+  bienSoXe: string;
+  isValidPlate: boolean;
+  nhaCungCap: string;
+  loaiLua: string;
+  soLuongUocTinh: number;
+  tenTaiXe: string;
+  sdtTaiXe: string;
+  ghiChu: string;
+  uncertainFields: string[];
+  canhBao?: string;
+  suggestedMatches?: DriverSlipSuggestedMatch[];
+}
+
+

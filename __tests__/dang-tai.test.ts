@@ -323,8 +323,8 @@ describe('3. Logic Kiểm Tra Thứ Tự STT & Tự Động Điền', () => {
   });
 });
 
-describe('6. Xuất Excel 2 Sheet (Tổng Quan Điều Phối & Chi Tiết Đăng Tài)', () => {
-  it('tạo đủ 2 sheet Tong_Quan_Dieu_Phoi và Chi_Tiet_Xe_Dang_Tai kèm thông tin ghe tăng bo', async () => {
+describe('6. Xuất Excel 1 Sheet Chuẩn In A4 Ngang (Bao gồm cả xe mới đăng tài chưa cân)', () => {
+  it('xuất đúng 1 sheet Bang_Dang_Tai, đưa đầy đủ xe đã cân và xe mới đăng tài chưa cân kèm tổng sản lượng', async () => {
     const ExcelJS = (await import('exceljs')).default;
     const { buildDangTaiExcelBuffer } = await import('../lib/dang-tai/export-excel');
 
@@ -338,7 +338,12 @@ describe('6. Xuất Excel 2 Sheet (Tổng Quan Điều Phối & Chi Tiết Đăn
         nhaCungCap: 'A LÂM TÂY NINH',
         loaiLua: '5451',
         soLuongUocTinh: 30000,
+        tenTaiXe: 'Nguyễn Văn A',
+        sdtTaiXe: '0912345678',
         trangThai: 'da_can',
+        soPhieuCan: '12',
+        ngayCan: '30/11/2026',
+        gioCan: '10:30:00',
         tlHangKg: 32500,
         chenhLechKg: 2500,
         dieuPhoiLoai: 'tang_bo_ghe',
@@ -351,16 +356,18 @@ describe('6. Xuất Excel 2 Sheet (Tổng Quan Điều Phối & Chi Tiết Đăn
       {
         id: 'xe-2',
         stt: 2,
-        ngayDangTai: '2026-11-30',
-        gioDangTai: '08:00',
-        bienSoXe: '66C-12345',
-        nhaCungCap: 'CHÚ BẢY',
-        loaiLua: 'OM18',
-        soLuongUocTinh: 28000,
+        ngayDangTai: '2026-12-30',
+        gioDangTai: '05:00',
+        bienSoXe: '65H-02000',
+        nhaCungCap: 'ANH THÔNG',
+        loaiLua: 'LÚA ST',
+        soLuongUocTinh: 19000,
+        tenTaiXe: 'Ng. Đình Văn',
+        sdtTaiXe: '0932964468',
         trangThai: 'cho_can',
         dieuPhoiLoai: 'nhap_say_tm',
-        createdAt: '2026-11-30T08:00:00Z',
-        updatedAt: '2026-11-30T08:00:00Z',
+        createdAt: '2026-12-30T05:00:00Z',
+        updatedAt: '2026-12-30T05:00:00Z',
       },
     ];
 
@@ -382,21 +389,30 @@ describe('6. Xuất Excel 2 Sheet (Tổng Quan Điều Phối & Chi Tiết Đăn
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(Buffer.from(buf) as unknown as ArrayBuffer);
 
-    const overview = wb.getWorksheet('Tong_Quan_Dieu_Phoi');
-    const detail = wb.getWorksheet('Chi_Tiet_Xe_Dang_Tai');
-    expect(overview).toBeDefined();
-    expect(detail).toBeDefined();
+    expect(wb.worksheets).toHaveLength(1);
+    const sheet = wb.getWorksheet('Bang_Dang_Tai');
+    expect(sheet).toBeDefined();
 
-    // Kiểm tra Bảng Tóm Tắt trên Sheet 1 (dòng 7 = NSX TM, dòng 8 = Tăng Bo)
-    expect(Number(overview!.getRow(7).getCell(4).value)).toBe(1);
-    expect(Number(overview!.getRow(7).getCell(5).value)).toBe(28);
-    expect(Number(overview!.getRow(8).getCell(4).value)).toBe(1);
-    expect(Number(overview!.getRow(8).getCell(5).value)).toBe(32.5);
-    expect(String(overview!.getRow(8).getCell(6).value)).toContain('NGUYÊN NGUYÊN 01');
+    // Dòng 8: Xe đã cân (thực cân 32.500 kg = 32.5 tấn, kèm hướng điều phối ở cột Ghi chú)
+    expect(String(sheet!.getRow(8).getCell(3).value)).toBe('70H-03268');
+    expect(Number(sheet!.getRow(8).getCell(11).value)).toBe(32500);
+    expect(Number(sheet!.getRow(8).getCell(12).value)).toBe(32.5);
+    expect(String(sheet!.getRow(8).getCell(14).value)).toContain('Đã cân');
+    expect(String(sheet!.getRow(8).getCell(15).value)).toContain('NGUYÊN NGUYÊN 01');
 
-    // Kiểm tra Sheet 2 có cột Hướng Điều Phối / Ghe & TL Hàng (Tấn)
-    expect(String(detail!.getRow(8).getCell(15).value)).toBe('32.5');
-    expect(String(detail!.getRow(8).getCell(17).value)).toContain('NGUYÊN NGUYÊN 01');
+    // Dòng 9: Xe mới đăng tài chưa cân vẫn được đưa đầy đủ vào bảng + tính vào sản lượng tấn
+    expect(String(sheet!.getRow(9).getCell(3).value)).toBe('65H-02000');
+    expect(String(sheet!.getRow(9).getCell(7).value)).toBe('Ng. Đình Văn');
+    expect(String(sheet!.getRow(9).getCell(8).value)).toBe('0932964468');
+    expect(Number(sheet!.getRow(9).getCell(6).value)).toBe(19000);
+    expect(String(sheet!.getRow(9).getCell(11).value)).toBe('Chưa cân');
+    expect(Number(sheet!.getRow(9).getCell(12).value)).toBe(19);
+    expect(String(sheet!.getRow(9).getCell(14).value)).toContain('Chờ cân');
+
+    // Dòng 10 (TỔNG CỘNG): cộng cả xe đã cân (32.5T) + xe chưa cân (19T) = 51.5 tấn
+    expect(Number(sheet!.getRow(10).getCell(6).value)).toBe(49000);
+    expect(Number(sheet!.getRow(10).getCell(11).value)).toBe(32500);
+    expect(Number(sheet!.getRow(10).getCell(12).value)).toBe(51.5);
   });
 });
 
@@ -461,16 +477,16 @@ describe('7. Thời gian đăng tài từ tối đêm qua (dangTaiDemQua)', () =
     expect(isMorningShiftRegistration(overnightByFlag, '2026-12-05')).toBe(true);
     expect(isMorningShiftRegistration(afternoonSameDay, '2026-12-05')).toBe(false);
 
-    // Xuất Excel hiển thị rõ "22:30 (Đêm qua 04/12)" ở cột Giờ Đăng Tài (24h)
+    // Xuất Excel hiển thị rõ "22:30 (Đêm qua 04/12)" ở cột Giờ ĐT (24h)
     const buf = await buildDangTaiExcelBuffer({
       date: '2026-12-05',
       items: [overnightByFlag, afternoonSameDay],
     });
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(Buffer.from(buf) as unknown as ArrayBuffer);
-    const detail = wb.getWorksheet('Chi_Tiet_Xe_Dang_Tai');
-    expect(String(detail!.getRow(8).getCell(2).value)).toBe('22:30 (Đêm qua 04/12)');
-    expect(String(detail!.getRow(9).getCell(2).value)).toBe('14:00');
+    const sheet = wb.getWorksheet('Bang_Dang_Tai');
+    expect(String(sheet!.getRow(8).getCell(2).value)).toBe('22:30 (Đêm qua 04/12)');
+    expect(String(sheet!.getRow(9).getCell(2).value)).toBe('14:00');
   });
 });
 
@@ -524,5 +540,169 @@ describe('8. Gợi ý & Ghép tay khi biển số lệch 1-2 ký tự (vd 63C-15
     expect(linkedRes.updatedXe?.tlHangKg).toBe(37210);
     expect(linkedRes.updatedXe?.chenhLechKg).toBe(2210);
     expect(linkedRes.updatedXe?.trangThai).toBe('da_can');
+  });
+});
+
+describe('9. Quét Phiếu Thông Tin Giao / Nhận Hàng Hóa (Tự động cập nhật Tên tài xế, SĐT & Thêm mới)', () => {
+  it('chuẩn hóa SĐT, giờ/ngày dạng 5h00 (30/12/26) và giữ nguyên tên Đơn vị giao nhận Anh Thông', async () => {
+    const { normalizeVietnamesePhone, parseSlipTimeAndDate } = await import('../lib/dang-tai/ocr');
+    const { normalizeSlipSupplierName } = await import('../lib/dang-tai/driverSlipMatcher');
+
+    expect(normalizeVietnamesePhone('0932.964.468')).toBe('0932964468');
+    expect(normalizeVietnamesePhone('+84 932 964 468')).toBe('0932964468');
+
+    expect(parseSlipTimeAndDate('5h00 (30/12/26)', '')).toEqual({
+      time: '05:00',
+      dateDmy: '30/12/2026',
+    });
+
+    // Không bị ép nhầm "Anh Thông" thành "THỐNG CÀ MAU"
+    expect(normalizeSlipSupplierName('Anh Thông')).toBe('ANH THÔNG');
+    // Vẫn tôn trọng alias do người dùng thiết lập
+    expect(
+      normalizeSlipSupplierName('A KHU B', [
+        { alias: 'A KHU B', targetName: 'A KHU E', aliasSearch: 'a khu b' },
+      ])
+    ).toBe('A KHU E');
+  });
+
+  it('tự động cập nhật Tên tài xế & SĐT cho xe đã có mà không làm mất số cân, hoặc thêm mới xe chưa có', async () => {
+    const { buildDriverSlipPreviewRows, applyDriverSlipPreviewRows } = await import(
+      '../lib/dang-tai/driverSlipMatcher'
+    );
+
+    const existingList: XeDangTai[] = [
+      {
+        id: 'xe-existing',
+        stt: 1,
+        ngayDangTai: '2026-12-30',
+        gioDangTai: '04:45',
+        bienSoXe: '70H-03268',
+        nhaCungCap: 'LÂM TÂY NINH',
+        loaiLua: '5451',
+        soLuongUocTinh: 32000,
+        trangThai: 'da_can',
+        soPhieuCan: '5',
+        ngayCan: '30/12/2026',
+        gioCan: '09:15:00',
+        tlHangKg: 32910,
+        chenhLechKg: 910,
+        createdAt: '2026-12-30T04:45:00Z',
+        updatedAt: '2026-12-30T09:15:00Z',
+      },
+    ];
+
+    const previewRows = buildDriverSlipPreviewRows(
+      [
+        {
+          fileName: 'phieu-update.jpg',
+          ocr: {
+            stt: 1,
+            tenTaiXe: 'Nguyễn Văn Tài',
+            sdtTaiXe: '0987654321',
+            bienSoXe: '70H 03268',
+            loaiHangHoa: '5451',
+            soLuongUocTinhKg: 32000,
+            donViGiaoNhan: 'Anh Lâm',
+            gioDangTai: '04:45',
+            ngayDangTai: '30/12/2026',
+          },
+        },
+        {
+          fileName: 'phieu-new.jpg',
+          ocr: {
+            stt: 2,
+            tenTaiXe: 'Ng. Đình Văn',
+            sdtTaiXe: '0932964468',
+            bienSoXe: '65H 02000',
+            loaiHangHoa: 'LÚA ST',
+            soLuongUocTinhKg: 19000,
+            donViGiaoNhan: 'Anh Thông',
+            gioDangTai: '05:00',
+            ngayDangTai: '30/12/2026',
+          },
+        },
+      ],
+      existingList,
+      '2026-12-30'
+    );
+
+    expect(previewRows).toHaveLength(2);
+    expect(previewRows[0].action).toBe('update');
+    expect(previewRows[0].targetTruckId).toBe('xe-existing');
+    expect(previewRows[1].action).toBe('add');
+    expect(previewRows[1].bienSoXe).toBe('65H-02000');
+    expect(previewRows[1].nhaCungCap).toBe('ANH THÔNG');
+
+    const applied = applyDriverSlipPreviewRows(previewRows, existingList, '2026-12-30');
+    expect(applied.updatedCount).toBe(1);
+    expect(applied.addedCount).toBe(1);
+    expect(applied.updatedList).toHaveLength(2);
+
+    // Xe cũ đã cập nhật tài xế & SĐT nhưng giữ nguyên số liệu cân
+    expect(applied.updatedList[0].tenTaiXe).toBe('Nguyễn Văn Tài');
+    expect(applied.updatedList[0].sdtTaiXe).toBe('0987654321');
+    expect(applied.updatedList[0].tlHangKg).toBe(32910);
+    expect(applied.updatedList[0].soPhieuCan).toBe('5');
+    expect(applied.updatedList[0].trangThai).toBe('da_can');
+
+    // Xe mới từ phiếu giấy ở trạng thái chờ cân
+    expect(applied.updatedList[1].bienSoXe).toBe('65H-02000');
+    expect(applied.updatedList[1].tenTaiXe).toBe('Ng. Đình Văn');
+    expect(applied.updatedList[1].sdtTaiXe).toBe('0932964468');
+    expect(applied.updatedList[1].loaiLua).toBe('LÚA ST');
+    expect(applied.updatedList[1].soLuongUocTinh).toBe(19000);
+    expect(applied.updatedList[1].nhaCungCap).toBe('ANH THÔNG');
+    expect(applied.updatedList[1].gioDangTai).toBe('05:00');
+    expect(applied.updatedList[1].trangThai).toBe('cho_can');
+
+    // Danh sách đồng bộ danh bạ tài xế
+    expect(applied.driversToSync).toHaveLength(2);
+    expect(applied.driversToSync[1]).toEqual({
+      ten: 'Ng. Đình Văn',
+      sdt: '0932964468',
+      bienSo: '65H-02000',
+    });
+  });
+
+  it('gợi ý xe gần giống khi lệch 1 ký tự biển số và nhận diện đăng tài đêm qua từ ngày trên phiếu', async () => {
+    const { buildDriverSlipPreviewRows } = await import('../lib/dang-tai/driverSlipMatcher');
+
+    const existingList: XeDangTai[] = [
+      {
+        id: 'xe-gan-giong',
+        stt: 3,
+        ngayDangTai: '2026-12-30',
+        gioDangTai: '06:00',
+        bienSoXe: '65H-02008',
+        loaiLua: 'LÚA ST',
+        soLuongUocTinh: 19000,
+        trangThai: 'cho_can',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    const rows = buildDriverSlipPreviewRows(
+      [
+        {
+          fileName: 'dem-qua.jpg',
+          ocr: {
+            tenTaiXe: 'Ng. Đình Văn',
+            sdtTaiXe: '0932964468',
+            bienSoXe: '65H-02000',
+            gioDangTai: '22:30',
+            ngayDangTai: '29/12/2026',
+          },
+        },
+      ],
+      existingList,
+      '2026-12-30'
+    );
+
+    expect(rows[0].action).toBe('add');
+    expect(rows[0].dangTaiDemQua).toBe(true);
+    expect(rows[0].suggestedMatches).toHaveLength(1);
+    expect(rows[0].suggestedMatches?.[0].bienSoXe).toBe('65H-02008');
   });
 });

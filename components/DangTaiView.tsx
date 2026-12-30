@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { XeDangTai, DangTaiSummary, OcrBangDangTaiItem, OcrPhieuCanResult } from '@/lib/dang-tai/types';
 import {
@@ -16,6 +16,7 @@ import DangTaiDateNavigator from '@/components/DangTaiDateNavigator';
 import DangTaiMonthCalendarModal from '@/components/DangTaiMonthCalendarModal';
 import DangTaiDispatchView from '@/components/DangTaiDispatchView';
 import ContractScheduleView from '@/components/ContractScheduleView';
+import DriverSlipScanModal from '@/components/DriverSlipScanModal';
 import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang-tai/customers';
 import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
@@ -147,6 +148,12 @@ export default function DangTaiView() {
   const [logImageZoom, setLogImageZoom] = useState<number>(1);
   const [logImageRotation, setLogImageRotation] = useState<number>(0);
   const logFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Trạng thái Quét Phiếu Thông Tin Giao / Nhận Hàng Hóa (Tài xế, SĐT, đăng tài)
+  const [showDriverSlipModal, setShowDriverSlipModal] = useState<boolean>(false);
+  const [driverSlipInitialFiles, setDriverSlipInitialFiles] = useState<File[] | null>(null);
+  const [isActionBarDragOver, setIsActionBarDragOver] = useState<boolean>(false);
+  const clearDriverSlipInitialFiles = useCallback(() => setDriverSlipInitialFiles(null), []);
 
   // Báo cáo Zalo Nhanh (Trọn Vẹn 24H, Trưa 11h30 & Chiều 17h00)
   const [showZaloReportModal, setShowZaloReportModal] = useState<boolean>(false);
@@ -1787,7 +1794,38 @@ ${varietyStr}
       </div>
 
       {/* THANH THAO TÁC CHÍNH (ACTION BAR) */}
-      <div className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs">
+      <div
+        onDragOver={(e) => {
+          if (isReadOnly) return;
+          if (e.dataTransfer?.types?.includes('Files')) {
+            e.preventDefault();
+            setIsActionBarDragOver(true);
+          }
+        }}
+        onDragLeave={() => setIsActionBarDragOver(false)}
+        onDrop={(e) => {
+          if (isReadOnly) return;
+          const dropped = Array.from(e.dataTransfer?.files || []).filter(
+            (f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name)
+          );
+          setIsActionBarDragOver(false);
+          if (dropped.length > 0) {
+            e.preventDefault();
+            setDriverSlipInitialFiles(dropped);
+            setShowDriverSlipModal(true);
+          }
+        }}
+        className={`flex flex-col gap-4 rounded-3xl border bg-white p-4 sm:p-5 shadow-xs transition-all ${
+          isActionBarDragOver
+            ? 'border-2 border-dashed border-sky-500 bg-sky-50/70 ring-4 ring-sky-200/60'
+            : 'border-slate-200'
+        }`}
+      >
+        {isActionBarDragOver && !isReadOnly && (
+          <div className="rounded-2xl bg-sky-600 text-white px-4 py-2 text-xs font-bold text-center">
+            📥 Thả ảnh Phiếu Thông Tin Giao / Nhận Hàng Hóa vào đây để tự động cập nhật Tài xế, SĐT &amp; thông tin xe!
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Nhóm nút thêm xe & quét ảnh */}
           <div className="flex flex-wrap items-center gap-2.5">
@@ -1837,6 +1875,17 @@ ${varietyStr}
                     className="hidden"
                   />
                 </label>
+
+                {/* Nút Bỏ Ảnh Phiếu Thông Tin Tài Xế (AI) */}
+                <button
+                  type="button"
+                  onClick={() => setShowDriverSlipModal(true)}
+                  className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:opacity-95 text-white px-4 py-2.5 text-xs font-bold shadow-md shadow-sky-500/20 transition-all cursor-pointer active:scale-95"
+                  title="Bỏ ảnh Phiếu Thông Tin Giao / Nhận Hàng Hóa vào để tự động cập nhật Tên tài xế, SĐT & thông tin xe"
+                >
+                  <span className="text-sm">🪪</span>
+                  <span>Bỏ Ảnh Phiếu Tài Xế (AI)</span>
+                </button>
 
                 {/* Nút Quét Phiếu Cân Bằng AI (Tự động đọc biển số, trọng lượng & kiểm tra STT) */}
                 <label className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:opacity-95 text-white px-4 py-2.5 text-xs font-bold shadow-md shadow-indigo-500/20 transition-all cursor-pointer active:scale-95">
@@ -4131,6 +4180,22 @@ ${varietyStr}
           </div>
         </div>
       )}
+
+      {/* MODAL QUÉT PHIẾU THÔNG TIN GIAO / NHẬN HÀNG HÓA (TÀI XẾ, SĐT & THÔNG TIN ĐĂNG TÀI) */}
+      <DriverSlipScanModal
+        isOpen={showDriverSlipModal}
+        selectedDate={selectedDate}
+        currentItems={items}
+        initialFiles={driverSlipInitialFiles}
+        onClearInitialFiles={clearDriverSlipInitialFiles}
+        onClose={() => setShowDriverSlipModal(false)}
+        onSaved={(updatedList, msg) => {
+          setItems(updatedList);
+          setShowDriverSlipModal(false);
+          showToast(msg, 'success');
+        }}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 }

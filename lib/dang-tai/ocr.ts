@@ -1,5 +1,52 @@
-import { GoogleGenAI } from '@google/genai';
-import { OcrPhieuCanResult } from './types';
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  OcrBangDangTaiItem,
+  OcrPhieuCanResult,
+  OcrPhieuThongTinXeResult,
+} from './types';
+import {
+  formatPlateDisplay,
+  isValidPlateFormat,
+  normalizeEstimatedWeight,
+} from './plate';
+
+export function normalizeVietnamesePhone(raw: string | undefined | null): string {
+  if (!raw) return '';
+  let digits = String(raw).replace(/\D/g, '');
+  if (digits.startsWith('84') && digits.length >= 11) {
+    digits = `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
+export function parseSlipTimeAndDate(
+  rawTime?: string | null,
+  rawDate?: string | null
+): { time: string; dateDmy: string } {
+  const timeInput = String(rawTime || '').trim();
+  const dateInput = String(rawDate || '').trim();
+
+  let time = '';
+  const timeMatch = timeInput.match(/(\d{1,2})\s*[hH:]\s*(\d{1,2})?/);
+  if (timeMatch) {
+    const hh = Math.min(23, Math.max(0, Number(timeMatch[1]) || 0));
+    const mm = Math.min(59, Math.max(0, Number(timeMatch[2]) || 0));
+    time = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  const combinedDateSource = `${dateInput} ${timeInput}`;
+  let dateDmy = '';
+  const dmyMatch = combinedDateSource.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
+  if (dmyMatch) {
+    const dd = dmyMatch[1].padStart(2, '0');
+    const mm = dmyMatch[2].padStart(2, '0');
+    const yyRaw = dmyMatch[3];
+    const yyyy = yyRaw.length === 2 ? `20${yyRaw}` : yyRaw;
+    dateDmy = `${dd}/${mm}/${yyyy}`;
+  }
+
+  return { time, dateDmy };
+}
 
 function getGeminiApiKeys(): string[] {
   const keys: string[] = [];
@@ -141,7 +188,7 @@ QUY TẮC BẮT BUỘC:
 export async function extractBangDangTaiLogData(
   imageBuffer: Buffer,
   mimeType: string = 'image/jpeg'
-): Promise<import('./types').OcrBangDangTaiItem[]> {
+): Promise<OcrBangDangTaiItem[]> {
   const keys = getGeminiApiKeys();
   if (keys.length === 0) {
     throw new Error('Chưa cấu hình GEMINI_API_KEY trong hệ thống');
@@ -232,10 +279,7 @@ QUY TẮC BẮT BUỘC:
             Record<string, unknown>
           >;
 
-          // Import helpers dynamically or inline
-          const { isValidPlateFormat, normalizeEstimatedWeight, formatPlateDisplay } = await import('./plate');
-
-          const items: import('./types').OcrBangDangTaiItem[] = rawItems.map((item, idx: number) => {
+          const items: OcrBangDangTaiItem[] = rawItems.map((item, idx: number) => {
             const plateStr = String(item.bienSoXe || '').trim().toUpperCase();
             const isValidPlate = isValidPlateFormat(plateStr);
             const uocTinhKg = normalizeEstimatedWeight(
@@ -282,4 +326,169 @@ QUY TẮC BẮT BUỘC:
 
   throw new Error(`Không thể nhận diện sổ đăng tài: ${lastError instanceof Error ? lastError.message : 'Lỗi OCR'}`);
 }
+
+const DRIVER_SLIP_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    stt: { type: Type.INTEGER },
+    tenTaiXe: { type: Type.STRING },
+    sdtTaiXe: { type: Type.STRING },
+    bienSoXe: { type: Type.STRING },
+    loaiHangHoa: { type: Type.STRING },
+    soLuongGiaoNhan: { type: Type.STRING },
+    donViGiaoNhan: { type: Type.STRING },
+    gioDangTai: { type: Type.STRING },
+    ngayDangTai: { type: Type.STRING },
+    ghiChu: { type: Type.STRING },
+    uncertainFields: { type: Type.ARRAY, items: { type: Type.STRING } },
+    canhBao: { type: Type.STRING },
+  },
+  required: [
+    'tenTaiXe',
+    'sdtTaiXe',
+    'bienSoXe',
+    'loaiHangHoa',
+    'soLuongGiaoNhan',
+    'donViGiaoNhan',
+    'gioDangTai',
+    'ngayDangTai',
+    'uncertainFields',
+  ],
+};
+
+/**
+ * Đọc ảnh "PHIẾU THÔNG TIN GIAO / NHẬN HÀNG HÓA" (giấy in + viết tay của tài xế)
+ * Trích xuất STT, Họ và tên tài xế, SĐT, Biển số xe, Loại hàng hóa, Số lượng, Đơn vị giao nhận, Giờ đăng tài.
+ */
+export async function extractDriverRegistrationSlip(
+  imageBuffer: Buffer,
+  mimeType: string = 'image/jpeg'
+): Promise<OcrPhieuThongTinXeResult> {
+  const keys = getGeminiApiKeys();
+  if (keys.length === 0) {
+    throw new Error('Chưa cấu hình GEMINI_API_KEY trong hệ thống');
+  }
+
+  const prompt = `
+Bạn là chuyên gia bóc tách chữ viết tay tiếng Việt từ "PHIẾU THÔNG TIN GIAO / NHẬN HÀNG HÓA" của Công ty TNHH XNK Chơn Chính.
+Hãy đọc thật kỹ từng dòng trên phiếu giấy trong ảnh (ảnh có thể bị nghiêng hoặc chụp ngang) và trích xuất chính xác:
+
+1. stt: Số thứ tự viết tay ở góc trên (ví dụ số "1" màu xanh -> 1). Nếu không thấy ghi thì để 0.
+2. tenTaiXe: Giá trị dòng "Họ và tên tài xế" (ví dụ: "Ng. Đình Văn" hoặc "Nguyễn Văn A"). Đọc đúng dấu tiếng Việt.
+3. sdtTaiXe: Giá trị dòng "Số điện thoại" (ví dụ: "0932964468"). CHÚ Ý ĐỌC KỸ TỪNG CHỮ SỐ viết tay, cẩn thận các số dễ nhầm: 1/7, 0/6, 3/8, 4/9.
+4. bienSoXe: Giá trị dòng "Biển số xe" (ví dụ: "65H 02000" -> trả về "65H-02000").
+5. loaiHangHoa: Giá trị dòng "Loại hàng hóa" (ví dụ: "Lúa ST", "OM18", "5451").
+6. soLuongGiaoNhan: Giá trị dòng "Số lượng giao nhận" (ví dụ: "19 tấn", "32T", "30000").
+7. donViGiaoNhan: Giá trị dòng "Đơn vị giao nhận" (ví dụ: "Anh Thông", "Chú Út").
+8. gioDangTai: Giờ ở dòng "Giờ đăng tài" theo chuẩn 24h HH:mm (ví dụ "5h00 (30/12/26)" -> gioDangTai là "05:00", "14h30" -> "14:30").
+9. ngayDangTai: Ngày ở dòng "Giờ đăng tài" nếu có ghi trong ngoặc hoặc bên cạnh theo định dạng DD/MM/YYYY (ví dụ "(30/12/26)" -> "30/12/2026"). Nếu không thấy ngày thì để "".
+10. ghiChu: Ghi chú khác nếu có viết thêm ngoài các mục trên, không có thì "".
+11. uncertainFields: Mảng tên các trường bị mờ hoặc nghi ngờ nét chữ (ví dụ: ["sdtTaiXe"] hoặc ["bienSoXe"]). Nếu rõ hết thì [].
+12. canhBao: Mô tả ngắn nếu có chữ số nghi ngờ, rõ hết thì "".
+
+QUY TẮC: Không tự bịa thông tin không có trên phiếu. Trả về JSON đúng schema.
+`.trim();
+
+  const preferredModel = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const candidateModels = Array.from(
+    new Set([preferredModel, 'gemini-2.5-flash', 'gemini-3.1-flash-lite'])
+  );
+
+  let lastError: unknown = null;
+
+  for (const currentKey of keys) {
+    let aiClient: GoogleGenAI;
+    try {
+      aiClient = new GoogleGenAI({ apiKey: currentKey });
+    } catch (e) {
+      lastError = e;
+      continue;
+    }
+
+    for (const modelName of candidateModels) {
+      try {
+        const response = await aiClient.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: imageBuffer.toString('base64'),
+                  },
+                },
+                { text: prompt },
+              ],
+            },
+          ],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: DRIVER_SLIP_SCHEMA,
+            temperature: 0.1,
+          },
+        });
+
+        const rawText = response.text?.trim() || '';
+        if (!rawText) throw new Error('Gemini trả về kết quả rỗng.');
+
+        const parsed = JSON.parse(rawText) as {
+          stt?: number;
+          tenTaiXe?: string;
+          sdtTaiXe?: string;
+          bienSoXe?: string;
+          loaiHangHoa?: string;
+          soLuongGiaoNhan?: string;
+          donViGiaoNhan?: string;
+          gioDangTai?: string;
+          ngayDangTai?: string;
+          ghiChu?: string;
+          uncertainFields?: string[];
+          canhBao?: string;
+        };
+
+        const rawPlate = String(parsed.bienSoXe || '').trim().toUpperCase();
+        const bienSoXe = rawPlate ? formatPlateDisplay(rawPlate) : undefined;
+        const sdtTaiXe = normalizeVietnamesePhone(parsed.sdtTaiXe) || undefined;
+        const soLuongUocTinhKg = normalizeEstimatedWeight(parsed.soLuongGiaoNhan);
+        const { time, dateDmy } = parseSlipTimeAndDate(parsed.gioDangTai, parsed.ngayDangTai);
+
+        const uncertainFields = Array.isArray(parsed.uncertainFields)
+          ? parsed.uncertainFields.map((f) => String(f))
+          : [];
+        if (!isValidPlateFormat(bienSoXe) && !uncertainFields.includes('bienSoXe')) {
+          uncertainFields.push('bienSoXe');
+        }
+        if (sdtTaiXe && (sdtTaiXe.length < 9 || sdtTaiXe.length > 11) && !uncertainFields.includes('sdtTaiXe')) {
+          uncertainFields.push('sdtTaiXe');
+        }
+
+        return {
+          stt: typeof parsed.stt === 'number' && parsed.stt > 0 ? Math.round(parsed.stt) : undefined,
+          tenTaiXe: parsed.tenTaiXe ? String(parsed.tenTaiXe).trim() : undefined,
+          sdtTaiXe,
+          bienSoXe,
+          loaiHangHoa: parsed.loaiHangHoa ? String(parsed.loaiHangHoa).trim().toUpperCase() : undefined,
+          soLuongUocTinhKg: soLuongUocTinhKg > 0 ? soLuongUocTinhKg : undefined,
+          donViGiaoNhan: parsed.donViGiaoNhan ? String(parsed.donViGiaoNhan).trim() : undefined,
+          gioDangTai: time || undefined,
+          ngayDangTai: dateDmy || undefined,
+          ghiChu: parsed.ghiChu ? String(parsed.ghiChu).trim() : undefined,
+          uncertainFields,
+          canhBao: parsed.canhBao ? String(parsed.canhBao).trim() : undefined,
+          rawText,
+        };
+      } catch (err: unknown) {
+        lastError = err;
+        console.warn(`[DriverSlip OCR] Lỗi với model ${modelName}:`, err);
+      }
+    }
+  }
+
+  throw new Error(
+    `Không thể đọc phiếu thông tin xe: ${lastError instanceof Error ? lastError.message : 'Lỗi OCR'}`
+  );
+}
+
 
