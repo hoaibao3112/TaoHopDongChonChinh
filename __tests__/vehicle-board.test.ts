@@ -250,10 +250,10 @@ describe('Vehicle Dispatch Board (Xếp Phương Tiện & Kế Hoạch Nhận H�
     expect(legendValues).toHaveLength(5);
     expect(legendValues.some((v) => v.startsWith('PT CHỜ'))).toBe(false);
     expect(legendValues).toContain(
-      'PT NHẬN LÚA KHÔ: PHƯƠNG TIỆN ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP'
+      'PT NHẬN LÚA KHÔ: PHƯƠNG TIỆN CÓ LỆNH NHẬN HÀNG, ĐANG NHẬN LÚA KHÔ HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP'
     );
     expect(legendValues).toContain(
-      'PT NHẬN LÚA TƯƠI: PHƯƠNG TIỆN ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP'
+      'PT NHẬN LÚA TƯƠI: PHƯƠNG TIỆN CÓ LỆNH NHẬN HÀNG, ĐANG NHẬN LÚA TƯƠI HOẶC ĐÃ NHẬN XONG VÀ CHỜ THANH TOÁN HOẶC ĐANG VỀ CÔNG TY, ĐANG CHỜ NHẬP HOẶC ĐANG NHẬP'
     );
   });
 

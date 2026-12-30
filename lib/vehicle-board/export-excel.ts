@@ -193,7 +193,7 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
   VEHICLE_LEGEND_ROWS.forEach((lr, idx) => {
     const rIdx = legendTitleIdx + 1 + idx;
     const row = ws.getRow(rIdx);
-    row.height = 22;
+    row.height = lr.redDesc.length > 90 ? 34 : 22;
 
     const labelCell = row.getCell(1);
     labelCell.value = lr.label;
@@ -215,7 +215,7 @@ export async function buildVehicleBoardExcelBuffer(state: VehicleBoardState): Pr
         },
       ],
     };
-    descCell.alignment = { horizontal: 'left', vertical: 'middle' };
+    descCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
     for (let c = 2; c <= VEHICLE_COLUMNS.length; c++) {
       row.getCell(c).border = thinBorder;
     }
