@@ -104,11 +104,13 @@ QUY TẮC BẮT BUỘC:
 5. Chỉ trả về JSON duy nhất, không thêm markdown hay bất kỳ lời giải thích nào khác.
 `;
 
-  const candidateModels = [
-    process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
-    'gemini-3.5-flash',
-    'gemini-3.8-flash',
-  ];
+  const candidateModels = Array.from(
+    new Set([
+      process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash',
+    ])
+  );
 
   let lastError: unknown = null;
 
@@ -155,13 +157,13 @@ QUY TẮC BẮT BUỘC:
             ngayCan: parsed.ngayCan
               ? String(parsed.ngayCan).trim()
               : parsed.ngayGioCan && String(parsed.ngayGioCan).includes(' ')
-              ? String(parsed.ngayGioCan).trim().split(' ')[0]
-              : undefined,
+                ? String(parsed.ngayGioCan).trim().split(' ')[0]
+                : undefined,
             gioCan: parsed.gioCan
               ? String(parsed.gioCan).trim()
               : parsed.ngayGioCan && String(parsed.ngayGioCan).includes(' ')
-              ? String(parsed.ngayGioCan).trim().split(' ')[1]
-              : undefined,
+                ? String(parsed.ngayGioCan).trim().split(' ')[1]
+                : undefined,
             ngayGioCan: parsed.ngayGioCan ? String(parsed.ngayGioCan).trim() : undefined,
             tlXeHangKg: Number(parsed.tlXeHangKg) || undefined,
             tlXeKg: Number(parsed.tlXeKg) || undefined,
@@ -234,11 +236,13 @@ QUY TẮC BẮT BUỘC:
 4. Chỉ trả về JSON duy nhất, không có markdown phụ nào khác.
 `;
 
-  const candidateModels = [
-    process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
-    'gemini-3.5-flash',
-    'gemini-3.8-flash',
-  ];
+  const candidateModels = Array.from(
+    new Set([
+      process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash',
+    ])
+  );
 
   let lastError: unknown = null;
 
@@ -389,9 +393,9 @@ Hãy đọc thật kỹ từng dòng trên phiếu giấy trong ảnh (ảnh có
 QUY TẮC: Không tự bịa thông tin không có trên phiếu. Trả về JSON đúng schema.
 `.trim();
 
-  const preferredModel = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const preferredModel = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
   const candidateModels = Array.from(
-    new Set([preferredModel, 'gemini-2.5-flash', 'gemini-3.1-flash-lite'])
+    new Set([preferredModel, 'gemini-3.1-flash-lite', 'gemini-2.5-flash'])
   );
 
   let lastError: unknown = null;

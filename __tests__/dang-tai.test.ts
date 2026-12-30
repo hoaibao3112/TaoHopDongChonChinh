@@ -706,3 +706,42 @@ describe('9. Quét Phiếu Thông Tin Giao / Nhận Hàng Hóa (Tự động c�
     expect(rows[0].suggestedMatches?.[0].bienSoXe).toBe('65H-02008');
   });
 });
+
+describe('10. Trích xuất ảnh khi dán trực tiếp (Ctrl+V) hoặc kéo thả', () => {
+  it('lọc đúng ảnh từ clipboard items, clipboard files và bỏ qua văn bản thường', async () => {
+    const { extractImageFilesFromClipboard, filterImageFiles } = await import(
+      '../lib/dang-tai/compressImage'
+    );
+
+    const imgFile = new File(['abc'], 'phieu.jpg', { type: 'image/jpeg' });
+    const txtFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    expect(filterImageFiles([imgFile, txtFile])).toHaveLength(1);
+
+    // Trường hợp dán ảnh pixel (từ Zalo / Snipping Tool -> clipboardData.items)
+    const fakeBlob = new File(['pngdata'], 'zalo.png', { type: 'image/png' });
+    const fromItems = extractImageFilesFromClipboard({
+      items: [
+        { type: 'text/plain', getAsFile: () => null },
+        { type: 'image/png', getAsFile: () => fakeBlob },
+      ],
+      files: [],
+    } as unknown as DataTransfer);
+    expect(fromItems).toHaveLength(1);
+    expect(fromItems[0].type).toBe('image/png');
+
+    // Trường hợp copy file ảnh từ Explorer -> clipboardData.files
+    const fromFiles = extractImageFilesFromClipboard({
+      items: [],
+      files: [imgFile, txtFile],
+    } as unknown as DataTransfer);
+    expect(fromFiles).toHaveLength(1);
+    expect(fromFiles[0].name).toBe('phieu.jpg');
+
+    // Trường hợp chỉ copy văn bản bình thường -> không kích hoạt modal dán ảnh
+    const textOnly = extractImageFilesFromClipboard({
+      items: [{ type: 'text/plain', getAsFile: () => null }],
+      files: [],
+    } as unknown as DataTransfer);
+    expect(textOnly).toHaveLength(0);
+  });
+});

@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
-import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
+import {
+  compressImageForOcr,
+  extractImageFilesFromClipboard,
+  filterImageFiles,
+} from '@/lib/dang-tai/compressImage';
 import { applyDriverSlipPreviewRows } from '@/lib/dang-tai/driverSlipMatcher';
 import {
   formatPlateDisplay,
@@ -57,7 +61,7 @@ export default function DriverSlipScanModal({
 
   const scanImageFiles = useCallback(
     async (files: File[]) => {
-      const imageFiles = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+      const imageFiles = filterImageFiles(files);
       if (imageFiles.length === 0) {
         onError('Vui lòng chọn hoặc thả tệp hình ảnh (JPG, PNG, WEBP...)');
         return;
@@ -71,7 +75,7 @@ export default function DriverSlipScanModal({
         formData.append('currentItems', JSON.stringify(currentItems));
 
         for (const file of imageFiles) {
-          const compressed = await compressImageForOcr(file, 1600);
+          const compressed = await compressImageForOcr(file, 1280);
           formData.append('images', compressed, file.name || `phieu-${Date.now()}.jpg`);
         }
 
@@ -135,16 +139,7 @@ export default function DriverSlipScanModal({
   useEffect(() => {
     if (!isOpen) return;
     const handlePaste = (e: ClipboardEvent) => {
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      const pastedFiles: File[] = [];
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.type.startsWith('image/')) {
-          const blob = item.getAsFile();
-          if (blob) pastedFiles.push(blob);
-        }
-      }
+      const pastedFiles = extractImageFilesFromClipboard(e.clipboardData);
       if (pastedFiles.length > 0) {
         e.preventDefault();
         void scanImageFiles(pastedFiles);

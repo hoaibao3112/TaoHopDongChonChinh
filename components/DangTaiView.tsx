@@ -17,8 +17,13 @@ import DangTaiMonthCalendarModal from '@/components/DangTaiMonthCalendarModal';
 import DangTaiDispatchView from '@/components/DangTaiDispatchView';
 import ContractScheduleView from '@/components/ContractScheduleView';
 import DriverSlipScanModal from '@/components/DriverSlipScanModal';
+import PasteSlipClassifierModal, { PastedSlipCategory } from '@/components/PasteSlipClassifierModal';
 import { normalizeCustomerName, CustomerAlias, MasterCustomer } from '@/lib/dang-tai/customers';
-import { compressImageForOcr } from '@/lib/dang-tai/compressImage';
+import {
+  compressImageForOcr,
+  extractImageFilesFromClipboard,
+  filterImageFiles,
+} from '@/lib/dang-tai/compressImage';
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import { formatDangTaiZaloHtml } from '@/lib/clipboard/zaloReportHtml';
 import { processWeighingSlip, SuggestedTruckMatch } from '@/lib/dang-tai/orderValidator';
@@ -154,6 +159,12 @@ export default function DangTaiView() {
   const [driverSlipInitialFiles, setDriverSlipInitialFiles] = useState<File[] | null>(null);
   const [isActionBarDragOver, setIsActionBarDragOver] = useState<boolean>(false);
   const clearDriverSlipInitialFiles = useCallback(() => setDriverSlipInitialFiles(null), []);
+
+  // Trạng thái Dán Ảnh Trực Tiếp (Ctrl+V) -> Hỏi người dùng chọn loại phiếu
+  const [showPasteClassifier, setShowPasteClassifier] = useState<boolean>(false);
+  const [pastedPendingFiles, setPastedPendingFiles] = useState<File[]>([]);
+  const [isClassifyingPaste, setIsClassifyingPaste] = useState<boolean>(false);
+  const [pasteProcessingLabel, setPasteProcessingLabel] = useState<string>('');
 
   // Báo cáo Zalo Nhanh (Trọn Vẹn 24H, Trưa 11h30 & Chiều 17h00)
   const [showZaloReportModal, setShowZaloReportModal] = useState<boolean>(false);
@@ -970,10 +981,9 @@ export default function DangTaiView() {
     }
   };
 
-  // Quét phiếu cân bằng AI (Tự động nén ảnh trên Client để chống 504 Timeout Vercel)
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawFiles = e.target.files;
-    if (!rawFiles || rawFiles.length === 0) return;
+  // Quét phiếu cân bằng AI (dùng chung cho cả chọn file và dán ảnh Ctrl+V)
+  const scanWeighingFiles = async (rawFiles: File[]): Promise<boolean> => {
+    if (rawFiles.length === 0) return false;
 
     setIsScanning(true);
     try {
@@ -981,11 +991,11 @@ export default function DangTaiView() {
       formData.append('date', selectedDate);
       formData.append('currentItems', JSON.stringify(items));
 
-      // Nén ảnh trên Client: Giảm từ 10MB xuống ~250KB, giúp upload cực nhanh và không bị timeout 504
+      // Nén ảnh trên Client: Giảm từ 10MB xuống ~200KB, giúp upload cực nhanh và không bị timeout 504
       for (let i = 0; i < rawFiles.length; i++) {
         const file = rawFiles[i];
-        const compressedBlob = await compressImageForOcr(file, 1600);
-        formData.append('images', compressedBlob, file.name);
+        const compressedBlob = await compressImageForOcr(file, 1280);
+        formData.append('images', compressedBlob, file.name || `phieu-can-${i + 1}.jpg`);
       }
 
       const res = await fetch('/api/dang-tai/scan', {
@@ -1017,13 +1027,21 @@ export default function DangTaiView() {
       }
 
       showToast(`Đã quét xong ${rawFiles.length} phiếu cân!`);
+      return true;
     } catch (err: unknown) {
       console.error(err);
       showToast(err instanceof Error ? err.message : 'Lỗi khi quét phiếu cân', 'error');
+      return false;
     } finally {
       setIsScanning(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFiles = e.target.files;
+    if (!rawFiles || rawFiles.length === 0) return;
+    await scanWeighingFiles(Array.from(rawFiles));
   };
 
   // Ghép tay phiếu cân vào một xe đã đăng tài (khi biển số gõ nhầm 1-2 ký tự như 0/8)
@@ -1083,49 +1101,177 @@ export default function DangTaiView() {
     }
   };
 
-  // Quét Sổ Đăng Tài Viết Tay Bằng AI (Tự động nén ảnh trên Client để chống 504 Timeout Vercel)
-  const handleLogFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Quét Sổ Đăng Tài Viết Tay Bằng AI (dùng chung cho cả chọn file và dán ảnh Ctrl+V)
+  const scanLogFiles = async (rawFiles: File[]): Promise<boolean> => {
+    if (rawFiles.length === 0) return false;
 
     setIsScanningLog(true);
     try {
-      const compressedBlob = await compressImageForOcr(file, 1800);
-      const formData = new FormData();
-      formData.append('image', compressedBlob, file.name);
+      const scanOne = async (file: File) => {
+        const compressedBlob = await compressImageForOcr(file, 1600);
+        const formData = new FormData();
+        formData.append('image', compressedBlob, file.name || `so-dang-tai-${Date.now()}.jpg`);
 
-      const res = await fetch('/api/dang-tai/scan-log', {
-        method: 'POST',
-        body: formData,
-      });
+        const res = await fetch('/api/dang-tai/scan-log', {
+          method: 'POST',
+          body: formData,
+        });
 
-      const resText = await res.text();
-      let data: { items?: OcrBangDangTaiItem[]; previewImage?: string | null; error?: string } | null = null;
-      try {
-        data = JSON.parse(resText) as { items?: OcrBangDangTaiItem[]; previewImage?: string | null; error?: string };
-      } catch {
-        if (res.status === 504) {
-          throw new Error('Máy chủ bị Timeout 504 khi đọc sổ viết tay. Vui lòng chụp gần hơn và thử lại.');
+        const resText = await res.text();
+        let data: { items?: OcrBangDangTaiItem[]; previewImage?: string | null; error?: string } | null = null;
+        try {
+          data = JSON.parse(resText) as { items?: OcrBangDangTaiItem[]; previewImage?: string | null; error?: string };
+        } catch {
+          if (res.status === 504) {
+            throw new Error('Máy chủ bị Timeout 504 khi đọc sổ viết tay. Vui lòng chụp gần hơn và thử lại.');
+          }
+          throw new Error(`Lỗi máy chủ (${res.status}): ${resText.slice(0, 100)}`);
         }
-        throw new Error(`Lỗi máy chủ (${res.status}): ${resText.slice(0, 100)}`);
-      }
 
-      if (!res.ok) throw new Error(data?.error || 'Lỗi khi đọc ảnh sổ đăng tài');
+        if (!res.ok) throw new Error(data?.error || 'Lỗi khi đọc ảnh sổ đăng tài');
+        return data;
+      };
 
-      if (data.items) {
-        setLogPreviewItems(data.items);
-        setLogPreviewImage(data.previewImage || null);
-        setLogImageZoom(1);
-        setShowLogPreviewModal(true);
-      }
+      const outputs = await Promise.all(rawFiles.map(scanOne));
+      const mergedItems = outputs.flatMap((d) => d.items || []);
+      const firstPreview = outputs.find((d) => d.previewImage)?.previewImage || null;
 
-      showToast(`Đã nhận diện ${data.items?.length || 0} xe! Vui lòng đối chiếu với ảnh và xác nhận.`);
+      setLogPreviewItems(mergedItems);
+      setLogPreviewImage(firstPreview);
+      setLogImageZoom(1);
+      setShowLogPreviewModal(true);
+
+      showToast(`Đã nhận diện ${mergedItems.length} xe! Vui lòng đối chiếu với ảnh và xác nhận.`);
+      return true;
     } catch (err: unknown) {
       console.error(err);
       showToast(err instanceof Error ? err.message : 'Lỗi khi đọc ảnh sổ đăng tài', 'error');
+      return false;
     } finally {
       setIsScanningLog(false);
       if (logFileInputRef.current) logFileInputRef.current.value = '';
+    }
+  };
+
+  const handleLogFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await scanLogFiles([file]);
+  };
+
+  // Lắng nghe Ctrl+V dán ảnh trực tiếp ở bất kỳ đâu trên tab Danh Sách & Quét Phiếu
+  useEffect(() => {
+    const handleGlobalPaste = (e: ClipboardEvent) => {
+      if (activeSubTab !== 'list') return;
+      if (
+        showDriverSlipModal ||
+        showPasteClassifier ||
+        showAddModal ||
+        showBulkModal ||
+        showScanResultModal ||
+        showLogPreviewModal ||
+        showZaloReportModal ||
+        showGalleryModal ||
+        showSupplierModal ||
+        showBulkSupplierMergeModal ||
+        showCalendarModal
+      ) {
+        return;
+      }
+
+      const imageFiles = extractImageFilesFromClipboard(e.clipboardData);
+      if (imageFiles.length === 0) return;
+
+      e.preventDefault();
+      if (isReadOnly) {
+        showToast('Đang ở chế độ Lịch sử (Chỉ đọc) — hãy bấm "Mở Khóa Cập Nhật" để dán ảnh!', 'warning');
+        return;
+      }
+
+      setPastedPendingFiles(imageFiles);
+      setShowPasteClassifier(true);
+    };
+
+    window.addEventListener('paste', handleGlobalPaste);
+    return () => window.removeEventListener('paste', handleGlobalPaste);
+  }, [
+    activeSubTab,
+    showDriverSlipModal,
+    showPasteClassifier,
+    showAddModal,
+    showBulkModal,
+    showScanResultModal,
+    showLogPreviewModal,
+    showZaloReportModal,
+    showGalleryModal,
+    showSupplierModal,
+    showBulkSupplierMergeModal,
+    showCalendarModal,
+    isReadOnly,
+  ]);
+
+  // Nút bấm "Dán Ảnh Từ Zalo (Ctrl+V)": thử đọc trực tiếp clipboard ảnh, hoặc mở khung chờ Ctrl+V
+  const handlePasteButtonClick = async () => {
+    if (isReadOnly) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
+        const clipItems = await navigator.clipboard.read();
+        const extractedFiles: File[] = [];
+        let idx = 0;
+        for (const clipItem of clipItems) {
+          const imgType = clipItem.types.find((t) => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await clipItem.getType(imgType);
+            const ext = imgType.split('/')[1] || 'png';
+            extractedFiles.push(
+              new File([blob], `clipboard-${Date.now()}-${idx++}.${ext}`, { type: imgType })
+            );
+          }
+        }
+        if (extractedFiles.length > 0) {
+          setPastedPendingFiles(extractedFiles);
+          setShowPasteClassifier(true);
+          return;
+        }
+      }
+    } catch {
+      // Trình duyệt chưa cấp quyền clipboard.read -> mở modal chờ người dùng bấm Ctrl+V
+    }
+    setPastedPendingFiles([]);
+    setShowPasteClassifier(true);
+  };
+
+  // Xử lý khi người dùng chọn loại phiếu cho ảnh vừa dán
+  const handleClassifyPastedFiles = async (category: PastedSlipCategory) => {
+    if (pastedPendingFiles.length === 0) return;
+    const filesToProcess = [...pastedPendingFiles];
+
+    if (category === 'driver_info') {
+      setShowPasteClassifier(false);
+      setPastedPendingFiles([]);
+      setDriverSlipInitialFiles(filesToProcess);
+      setShowDriverSlipModal(true);
+      return;
+    }
+
+    setIsClassifyingPaste(true);
+    setPasteProcessingLabel(
+      category === 'weighing_slip'
+        ? `AI đang đọc ${filesToProcess.length} Phiếu Cân Điện Tử & kiểm tra STT...`
+        : `AI đang đọc ${filesToProcess.length} ảnh Sổ Đăng Tài Viết Tay...`
+    );
+
+    try {
+      if (category === 'weighing_slip') {
+        await scanWeighingFiles(filesToProcess);
+      } else {
+        await scanLogFiles(filesToProcess);
+      }
+    } finally {
+      setIsClassifyingPaste(false);
+      setPasteProcessingLabel('');
+      setPastedPendingFiles([]);
+      setShowPasteClassifier(false);
     }
   };
 
@@ -1805,14 +1951,12 @@ ${varietyStr}
         onDragLeave={() => setIsActionBarDragOver(false)}
         onDrop={(e) => {
           if (isReadOnly) return;
-          const dropped = Array.from(e.dataTransfer?.files || []).filter(
-            (f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name)
-          );
+          const dropped = filterImageFiles(e.dataTransfer?.files);
           setIsActionBarDragOver(false);
           if (dropped.length > 0) {
             e.preventDefault();
-            setDriverSlipInitialFiles(dropped);
-            setShowDriverSlipModal(true);
+            setPastedPendingFiles(dropped);
+            setShowPasteClassifier(true);
           }
         }}
         className={`flex flex-col gap-4 rounded-3xl border bg-white p-4 sm:p-5 shadow-xs transition-all ${
@@ -1823,7 +1967,7 @@ ${varietyStr}
       >
         {isActionBarDragOver && !isReadOnly && (
           <div className="rounded-2xl bg-sky-600 text-white px-4 py-2 text-xs font-bold text-center">
-            📥 Thả ảnh Phiếu Thông Tin Giao / Nhận Hàng Hóa vào đây để tự động cập nhật Tài xế, SĐT &amp; thông tin xe!
+            📥 Thả ảnh vào đây để chọn loại phiếu (Phiếu Tài Xế / Phiếu Cân / Sổ Đăng Tài)!
           </div>
         )}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1847,6 +1991,17 @@ ${varietyStr}
                 >
                   <span>📋</span>
                   <span>Dán Nhanh Từ Zalo</span>
+                </button>
+
+                {/* Nút Dán Ảnh Trực Tiếp (Ctrl+V) -> Tự hỏi loại phiếu */}
+                <button
+                  type="button"
+                  onClick={handlePasteButtonClick}
+                  className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-95 text-white px-4 py-2.5 text-xs font-bold shadow-md shadow-amber-500/25 transition-all cursor-pointer active:scale-95"
+                  title="Copy ảnh từ Zalo rồi bấm nút này hoặc ấn thẳng Ctrl+V ở bất kỳ đâu trên màn hình"
+                >
+                  <span className="text-sm">⚡</span>
+                  <span>Dán Ảnh Nhanh (Ctrl+V)</span>
                 </button>
 
                 {/* Nút Quét Sổ Đăng Tài Viết Tay Bằng AI (Có bước xem trước và sửa lỗi) */}
@@ -1952,6 +2107,15 @@ ${varietyStr}
             )}
           </div>
         </div>
+
+        {!isReadOnly && (
+          <div className="flex items-center gap-2 rounded-2xl bg-amber-50/80 border border-amber-200/80 px-3.5 py-2 text-[11px] font-semibold text-amber-950">
+            <span>⚡</span>
+            <span>
+              <strong>Mẹo siêu nhanh:</strong> Copy ảnh từ Zalo rồi ấn thẳng <kbd className="rounded bg-white border border-amber-300 px-1.5 py-0.5 font-mono text-[10px]">Ctrl + V</kbd> vào đây (hoặc bấm <strong>Dán Ảnh Nhanh</strong>) — phần mềm sẽ hỏi đúng loại phiếu để AI đọc ngay, không cần lưu file về máy!
+            </span>
+          </div>
+        )}
 
         {/* Bộ lọc tab trạng thái */}
         <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
@@ -4180,6 +4344,24 @@ ${varietyStr}
           </div>
         </div>
       )}
+
+      {/* MODAL HỎI LOẠI PHIẾU KHI DÁN ẢNH TRỰC TIẾP (CTRL+V / KÉO THẢ) */}
+      <PasteSlipClassifierModal
+        isOpen={showPasteClassifier}
+        files={pastedPendingFiles}
+        isProcessing={isClassifyingPaste}
+        processingLabel={pasteProcessingLabel}
+        onAddFiles={(more) => setPastedPendingFiles((prev) => [...prev, ...more])}
+        onRemoveFile={(idx) =>
+          setPastedPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+        }
+        onSelectType={handleClassifyPastedFiles}
+        onClose={() => {
+          if (isClassifyingPaste) return;
+          setShowPasteClassifier(false);
+          setPastedPendingFiles([]);
+        }}
+      />
 
       {/* MODAL QUÉT PHIẾU THÔNG TIN GIAO / NHẬN HÀNG HÓA (TÀI XẾ, SĐT & THÔNG TIN ĐĂNG TÀI) */}
       <DriverSlipScanModal

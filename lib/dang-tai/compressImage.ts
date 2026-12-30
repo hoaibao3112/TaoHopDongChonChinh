@@ -56,3 +56,41 @@ export async function compressImageForOcr(file: File, maxDimension: number = 160
     reader.readAsDataURL(file);
   });
 }
+
+export function filterImageFiles(files: FileList | File[] | null | undefined): File[] {
+  if (!files) return [];
+  return Array.from(files).filter(
+    (f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name)
+  );
+}
+
+/**
+ * Trích xuất ảnh khi người dùng Copy từ Zalo / Snipping Tool (items) hoặc Copy file ảnh từ Explorer (files).
+ */
+export function extractImageFilesFromClipboard(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return [];
+  const results: File[] = [];
+
+  if (clipboardData.items) {
+    for (let i = 0; i < clipboardData.items.length; i++) {
+      const item = clipboardData.items[i];
+      if (item.type.startsWith('image/')) {
+        const blob = item.getAsFile();
+        if (blob) {
+          results.push(
+            new File([blob], blob.name || `dan-anh-${Date.now()}-${i}.png`, {
+              type: blob.type || 'image/png',
+            })
+          );
+        }
+      }
+    }
+  }
+
+  if (results.length === 0 && clipboardData.files) {
+    return filterImageFiles(clipboardData.files);
+  }
+
+  return results;
+}
+
