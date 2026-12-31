@@ -5,11 +5,18 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
+  Download,
   FileSpreadsheet,
+  History,
   RefreshCw,
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
+import {
+  downloadContractWorkbookFromUrl,
+  formatWorkbookTimestampVi,
+} from '@/lib/contract-workbook/client-download';
+import ContractWorkbookHistoryPanel from '@/components/ContractWorkbookHistoryPanel';
 import { LICH_KCS_OPTIONS } from '@/lib/lich-hop-dong/kcs-options';
 import { copyRichZaloToClipboard } from '@/lib/clipboard/richZaloCopy';
 import {
@@ -62,6 +69,7 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
   // Secondary expandable drawers (all collapsed by default so report sits at top)
   const [showAdjustPanel, setShowAdjustPanel] = useState<boolean>(false);
   const [showAdvancedPanel, setShowAdvancedPanel] = useState<boolean>(false);
+  const [showHistoryPanel, setShowHistoryPanel] = useState<boolean>(false);
   const [showTextDrawer, setShowTextDrawer] = useState<boolean>(false);
 
   const [copyStatus, setCopyStatus] = useState<'idle' | 'text'>('idle');
@@ -75,8 +83,11 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
   const [excelBuffer, setExcelBuffer] = useState<ArrayBuffer | null>(null);
   const [excelFileName, setExcelFileName] = useState<string>('');
   const [excelFileSourceInfo, setExcelFileSourceInfo] = useState<string>('');
+  const [isLocalOrBackupPreview, setIsLocalOrBackupPreview] = useState<boolean>(false);
   const [isLoadingSample, setIsLoadingSample] = useState<boolean>(true);
+  const [isDownloadingServerFile, setIsDownloadingServerFile] = useState<boolean>(false);
   const [isUploadingServer, setIsUploadingServer] = useState<boolean>(false);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState<number>(0);
   const [isDraggingExcel, setIsDraggingExcel] = useState<boolean>(false);
   const [activeUploadInfo, setActiveUploadInfo] = useState<ActiveUploadInfo | null>(null);
 
@@ -212,6 +223,7 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
         setExcelBuffer(buffer);
         setExcelFileName(fileName);
         setExcelFileSourceInfo(sourceLabel);
+        setIsLocalOrBackupPreview(false);
         setRowAdjustments({});
         setAdjustDateFilter('ALL');
         setAdjustSearchText('');
@@ -307,6 +319,7 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
       setExcelBuffer(buffer);
       setExcelFileName(file.name);
       setExcelFileSourceInfo(timeLabel);
+      setIsLocalOrBackupPreview(true);
       setRowAdjustments({});
       setAdjustDateFilter('ALL');
       setAdjustSearchText('');
@@ -353,6 +366,7 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
         throw new Error(json.error || 'Nạp file hệ thống thất bại');
       }
       setActiveUploadInfo(json.data as ActiveUploadInfo);
+      setHistoryRefreshKey((k) => k + 1);
       await loadSampleWorkbook(true);
       showTempMessage(`Đã cập nhật dữ liệu hệ thống sang "${file.name}"`);
     } catch (err) {
@@ -363,6 +377,52 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
       setIsUploadingServer(false);
     }
   };
+
+  const handleDownloadSystemWorkbook = async () => {
+    setIsDownloadingServerFile(true);
+    setErrorMessage(null);
+    try {
+      const savedName = await downloadContractWorkbookFromUrl(
+        '/api/bao-cao-hop-dong/sample?download=1',
+        activeUploadInfo?.fileName || excelFileName || 'HỢP ĐỒNG LÚA NĂM 2026.xlsx'
+      );
+      showTempMessage(`Đã tải file "${savedName}" về máy`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không tải được file hợp đồng từ hệ thống.'
+      );
+    } finally {
+      setIsDownloadingServerFile(false);
+    }
+  };
+
+  const handlePreviewBackupWorkbook = useCallback(
+    ({
+      buffer,
+      fileName,
+      createdAt,
+    }: {
+      buffer: ArrayBuffer;
+      fileName: string;
+      createdAt: string;
+    }) => {
+      const stamp = formatWorkbookTimestampVi(createdAt);
+      setIsLoadingSample(false);
+      setExcelBuffer(buffer);
+      setExcelFileName(fileName);
+      setExcelFileSourceInfo(
+        stamp ? `bản sao lưu lúc ${stamp}` : 'bản sao lưu trên hệ thống'
+      );
+      setIsLocalOrBackupPreview(true);
+      setRowAdjustments({});
+      setAdjustDateFilter('ALL');
+      setAdjustSearchText('');
+      applyExcelBuffer(buffer, fileName, { rowAdjustments: {} });
+    },
+    [applyExcelBuffer]
+  );
 
   const updateExcelOption = (patch: {
     reportDate?: string;
@@ -575,7 +635,9 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
                   <span>Dữ liệu: </span>
                   <strong className="font-semibold text-zinc-900">{excelFileName}</strong>
                   {excelFileSourceInfo ? ` (${excelFileSourceInfo})` : ''}
-                  {activeUploadInfo?.uploadedBy ? ` · ${activeUploadInfo.uploadedBy}` : ''}
+                  {!isLocalOrBackupPreview && activeUploadInfo?.uploadedBy
+                    ? ` · ${activeUploadInfo.uploadedBy}`
+                    : ''}
                 </>
               ) : isLoadingSample ? (
                 'Đang tải dữ liệu hợp đồng từ hệ thống...'
@@ -599,6 +661,19 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
                 </span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => void handleDownloadSystemWorkbook()}
+              disabled={isDownloadingServerFile}
+              title="Tải file Excel hợp đồng đang lưu trên hệ thống về máy (.xlsx)"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 py-2 pr-3 pl-2 sm:py-1.5 sm:pr-2.5 sm:pl-1.5 text-sm sm:text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/25 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="size-4 sm:size-3.5 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">
+                {isDownloadingServerFile ? 'Đang tải...' : 'Tải file HĐ'}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -774,6 +849,20 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
 
             <button
               type="button"
+              onClick={() => setShowHistoryPanel((v) => !v)}
+              aria-expanded={showHistoryPanel}
+              className={`inline-flex items-center gap-1.5 rounded-lg py-2 pr-2.5 pl-2 sm:py-1.5 text-sm sm:text-xs font-semibold ring-1 ring-inset cursor-pointer ${
+                showHistoryPanel
+                  ? 'bg-zinc-900 text-white ring-zinc-900'
+                  : 'bg-zinc-50 text-zinc-700 ring-zinc-950/10 hover:bg-zinc-100'
+              }`}
+            >
+              <History className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">Lịch sử file</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowAdvancedPanel((v) => !v)}
               aria-expanded={showAdvancedPanel}
               className={`inline-flex items-center gap-1.5 rounded-lg py-2 pr-2.5 pl-2 sm:py-1.5 text-sm sm:text-xs font-semibold ring-1 ring-inset cursor-pointer ${
@@ -801,6 +890,28 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
             </button>
           </div>
         </div>
+
+        {/* Ngăn Lịch sử & Tải lại bản sao lưu file hợp đồng */}
+        {showHistoryPanel && (
+          <ContractWorkbookHistoryPanel
+            activeFile={
+              activeUploadInfo?.hasActiveFile
+                ? {
+                    fileName: activeUploadInfo.fileName,
+                    fileSizeBytes: activeUploadInfo.fileSizeBytes,
+                    uploadedAt: activeUploadInfo.uploadedAt,
+                    uploadedBy: activeUploadInfo.uploadedBy,
+                  }
+                : excelFileName && !isLocalOrBackupPreview
+                  ? { fileName: excelFileName }
+                  : null
+            }
+            refreshKey={historyRefreshKey}
+            onPreviewBackup={handlePreviewBackupWorkbook}
+            onNotify={showTempMessage}
+            onError={(msg) => setErrorMessage(msg)}
+          />
+        )}
 
         {/* Ngăn Nâng cao (thu gọn mặc định) */}
         {showAdvancedPanel && (
@@ -1259,6 +1370,19 @@ export default function BaoCaoHopDongView({ kcsMode = false }: { kcsMode?: boole
             >
               Tải dữ liệu hệ thống
             </button>
+            <button
+              type="button"
+              onClick={() => void handleDownloadSystemWorkbook()}
+              disabled={isDownloadingServerFile}
+              title="Tải file Excel hợp đồng đang lưu trên hệ thống về máy (.xlsx)"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 py-2 pr-3 pl-2 sm:py-1.5 sm:pr-2.5 sm:pl-1.5 text-sm sm:text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/25 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="size-4 sm:size-3.5 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">
+                {isDownloadingServerFile ? 'Đang tải...' : 'Tải file HĐ'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => localFileInputRef.current?.click()}

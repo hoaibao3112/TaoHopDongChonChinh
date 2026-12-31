@@ -3,6 +3,10 @@ import fs from 'fs';
 import path from 'path';
 import { getRequestUserRole } from '@/lib/auth';
 import { getActiveContractWorkbook } from '@/lib/contract-workbook/active-store';
+import {
+  buildExcelResponseHeaders,
+  isDownloadRequestFlag,
+} from '@/lib/contract-workbook/download-headers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,18 +32,18 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const isDownload = isDownloadRequestFlag(req.nextUrl.searchParams.get('download'));
+
   // Ưu tiên file người dùng đã nạp lên hệ thống; chưa có thì dùng file mẫu trên máy chủ
   const active = await getActiveContractWorkbook();
   if (active) {
     return new NextResponse(new Uint8Array(active.fileData), {
       status: 200,
-      headers: {
-        'Content-Type':
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'X-Sample-Filename': encodeURIComponent(active.fileName),
-        'X-Sample-Mtime': active.uploadedAt,
-        'Cache-Control': 'no-store, max-age=0',
-      },
+      headers: buildExcelResponseHeaders({
+        fileName: active.fileName,
+        uploadedAt: active.uploadedAt,
+        asAttachment: isDownload,
+      }),
     });
   }
 
@@ -56,13 +60,11 @@ export async function GET(req: NextRequest) {
     const stat = fs.statSync(filePath);
     return new NextResponse(buffer, {
       status: 200,
-      headers: {
-        'Content-Type':
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'X-Sample-Filename': encodeURIComponent(DEFAULT_CONTRACT_FILE),
-        'X-Sample-Mtime': stat.mtime.toISOString(),
-        'Cache-Control': 'no-store, max-age=0',
-      },
+      headers: buildExcelResponseHeaders({
+        fileName: DEFAULT_CONTRACT_FILE,
+        uploadedAt: stat.mtime.toISOString(),
+        asAttachment: isDownload,
+      }),
     });
   } catch (err) {
     console.error('Lỗi đọc file mẫu hợp đồng:', err);

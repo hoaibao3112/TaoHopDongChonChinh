@@ -4,6 +4,7 @@ import {
   getContractWorkbookBackupFile,
   removeContractWorkbookBackup,
 } from '@/lib/contract-deduction/backup-store';
+import { buildExcelResponseHeaders } from '@/lib/contract-workbook/download-headers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,21 +43,13 @@ export async function GET(
       return NextResponse.json({ error: 'Không tìm thấy bản sao lưu hợp đồng' }, { status: 404 });
     }
 
-    const fallbackAscii = found.meta.fileName
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9._-]+/g, '_');
-
     return new NextResponse(new Uint8Array(found.fileData), {
       status: 200,
-      headers: {
-        'Content-Type':
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="${fallbackAscii}"; filename*=UTF-8''${encodeURIComponent(
-          found.meta.fileName
-        )}`,
-        'Cache-Control': 'no-store, max-age=0',
-      },
+      headers: buildExcelResponseHeaders({
+        fileName: found.meta.fileName,
+        uploadedAt: found.meta.createdAt,
+        asAttachment: true,
+      }),
     });
   } catch (err) {
     console.error('[Contract Backup Download GET Error]:', err);

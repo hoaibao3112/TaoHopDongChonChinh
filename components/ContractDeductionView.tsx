@@ -16,6 +16,7 @@ import {
 } from '@/lib/contract-deduction/schedule-vs-slips';
 import type { ScannedScheduleRow } from '@/lib/lich-hop-dong/scan-image';
 import { ContractGroup, RiceExtractionResult } from '@/lib/contract-deduction/types';
+import { downloadContractWorkbookFromUrl } from '@/lib/contract-workbook/client-download';
 
 const SCHEDULE_ACK_STORAGE_KEY = 'chonchinh_deduction_schedule_ack_v1';
 
@@ -53,6 +54,7 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [isDownloadingContract, setIsDownloadingContract] = useState(false);
 
   const freshInputRef = useRef<HTMLInputElement | null>(null);
   const dryInputRef = useRef<HTMLInputElement | null>(null);
@@ -514,16 +516,48 @@ export default function ContractDeductionView({ userRole }: { userRole?: UserRol
             }}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => contractInputRef.current?.click()}
-            className="rounded-2xl border border-white/25 bg-white/10 p-3 text-left hover:bg-white/20 cursor-pointer"
-          >
-            <div className="text-xs font-black">📑 3. Chọn File Hợp Đồng (.xlsx)</div>
-            <div className="text-[11px] text-emerald-100 truncate mt-0.5">
-              {contractFileName || 'Chưa chọn file'}
+          <div className="rounded-2xl border border-white/25 bg-white/10 p-3 flex flex-col justify-between gap-2">
+            <div>
+              <div className="text-xs font-black">📑 3. File Hợp Đồng (.xlsx)</div>
+              <div className="text-[11px] text-emerald-100 truncate mt-0.5">
+                {contractFileName || 'Chưa chọn file'}
+              </div>
             </div>
-          </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => contractInputRef.current?.click()}
+                className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-black text-emerald-900 hover:bg-emerald-50 cursor-pointer"
+              >
+                Chọn từ máy
+              </button>
+              <button
+                type="button"
+                disabled={isDownloadingContract}
+                onClick={async () => {
+                  setIsDownloadingContract(true);
+                  setErrorMessage(null);
+                  try {
+                    const savedName = await downloadContractWorkbookFromUrl(
+                      '/api/bao-cao-hop-dong/sample?download=1'
+                    );
+                    setStatusMessage(`Đã tải file "${savedName}" từ hệ thống về máy.`);
+                  } catch (err) {
+                    setErrorMessage(
+                      err instanceof Error
+                        ? err.message
+                        : 'Không tải được file hợp đồng từ hệ thống.'
+                    );
+                  } finally {
+                    setIsDownloadingContract(false);
+                  }
+                }}
+                className="rounded-lg border border-white/40 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/20 disabled:opacity-50 cursor-pointer"
+              >
+                {isDownloadingContract ? 'Đang tải...' : 'Tải file hệ thống'}
+              </button>
+            </div>
+          </div>
 
           <div className="rounded-2xl border border-white/30 bg-white/15 p-3 flex flex-col justify-between gap-2">
             <div>
