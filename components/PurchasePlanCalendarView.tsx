@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildPurchasePlanMonth,
   DEFAULT_RICE_THRESHOLDS,
+  formatThresholdLabels,
   getAvailableContractMonths,
   getThresholdColorLevel,
   parseContractRowsForCalendar,
@@ -16,7 +17,7 @@ import {
 import { renderPurchasePlanCalendarPng } from '@/lib/purchase-plan/calendar-image-renderer';
 import { ParsedContractRow } from '@/lib/rice-stats/contract-stats-parser';
 
-const THRESHOLD_STORAGE_KEY = 'purchase_plan_thresholds_v1';
+const THRESHOLD_STORAGE_KEY = 'purchase_plan_thresholds_v2';
 const HIDDEN_DAYS_STORAGE_KEY = 'purchase_plan_hidden_days_v1';
 
 const WEEKDAY_HEADERS = [
@@ -345,6 +346,14 @@ export default function PurchasePlanCalendarView() {
 
   const monthIndex = availableMonths.indexOf(activeMonth);
   const leadingEmpty = useMemo(() => getLeadingEmptyCells(activeMonth), [activeMonth]);
+  const dryLabels = useMemo(
+    () => formatThresholdLabels(thresholds.dryGreenMaxTons, thresholds.dryYellowMaxTons),
+    [thresholds.dryGreenMaxTons, thresholds.dryYellowMaxTons]
+  );
+  const freshLabels = useMemo(
+    () => formatThresholdLabels(thresholds.freshGreenMaxTons, thresholds.freshYellowMaxTons),
+    [thresholds.freshGreenMaxTons, thresholds.freshYellowMaxTons]
+  );
 
   const handleCaptureImage = async () => {
     setIsCapturing(true);
@@ -645,14 +654,14 @@ export default function PurchasePlanCalendarView() {
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-slate-600">
           <span className="font-bold text-slate-800">
-            ☀️ Khô: <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#4d8b11] align-middle mr-1" />0–{thresholds.dryGreenMaxTons}T ·{' '}
-            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#f1d55d] align-middle mx-1" />{thresholds.dryGreenMaxTons + 1}–{thresholds.dryYellowMaxTons}T ·{' '}
-            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#eb5d59] align-middle mx-1" />&gt;{thresholds.dryYellowMaxTons}T
+            ☀️ Khô: <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#4d8b11] align-middle mr-1" />{dryLabels.greenRange} ·{' '}
+            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#f1d55d] align-middle mx-1" />{dryLabels.yellowRange} ·{' '}
+            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#eb5d59] align-middle mx-1" />{dryLabels.redRange}
           </span>
           <span className="font-bold text-slate-800">
-            🌾 Tươi: <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#4d8b11] align-middle mr-1" />0–{thresholds.freshGreenMaxTons}T ·{' '}
-            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#f1d55d] align-middle mx-1" />{thresholds.freshGreenMaxTons + 1}–{thresholds.freshYellowMaxTons}T ·{' '}
-            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#eb5d59] align-middle mx-1" />&gt;{thresholds.freshYellowMaxTons}T
+            🌾 Tươi: <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#4d8b11] align-middle mr-1" />{freshLabels.greenRange} ·{' '}
+            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#f1d55d] align-middle mx-1" />{freshLabels.yellowRange} ·{' '}
+            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[#eb5d59] align-middle mx-1" />{freshLabels.redRange}
           </span>
         </div>
 

@@ -5,13 +5,14 @@ import {
   buildPurchasePlanMonth,
   buildPurchasePlanRowKey,
   DEFAULT_RICE_THRESHOLDS,
+  formatThresholdLabels,
   getThresholdColorLevel,
   parseContractRowsForCalendar,
 } from '../lib/purchase-plan/calendar-parser';
 import { ParsedContractRow } from '../lib/rice-stats/contract-stats-parser';
 
 describe('purchase-plan calendar parser & thresholds', () => {
-  it('applies exact color thresholds for dry rice (800/1000) and fresh rice (500/700)', () => {
+  it('applies exact color thresholds for dry rice (800/1000) and fresh rice (500/999 -> red at >=1000)', () => {
     const t = DEFAULT_RICE_THRESHOLDS;
     expect(getThresholdColorLevel(0, t.dryGreenMaxTons, t.dryYellowMaxTons)).toBe('empty');
     expect(getThresholdColorLevel(800, t.dryGreenMaxTons, t.dryYellowMaxTons)).toBe('green');
@@ -22,8 +23,22 @@ describe('purchase-plan calendar parser & thresholds', () => {
     expect(getThresholdColorLevel(0, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('empty');
     expect(getThresholdColorLevel(500, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('green');
     expect(getThresholdColorLevel(501, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('yellow');
-    expect(getThresholdColorLevel(700, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('yellow');
-    expect(getThresholdColorLevel(701, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('red');
+    expect(getThresholdColorLevel(770, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('yellow');
+    expect(getThresholdColorLevel(820, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('yellow');
+    expect(getThresholdColorLevel(995, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('yellow');
+    expect(getThresholdColorLevel(999, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('yellow');
+    expect(getThresholdColorLevel(1000, t.freshGreenMaxTons, t.freshYellowMaxTons)).toBe('red');
+
+    expect(formatThresholdLabels(t.dryGreenMaxTons, t.dryYellowMaxTons)).toEqual({
+      greenRange: '0–800T',
+      yellowRange: '801–1000T',
+      redRange: '>1000T',
+    });
+    expect(formatThresholdLabels(t.freshGreenMaxTons, t.freshYellowMaxTons)).toEqual({
+      greenRange: '0–500T',
+      yellowRange: '501–999T',
+      redRange: '≥1000T',
+    });
   });
 
   it('splits monthly calendar day cells into dry and fresh frames', () => {

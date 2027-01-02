@@ -1,4 +1,5 @@
 import {
+  formatThresholdLabels,
   getThresholdColorLevel,
   PlanColorLevel,
   PurchasePlanMonthSummary,
@@ -156,10 +157,15 @@ export async function renderPurchasePlanCalendarPng(params: {
   );
 
   // Legend line
+  const dryLabels = formatThresholdLabels(thresholds.dryGreenMaxTons, thresholds.dryYellowMaxTons);
+  const freshLabels = formatThresholdLabels(
+    thresholds.freshGreenMaxTons,
+    thresholds.freshYellowMaxTons
+  );
   ctx.fillStyle = '#475569';
   ctx.font = '600 22px "Segoe UI", Arial, sans-serif';
   ctx.fillText(
-    `☀️ Khô: 0–${thresholds.dryGreenMaxTons}T Xanh · ${thresholds.dryGreenMaxTons + 1}–${thresholds.dryYellowMaxTons}T Vàng · >${thresholds.dryYellowMaxTons}T Đỏ     |     🌾 Tươi: 0–${thresholds.freshGreenMaxTons}T Xanh · ${thresholds.freshGreenMaxTons + 1}–${thresholds.freshYellowMaxTons}T Vàng · >${thresholds.freshYellowMaxTons}T Đỏ`,
+    `☀️ Khô: ${dryLabels.greenRange} Xanh · ${dryLabels.yellowRange} Vàng · ${dryLabels.redRange} Đỏ     |     🌾 Tươi: ${freshLabels.greenRange} Xanh · ${freshLabels.yellowRange} Vàng · ${freshLabels.redRange} Đỏ`,
     width / 2,
     padY + 186
   );

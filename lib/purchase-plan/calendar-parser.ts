@@ -7,15 +7,26 @@ export interface RiceThresholds {
   dryGreenMaxTons: number; // 800
   dryYellowMaxTons: number; // 1000
   freshGreenMaxTons: number; // 500
-  freshYellowMaxTons: number; // 700
+  freshYellowMaxTons: number; // 999 (< 1000 giữ vàng, >= 1000 mới đỏ)
 }
 
 export const DEFAULT_RICE_THRESHOLDS: RiceThresholds = {
   dryGreenMaxTons: 800,
   dryYellowMaxTons: 1000,
   freshGreenMaxTons: 500,
-  freshYellowMaxTons: 700,
+  freshYellowMaxTons: 999,
 };
+
+export function formatThresholdLabels(
+  greenMax: number,
+  yellowMax: number
+): { greenRange: string; yellowRange: string; redRange: string } {
+  return {
+    greenRange: `0–${greenMax}T`,
+    yellowRange: `${greenMax + 1}–${yellowMax}T`,
+    redRange: yellowMax === 999 ? '≥1000T' : `>${yellowMax}T`,
+  };
+}
 
 export interface PurchasePlanRowAdjustment {
   /** Tích bỏ hẳn dòng khỏi lịch (vd: dự kiến nhận ngày 29 nhưng 28 đã nhận xong). */
